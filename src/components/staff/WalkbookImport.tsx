@@ -184,7 +184,7 @@ function Preview({ name, file }: { name: string; file: AddressFile }) {
         </div>
       )}
       <p className="text-sm text-fg">
-        <span className="font-semibold">Deleted in {RETENTION_DAYS} days:</span> the addresses, record IDs and every other column. You can delete them sooner, and they go sooner once every job this file is cut for is closed and 7 days past its end date. The walkbooks, stops and outcomes stay, without the addresses.
+        <span className="font-semibold">Deleted in {RETENTION_DAYS} days:</span> the addresses, record IDs and every other column. You can delete them sooner, and they go sooner once every job this file is cut for is closed and 7 days past its end date. The walkbooks, stops and outcomes stay, without the addresses (a book&apos;s name keeps the street names it was cut with).
       </p>
       {file.valuesLeftOut > 0 && (
         <p className="text-hint">

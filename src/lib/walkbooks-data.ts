@@ -353,7 +353,38 @@ export const CLOSED_GRACE_DAYS = 7;
 export function purgeImport(...a: Parameters<typeof purgeImportInScope>): ReturnType<typeof purgeImportInScope> {
   return withVoterData("purge", () => purgeImportInScope(...a));
 }
-async function purgeImportInScope(importId: string, reason: PurgeReason, actorId: string | null, now = new Date(), refresh = true): Promise<{ ok: true; addresses: number; already: boolean } | Fail> {
+
+/**
+ * What makes a file due for a scheduled purge: its 30 days are up, or it was cut for at least one job and for every
+ * one of them the work is over (the job is closed AND its end date passed more than the grace ago; CLOSED alone only
+ * means hiring has closed, and the people already hired keep walking; a job with no end date waits for the 30 days),
+ * and no book was cut from it within the grace (someone has just been given it to walk). The one rule the daily
+ * run's query and the purge's re-check under the lock both use.
+ */
+function dueNow(now: Date): Prisma.AddressImportWhereInput {
+  const graceEnds = new Date(now.getTime() - CLOSED_GRACE_DAYS * 86_400_000);
+  return {
+    purgedAt: null,
+    OR: [
+      { deleteAfter: { lte: now } },
+      {
+        walkbooks: { some: {} },
+        NOT: {
+          walkbooks: {
+            some: {
+              OR: [
+                { createdAt: { gt: graceEnds } },
+                { job: { OR: [{ status: { not: "CLOSED" } }, { updatedAt: { gt: graceEnds } }, { endsAt: null }, { endsAt: { gt: graceEnds } }] } },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
+async function purgeImportInScope(importId: string, reason: PurgeReason, actorId: string | null, now = new Date(), refresh = true): Promise<{ ok: true; addresses: number; already: boolean; notDue?: true } | Fail> {
   if (!UUID_RE.test(importId)) return { ok: false, reason: "File not found." };
   const out = await deleteImportRows(importId, reason, actorId, now);
   if (refresh && out.ok && out.addresses > 0) await refreshStatisticsInScope();
@@ -387,7 +418,7 @@ async function refreshStatisticsInScope(): Promise<void> {
   }
 }
 
-async function deleteImportRows(importId: string, reason: PurgeReason, actorId: string | null, now: Date): Promise<{ ok: true; addresses: number; already: boolean } | Fail> {
+async function deleteImportRows(importId: string, reason: PurgeReason, actorId: string | null, now: Date): Promise<{ ok: true; addresses: number; already: boolean; notDue?: true } | Fail> {
   return db().$transaction(
     async (tx) => {
     const imp = await tx.addressImport.findUnique({ where: { id: importId.toLowerCase() }, select: { id: true, purgedAt: true } });
@@ -396,6 +427,12 @@ async function deleteImportRows(importId: string, reason: PurgeReason, actorId: 
     await lock(tx, `import:${imp.id}`);
     const again = await tx.addressImport.findUnique({ where: { id: imp.id }, select: { purgedAt: true } });
     if (again?.purgedAt) return { ok: true as const, addresses: 0, already: true };
+    // A scheduled purge checks again, under the lock, that the file is still due: the daily run chose it earlier, and a
+    // cut onto an open job since then (which takes this lock) means its addresses are in use. The organization's own
+    // "delete now" is not a schedule: it always goes ahead.
+    if (reason !== "requested" && !(await tx.addressImport.count({ where: { id: imp.id, ...dueNow(now) } }))) {
+      return { ok: true as const, addresses: 0, already: false, notDue: true as const };
+    }
     const gone = await tx.importedAddress.deleteMany({ where: { importId: imp.id } });
     await tx.addressImport.update({ where: { id: imp.id }, data: { purgedAt: now } });
     await tx.auditEvent.create({ data: { actorId, action: "address_import.purged", entityType: "AddressImport", entityId: imp.id, metadata: { reason, addresses: gone.count }, createdAt: now } });
@@ -429,7 +466,8 @@ export async function purgeExpiredForOrg(orgId: string, now = new Date(), max = 
       // The page is waiting: stop after a few seconds and leave the rest to the next load or the daily run.
       if (Date.now() - started > 8_000) break;
       const r = await purgeImport(d.id, "expired", null, now, false);
-      if (r.ok && !r.already) purged++;
+      // A file found not due under the lock (its date was moved, say) is passed over, not counted.
+      if (r.ok && !r.already && !r.notDue) purged++;
     }
     // One refresh of the planner's statistics for the lot, not one per file.
     if (purged > 0) await refreshImportStatistics();
@@ -447,37 +485,16 @@ export async function purgeExpiredForOrg(orgId: string, now = new Date(), max = 
  * this run and doesn't hold up the rest.
  */
 export async function purgeDueImports(now = new Date(), budgetMs = 45_000): Promise<{ purged: number; addresses: number; failed: number }> {
-  const graceEnds = new Date(now.getTime() - CLOSED_GRACE_DAYS * 86_400_000);
   const started = Date.now();
   const skip: string[] = [];
+  // Chosen as due, then found not due under the lock (a cut since): passed over this run, not counted as failed.
+  const passed: string[] = [];
   let purged = 0;
   let addresses = 0;
   for (;;) {
     if (Date.now() - started > budgetMs) break;
     const due = await db().addressImport.findMany({
-      where: {
-        purgedAt: null,
-        id: { notIn: skip },
-        OR: [
-          { deleteAfter: { lte: now } },
-          // Cut for at least one job, and for every one of them the work is over: the job is closed AND its end date passed more than
-          // the grace ago. CLOSED alone only means hiring has closed; the people already hired keep walking (a job with no end date
-          // waits for the 30 days). A book cut within the grace also holds the file: someone has just been given it to walk.
-          {
-            walkbooks: { some: {} },
-            NOT: {
-              walkbooks: {
-                some: {
-                  OR: [
-                    { createdAt: { gt: graceEnds } },
-                    { job: { OR: [{ status: { not: "CLOSED" } }, { updatedAt: { gt: graceEnds } }, { endsAt: null }, { endsAt: { gt: graceEnds } }] } },
-                  ],
-                },
-              },
-            },
-          },
-        ],
-      },
+      where: { ...dueNow(now), id: { notIn: [...skip, ...passed] } },
       orderBy: { deleteAfter: "asc" },
       select: { id: true, deleteAfter: true },
       take: 100,
@@ -487,7 +504,8 @@ export async function purgeDueImports(now = new Date(), budgetMs = 45_000): Prom
       if (Date.now() - started > budgetMs) break;
       try {
         const r = await purgeImport(d.id, d.deleteAfter <= now ? "expired" : "jobs_closed", null, now, false);
-        if (r.ok && !r.already) {
+        if (r.ok && r.notDue) passed.push(d.id);
+        else if (r.ok && !r.already) {
           purged++;
           addresses += r.addresses;
         } else skip.push(d.id);

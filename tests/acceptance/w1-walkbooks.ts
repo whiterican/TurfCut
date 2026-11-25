@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, cutWalkbooks, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows } from "@/lib/stop-console-data";
@@ -240,6 +240,12 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   await p.$executeRaw`UPDATE "Job" SET "startsAt" = now() - interval '40 days', "endsAt" = now() - interval '8 days', "updatedAt" = now() - interval '8 days' WHERE "id" = ${job.id}::uuid`;
   await p.$executeRaw`UPDATE "Walkbook" SET "createdAt" = now() WHERE "importId" = ${partId}::uuid`;
   check("…and one that ended long enough ago, while a book was cut from the file this week", await kept());
+  // The daily run picks what is due, then purges each in turn: by the time it reaches a file, a cut since (as here:
+  // a book cut this week) must stop it. The purge checks again, under the file's lock, that the file is still due.
+  const early = await purgeImport(partId, "jobs_closed", null);
+  check("a scheduled purge of a file that is no longer due deletes nothing (a book was cut from it this week)", early.ok && early.addresses === 0 && "notDue" in early && (await p.importedAddress.count({ where: { importId: partId } })) > 0, early);
+  const notExpired = await purgeImport(partId, "expired", null);
+  check("…nor does one that says 'expired' for a file still inside its 30 days", notExpired.ok && notExpired.addresses === 0 && (await p.importedAddress.count({ where: { importId: partId } })) > 0, notExpired);
   await p.$executeRaw`UPDATE "Walkbook" SET "createdAt" = now() - interval '9 days' WHERE "importId" = ${partId}::uuid`;
   const due2 = await purgeDueImports();
   const closedAudit = await p.auditEvent.findFirst({ where: { entityId: part.ok ? part.importId : "", action: "address_import.purged" } });

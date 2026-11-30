@@ -214,10 +214,15 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     </>
                   ) : (
                     <>
-                      Its addresses and every other column are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner if you delete them or every job this file is cut for closes.
+                      Its addresses and every other column are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner if you delete them, or once every job this file is cut for is closed and a week past its end date.
                     </>
                   )}
                 </p>
+                {i.overdue && (
+                  <p role="alert" className="text-danger-msg">
+                    This file&apos;s deletion date has passed and it hasn&apos;t been deleted yet. Delete it now, and tell support: the daily deletion may not be running.
+                  </p>
+                )}
                 {canEdit && !i.purgedAt && (
                   <ActionButton
                     action={deleteFileDataAction}

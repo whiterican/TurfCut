@@ -278,7 +278,8 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
   return {
     job,
     hired: hired.map((e) => ({ engagementId: e.id, name: e.worker.displayName })),
-    imports: imports.map((i) => ({ ...i, unassigned: leftBy.get(i.id) ?? 0 })),
+    // overdue: past its date and still here, which means the daily deletion did not run.
+    imports: imports.map((i) => ({ ...i, unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() })),
     books: books.map((b) => {
       const h = held.get(b.id);
       const e = h?.engagementId ? byEng.get(h.engagementId) : undefined;

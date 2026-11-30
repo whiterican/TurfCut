@@ -220,7 +220,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                 </p>
                 {i.overdue && (
                   <p role="alert" className="text-danger-msg">
-                    This file&apos;s deletion date has passed and it hasn&apos;t been deleted yet. Delete it now, and tell support: the daily deletion may not be running.
+                    This file&apos;s deletion date has passed and it hasn&apos;t been deleted yet. {canEdit ? "Delete it now" : "Ask someone who runs the field to delete it"}, and tell support: the daily deletion may not be running.
                   </p>
                 )}
                 {canEdit && !i.purgedAt && (

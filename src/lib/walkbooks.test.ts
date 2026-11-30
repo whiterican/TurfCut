@@ -349,7 +349,7 @@ describe("walking order and cutting", () => {
 
 describe("final review: headers", () => {
   it("run-together birth and licence headers from county files are never stored; a mobile column is", () => {
-    for (const h of ["YOB", "BIRTHDT", "BIRTHYR", "DLNUMBER", "Birth Month"]) expect(isNeverStored(h), h).toBe(true);
+    for (const h of ["YOB", "BIRTHDT", "BIRTHYR", "DLNUMBER", "Birth Month", "LICNUMBER", "VOTERLICNO", "VOTERDLNUM", "AZDLNO", "DRVLICNUM", "CDLNUM", "DLNUMBR", "LicNo", "Lic_Num", "DL_NUM"]) expect(isNeverStored(h), h).toBe(true);
     for (const h of ["Mob", "Mobile", "Precinct", "Addl Notes", "AddlNumber", "Public Notes"]) expect(isNeverStored(h), h).toBe(false);
   });
   it("refuses a file with more than 500 columns", () => {

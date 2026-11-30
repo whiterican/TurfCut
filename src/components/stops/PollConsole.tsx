@@ -74,6 +74,7 @@ export function StopPollPanel({ stopId, data }: { stopId: string; data: History 
         </dl>
       )}
       {views.length > 0 && <StaffPollForm stopId={stopId} questions={views} values={values} />}
+      {views.length > 0 && <p className="text-hint">Answers count in the results and the export only while this door reads Done.</p>}
       {data.history.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold text-fg">History ({data.history.length})</summary>

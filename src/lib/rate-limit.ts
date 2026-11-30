@@ -173,8 +173,8 @@ const store = () => (shared ??= postgresStore());
  * settings first and say what's missing; see missingCoreSettings.)
  * Anything else (a missing table, an error under load) makes the sign-in,
  * sign-up and invite limits answer "unavailable" rather than silently
- * switching them off; offline sync stays open, since refusing it loses
- * field data. A connection-pool timeout is also let through for the
+ * switching them off; offline sync and a stop's saves stay open, since refusing them
+ * loses field data. A connection-pool timeout is also let through for the
  * per-connection sign-in limit: the per-address limit still applies, and
  * otherwise anyone keeping an instance busy could block every sign-in on it.
  */

@@ -154,6 +154,8 @@ export function isNeverStored(header: string): boolean {
   const squeezed = words.join("");
   // "D.O.B" and "S.S.N." split into single letters; squeezed back they are the abbreviation, matched exactly (never as a substring: "Adobe").
   if (["dob", "dl", "ssn", "ss", "sin", "tin", "ein", "pin"].includes(squeezed)) return true;
+  // Licence abbreviations run together in county files ("VOTERDLNUM", "LICNUMBER"), but not inside "Addl Notes" or "Public Notes".
+  if (/(?<!ad)dln(um|o)/.test(squeezed) || /(?<!pub)licn(um|o)/.test(squeezed)) return true;
   return NEVER_SQUEEZED.some((x) => squeezed.includes(x));
 }
 

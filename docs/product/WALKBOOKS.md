@@ -157,7 +157,10 @@ the organization deletes the job's data. Schema approved.
     staff edit) reads "Recorded by someone else", with nothing to pick and
     without the answer; their own older answer to it is not shown, and they can
     still change the questions they own.
-- **Results** are counts per question in the poll's own order. Nothing is
+- **Results** are counts per question in the poll's own order, over doors that
+  still read Done: a door corrected to another outcome drops out of the results
+  and the export (its answers stay in its history, and count again if the door
+  is recorded Done again). Nothing is
   combined across questions, split by worker, ranked or scored (rules 4 and 5).
 - **Export**: one column per current question ("Poll 1: ..."), answers in words,
   full field access only. With poll columns the file carries no worker name and

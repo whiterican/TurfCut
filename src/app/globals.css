@@ -3832,6 +3832,28 @@ body:has(.staff-band)::after {
     height: calc(260px + env(safe-area-inset-top));
   }
 }
+/* The strip under the clock covers nothing (Caden, Dec 1: "make sure it doesn't cover any words or graphics"): the
+   photograph starts at the strip's foot, not under it, and is shorter by the same amount, so everything below
+   stays where it was. The buttons on it keep their place on the screen. In every theme: Sunlight's cap under the
+   clock is the same height. One class heavier than the rules above (the :not(.x)), not later by luck. */
+@media (width < 48rem) {
+  body:has(.job-photo-head) .job-photo-head:not(.x) {
+    margin-top: var(--clock-strip);
+  }
+  body:has(.job-photo-head) .job-head-actions:not(.x) {
+    top: calc(1rem + env(safe-area-inset-top) - var(--clock-strip));
+  }
+}
+@media (width < 40rem) and (min-height: 34.01rem) {
+  body:has(.job-photo-head) .job-photo-head:not(.x) {
+    height: calc(200px + env(safe-area-inset-top) - var(--clock-strip));
+  }
+}
+@media (width >= 40rem) and (width < 48rem) and (min-height: 34.01rem) {
+  body:has(.job-photo-head) .job-photo-head:not(.x) {
+    height: calc(260px + env(safe-area-inset-top) - var(--clock-strip));
+  }
+}
 /* A job's photo is 260px tall from 640 wide: two thirds of a phone held on its side. There it is 9.5rem, so the
    job's name and pay are on the first screen. Unlayered, to win over the layered heights. */
 @media (max-height: 34rem) {

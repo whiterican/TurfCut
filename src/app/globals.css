@@ -4780,6 +4780,27 @@ html[data-scroll="down"]:not(.sun):not(:has(.thread-top)) body:not(:has(.staff-b
     opacity: 1 !important;
   }
 }
+/* Then blurred again (Caden, Dec 1: "add back the blur to the status bar"). A job's page was the one ordinary page whose
+   strip under the clock was a solid block, so its text was cut off at a hard edge on the way up. It is now glass like
+   every other page's: mostly the page's top colour, so it still reads as the gradient over the photograph (Nov 17),
+   over the same modest blur. No mask: the masked shade that stood here was what an iPhone drew as a solid pale bar.
+   Not under the contrast settings (the list below), nor in Sunlight, which has no strip of this kind. */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  @media (width < 48rem) {
+    html:not(.sun) body:has(.job-photo-head):has(.tpl):not(:has(.thread-top)):not(.x)::after {
+      background: color-mix(in srgb, var(--page-top) 55%, transparent) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      backdrop-filter: blur(10px) !important;
+    }
+  }
+  @media screen and (width < 48rem) and (prefers-contrast: more), screen and (width < 48rem) and (prefers-reduced-transparency: reduce), screen and (width < 48rem) and (forced-colors: active) {
+    html:not(.sun) body:has(.job-photo-head):has(.tpl):not(:has(.thread-top)):not(.x)::after {
+      background: var(--page-top) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+  }
+}
 
 /* ---- No bar behind the top row (Caden, Nov 15) --------------------------------------------- */
 /* "This whole top bar should not exist except for the logo and buttons overlayed on the gradient underneath the

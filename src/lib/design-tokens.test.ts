@@ -254,7 +254,11 @@ describe.each([
     expect(solidTop).toMatch(/html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\)::after \{\s*height: var\(--clock-strip\) !important;\s*opacity: 1 !important;\s*\}/);
     expect(solidTop).toMatch(/html\[data-scroll="down"\]:not\(\.sun\):not\(:has\(\.thread-top\)\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.staff-band\)\):not\(\.x\)::after \{\s*opacity: 1 !important;/);
     // The one blur up there is the status bar's own glass (Caden, Nov 16): the prefixed and the plain declaration.
-    expect(solidTop.replace(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\)/, "").match(/blur\(/g)).toHaveLength(2);
+    // Two blurs in this part of the file: the strip under the clock (Nov 16) and, from Dec 1, a job page's strip on a phone,
+    // which is glass again (the page's top colour part see-through over the same blur, no mask), solid under the contrast settings.
+    expect(solidTop.replace(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\)/g, "").match(/blur\(/g)).toHaveLength(4);
+    expect(solidTop).toMatch(/@media \(width < 48rem\) \{\s*html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\):not\(\.x\)::after \{\s*background: color-mix\(in srgb, var\(--page-top\) 55%, transparent\) !important;\s*-webkit-backdrop-filter: blur\(10px\) !important;\s*backdrop-filter: blur\(10px\) !important;\s*\}/);
+    expect(solidTop).toMatch(/\(forced-colors: active\) \{\s*html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\):not\(\.x\)::after \{\s*background: var\(--page-top\) !important;\s*-webkit-backdrop-filter: none !important;\s*backdrop-filter: none !important;/);
     // No bar behind the top row (Caden, Nov 15): the logo and buttons stand on the page's gradient at every width; only
     // the strip under the clock, a job page's strip and the surfaces (chat, staff, Sunlight) remain.
     const noBar = css.slice(css.indexOf("/* ---- No bar behind the top row"));

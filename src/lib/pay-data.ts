@@ -993,7 +993,7 @@ export async function payWorker(actor: PayActor, workerId: string, provider: Pay
     return { ok: true as const, transferId: transfer.id };
   });
   if (!started.ok) return started;
-  return settleTransfer(actor, started.transferId, provider);
+  return settleTransfer(actor, started.transferId, provider, now);
 }
 
 type TransferLines = Awaited<ReturnType<typeof transferLines>>;

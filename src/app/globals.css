@@ -503,12 +503,13 @@ html {
   --font-mono: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-condensed: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  /* One step heavier throughout (Caden, Nov 10): body text is 500, and each named weight sits a
-     step above its Tailwind default, so `font-medium` draws 600, `font-semibold` 700, `font-bold` 800. */
+  /* Body text is 500 and `font-medium` 600 (Caden, Nov 10: one step heavier). The top of the scale came down a
+     step on Dec 1 to match his reference (the same face, set lighter and closer): `font-semibold` draws 650 and
+     `font-bold` 700, where they drew 700 and 800. */
   --font-weight-normal: 500;
   --font-weight-medium: 600;
-  --font-weight-semibold: 700;
-  --font-weight-bold: 800;
+  --font-weight-semibold: var(--w-semibold);
+  --font-weight-bold: var(--w-bold);
   /* Tailwind's `transition` utility runs on the tokens too. */
   --default-transition-duration: var(--dur-fast);
   --default-transition-timing-function: var(--ease-standard);
@@ -547,6 +548,11 @@ body {
   --subtle: var(--subtle-on-glass);
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-weight: 500;
+  /* The top two weights, as variables so Sunlight can keep its heavier pair (below). */
+  --w-semibold: 650;
+  --w-bold: 700;
+  /* Set closer (Caden's reference, Dec 1): Inter at its default spacing read wide and stiff beside it. */
+  letter-spacing: -0.018em;
   accent-color: var(--focus);
   /* A long word or link breaks inside its box instead of running past it. */
   overflow-wrap: break-word;
@@ -582,8 +588,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 2rem;
   line-height: 1.15;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: var(--w-bold);
+  letter-spacing: -0.03em;
   text-wrap: balance;
   @media (width >= 64rem) {
     font-size: 3rem;
@@ -594,8 +600,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.75rem;
   line-height: 2.25rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-bold);
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 @utility t-headline {
@@ -603,8 +609,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.25rem;
   line-height: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-semibold);
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 @utility t-section {
@@ -612,7 +618,7 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1rem;
   line-height: 1.5rem;
-  font-weight: 700;
+  font-weight: var(--w-semibold);
 }
 @utility t-body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -623,8 +629,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.0625rem;
   line-height: 1.35;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-semibold);
+  letter-spacing: -0.022em;
 }
 @utility t-small {
   /* Caption 14/20 */
@@ -642,27 +648,27 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem;
   line-height: 1rem;
-  font-weight: 700;
+  font-weight: var(--w-bold);
 }
 @utility t-figure {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.5rem;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 @utility t-figure-sm {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1rem;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 @utility t-figure-lg {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 2rem;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3466,7 +3472,7 @@ summary.list-none::-webkit-details-marker {
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--fg);
-  font-weight: 800;
+  font-weight: 700;
   translate: 0 -200%;
 }
 .skip-link:focus-visible {
@@ -4323,6 +4329,12 @@ html:has(.more-sheet[open])::view-transition {
 @media screen {
   .sun body {
     font-weight: 600;
+  }
+  /* Sunlight keeps the heavier top of the scale (700 and 800): its body text is 600, and outdoors a heading has to
+     stand well clear of it. Everywhere else the scale came down a step on Dec 1. */
+  html.sun body {
+    --w-semibold: 700;
+    --w-bold: 800;
   }
   /* Field mode is used outdoors and one-handed: every control is at least 48px
      tall (compact ones 44px), so a gloved or hurried thumb still lands. */

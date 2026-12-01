@@ -19,6 +19,7 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
   const params = useSearchParams();
   const selected = params.get("selected");
 
+  // Capture before Next Link handles plain clicks; modified clicks remain browser-owned.
   // Rows → inspector, on wide screens only.
   useEffect(() => {
     const onClick = (ev: MouseEvent) => {
@@ -34,8 +35,8 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       next.set("selected", id);
       router.replace(`${pathname}?${next}`, { scroll: false });
     };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
   }, [rowHref, minWidth, params, pathname, router]);
 
   // A newly selected row: focus the inspector's heading, and mark the row that is open (again
@@ -80,10 +81,10 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       }
     };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("click", onClose);
+    document.addEventListener("click", onClose, true);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("click", onClose);
+      document.removeEventListener("click", onClose, true);
     };
   }, [selected, params, pathname, router, rowHref]);
 

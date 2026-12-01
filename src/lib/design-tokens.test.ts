@@ -254,6 +254,9 @@ describe.each([
     expect(solidTop).toMatch(/html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\)::after \{\s*height: var\(--clock-strip\) !important;\s*opacity: 1 !important;\s*\}/);
     expect(solidTop).toMatch(/html\[data-scroll="down"\]:not\(\.sun\):not\(:has\(\.thread-top\)\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.staff-band\)\):not\(\.x\)::after \{\s*opacity: 1 !important;/);
     // The one blur up there is the status bar's own glass (Caden, Nov 16): the prefixed and the plain declaration.
+    // The strip covers nothing (Dec 1): on a phone the photograph starts at the strip's foot, shorter by as much, and its buttons keep their place.
+    expect(css).toMatch(/@media \(width < 48rem\) \{\s*body:has\(\.job-photo-head\) \.job-photo-head:not\(\.x\) \{\s*margin-top: var\(--clock-strip\);\s*\}\s*body:has\(\.job-photo-head\) \.job-head-actions:not\(\.x\) \{\s*top: calc\(1rem \+ env\(safe-area-inset-top\) - var\(--clock-strip\)\);/);
+    expect(css.match(/\.job-photo-head:not\(\.x\) \{\s*height: calc\((200|260)px \+ env\(safe-area-inset-top\) - var\(--clock-strip\)\);/g)).toHaveLength(2);
     // Two blurs in this part of the file: the strip under the clock (Nov 16) and, from Dec 1, a job page's strip on a phone,
     // which is glass again (the page's top colour part see-through over the same blur, no mask), solid under the contrast settings.
     expect(solidTop.replace(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\)/g, "").match(/blur\(/g)).toHaveLength(4);

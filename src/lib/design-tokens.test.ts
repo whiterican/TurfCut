@@ -481,15 +481,18 @@ describe("mockup surfaces", () => {
     }
     // No second face anywhere in the sheet (comments aside; "sans-serif" is the system fallback).
     expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(?<![-\w])serif|Georgia|Fraunces|Barlow|DM Mono/i);
-    // The printed scale, one weight step heavier (Nov 10): H1 28/36 800, H2 20/28 700, H3 16/24 700, Caption 14/20, Small 12/16.
-    // One step heavier throughout (Nov 10): body 500, and each named weight a step above its default.
-    expect(css).toMatch(/--font-weight-normal: 500;\s*--font-weight-medium: 600;\s*--font-weight-semibold: 700;\s*--font-weight-bold: 800;/);
+    // The printed scale (Dec 1, Caden's reference: the same face set lighter and closer): H1 28/36 700, H2 20/28 650, H3 16/24 650, Caption 14/20, Small 12/16.
+    // Body 500 and medium 600 (Nov 10); semibold 650 and bold 700 since Dec 1. The page is set closer, and controls inherit it.
+    expect(css).toMatch(/--font-weight-normal: 500;\s*--font-weight-medium: 600;\s*--font-weight-semibold: 650;\s*--font-weight-bold: 700;/);
+    expect(css).toMatch(/\nbody \{[^}]*?letter-spacing: -0\.018em;/);
+    expect(css).toMatch(/\nbutton, input, select, textarea \{\s*letter-spacing: inherit;\s*\}/);
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/font-weight: 800/);
     expect(css).toMatch(/\nbody \{[^}]*?font-weight: 500;/);
     // The font files cover exactly those weights (app/fonts.ts: one variable file per subset, 500 to 800).
     expect(readFileSync(join(__dirname, "../app/fonts.ts"), "utf8").match(/weight: "500 800"/g)).toHaveLength(7);
-    expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: 800;/);
-    expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: 700;/);
-    expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: 700;/);
+    expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: 700;/);
+    expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: 650;/);
+    expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: 650;/);
     expect(css).toMatch(/--text-xs: 0\.75rem;/);
     expect(css).toMatch(/--text-sm: 0\.875rem;/);
   });

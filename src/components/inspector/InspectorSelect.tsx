@@ -73,6 +73,7 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       back();
     };
     const onClose = (ev: MouseEvent) => {
+      if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
       if ((ev.target as Element | null)?.closest?.("[data-inspector-close]")) {
         ev.preventDefault();
         back();

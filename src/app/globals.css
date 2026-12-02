@@ -210,7 +210,7 @@
   --glass-bg: color-mix(in srgb, var(--surface) 62%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface) 78%, transparent);
   /* The drawer is clear glass over the purple (Caden, Nov 12): its colour is half the page's top colour, and the
-     pane is that same colour part see-through, so over the strip-coloured page it comes out exactly the strip. */
+     pane is that same colour part see-through. While the menu is open the strip behind the clock is this colour dimmed like the page beside the drawer (Nov 17). */
   --drawer-root: color-mix(in srgb, var(--surface) 50%, var(--page-top));
   --drawer-bg: color-mix(in srgb, var(--drawer-root) 68%, transparent);
   --glass-bg-bar: color-mix(in srgb, var(--surface) 80%, transparent);
@@ -389,7 +389,7 @@ html {
   --dock-ring: var(--surface);
   /* The page's colour while the menu drawer is open: the drawer's pane over the page (see the rule at the end of the file). */
   /* The drawer is clear glass over the purple (Caden, Nov 12): its colour is half the page's top colour, and the
-     pane is that same colour part see-through, so over the strip-coloured page it comes out exactly the strip. */
+     pane is that same colour part see-through. While the menu is open the strip behind the clock is this colour dimmed like the page beside the drawer (Nov 17). */
   --drawer-root: color-mix(in srgb, var(--surface) 50%, var(--page-top));
   --drawer-bg: color-mix(in srgb, var(--drawer-root) 60%, transparent);
   /* The page is one purple gradient (Caden, Nov 12): strong and opaque at the top of the screen, easing to
@@ -503,12 +503,13 @@ html {
   --font-mono: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-condensed: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  /* One step heavier throughout (Caden, Nov 10): body text is 500, and each named weight sits a
-     step above its Tailwind default, so `font-medium` draws 600, `font-semibold` 700, `font-bold` 800. */
+  /* Body text is 500 and `font-medium` 600 (Caden, Nov 10: one step heavier). The top of the scale came down a
+     step on Dec 1 to match his reference (the same face, set lighter and closer): `font-semibold` draws 650 and
+     `font-bold` 700, where they drew 700 and 800. */
   --font-weight-normal: 500;
   --font-weight-medium: 600;
-  --font-weight-semibold: 700;
-  --font-weight-bold: 800;
+  --font-weight-semibold: var(--w-semibold);
+  --font-weight-bold: var(--w-bold);
   /* Tailwind's `transition` utility runs on the tokens too. */
   --default-transition-duration: var(--dur-fast);
   --default-transition-timing-function: var(--ease-standard);
@@ -547,6 +548,11 @@ body {
   --subtle: var(--subtle-on-glass);
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-weight: 500;
+  /* The top two weights, as variables so Sunlight can keep its heavier pair (below). */
+  --w-semibold: 650;
+  --w-bold: 700;
+  /* Set closer (Caden's reference, Dec 1): Inter at its default spacing read wide and stiff beside it. */
+  letter-spacing: -0.018em;
   accent-color: var(--focus);
   /* A long word or link breaks inside its box instead of running past it. */
   overflow-wrap: break-word;
@@ -582,8 +588,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 2rem;
   line-height: 1.15;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: var(--w-bold);
+  letter-spacing: -0.03em;
   text-wrap: balance;
   @media (width >= 64rem) {
     font-size: 3rem;
@@ -594,8 +600,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.75rem;
   line-height: 2.25rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-bold);
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 @utility t-headline {
@@ -603,8 +609,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.25rem;
   line-height: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-semibold);
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 @utility t-section {
@@ -612,7 +618,7 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1rem;
   line-height: 1.5rem;
-  font-weight: 700;
+  font-weight: var(--w-semibold);
 }
 @utility t-body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -623,8 +629,8 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.0625rem;
   line-height: 1.35;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-semibold);
+  letter-spacing: -0.022em;
 }
 @utility t-small {
   /* Caption 14/20 */
@@ -642,27 +648,27 @@ body {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.75rem;
   line-height: 1rem;
-  font-weight: 700;
+  font-weight: var(--w-bold);
 }
 @utility t-figure {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.5rem;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 @utility t-figure-sm {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 1rem;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 @utility t-figure-lg {
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-size: 2rem;
   line-height: 1.1;
-  font-weight: 800;
+  font-weight: var(--w-bold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2244,6 +2250,13 @@ body {
   .signature-tally-plus {
     @apply min-h-16 min-w-28 shrink-0 gap-1 text-2xl;
   }
+  /* Below the figure, on the side away from the +1. Faded at none like an unavailable button (aria-disabled keeps it focusable). */
+  .signature-tally-undo {
+    @apply -ml-2 mt-1;
+  }
+  .signature-tally-undo[aria-disabled="true"] {
+    @apply cursor-not-allowed opacity-50;
+  }
   .stat-tile-label,
   .summary-item > .eyebrow {
     @apply mt-1 text-base font-medium text-fg;
@@ -2622,7 +2635,7 @@ body {
   /* The drawer's glass is a layer of its own under the words, not the pane they sit in (Caden, Nov 15: "keep the blur,
      overlay the name on top of it"). An iPhone drew text inside a blurred pane soft; text above one is drawn as
      page. The dialog holds the layer (it does not scroll), the pane holds the words and scrolls over it. No sheen and
-     no lit top edge: the pane meets the status bar's strip, which is one flat colour. Blur only: the usual glass recipe
+     no lit top edge: the pane's top meets the status bar's strip. Blur only: the usual glass recipe
      also saturates what shows through, and the pane's top would no longer be the strip's colour. */
   .more-sheet::before {
     content: "";
@@ -2763,12 +2776,18 @@ body {
   .sun .phone-top::before {
     display: none;
   }
-  /* The backdrop is clear, and still takes the press that closes the drawer. An installed app on an iPhone
+  /* The backdrop adds no colour (it is blurred, below), and still takes the press that closes the drawer. An installed app on an iPhone
      colours the status bar's strip from whatever is fixed across the top of the screen: a dim backdrop made
      that strip a dark band above the drawer (Caden's phone, Nov 11). The page is dimmed by the drawer's own
      shadow (never a pale wash, which reads as disabled). */
   .more-sheet::backdrop {
     background: transparent;
+    /* Blurred, not dimmed (Caden, Nov 17): the page behind the open menu goes soft. Only a blur: it adds no colour,
+       so the strip above the drawer is still read from the pane and the page, never from the backdrop. Static, not
+       eased in: a second blur animating under the pane's own is one more thing for an iPhone to draw as a solid box
+       (Nov 13). Off in Sunlight, and under reduced transparency and more contrast. */
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
   }
   /* Forced colours drop shadows: the backdrop veils the page there. */
   @media (forced-colors: active) {
@@ -3453,7 +3472,7 @@ summary.list-none::-webkit-details-marker {
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--fg);
-  font-weight: 800;
+  font-weight: 700;
   translate: 0 -200%;
 }
 .skip-link:focus-visible {
@@ -3817,6 +3836,28 @@ body:has(.staff-band)::after {
 @media (width >= 40rem) and (width < 48rem) and (min-height: 34.01rem) {
   body:has(.job-photo-head) .job-photo-head {
     height: calc(260px + env(safe-area-inset-top));
+  }
+}
+/* The strip under the clock covers nothing (Caden, Dec 1: "make sure it doesn't cover any words or graphics"): the
+   photograph starts at the strip's foot, not under it, and is shorter by the same amount, so everything below
+   stays where it was. The buttons on it keep their place on the screen. In every theme: Sunlight's cap under the
+   clock is the same height. One class heavier than the rules above (the :not(.x)), not later by luck. */
+@media (width < 48rem) {
+  body:has(.job-photo-head) .job-photo-head:not(.x) {
+    margin-top: var(--clock-strip);
+  }
+  body:has(.job-photo-head) .job-head-actions:not(.x) {
+    top: calc(1rem + env(safe-area-inset-top) - var(--clock-strip));
+  }
+}
+@media (width < 40rem) and (min-height: 34.01rem) {
+  body:has(.job-photo-head) .job-photo-head:not(.x) {
+    height: calc(200px + env(safe-area-inset-top) - var(--clock-strip));
+  }
+}
+@media (width >= 40rem) and (width < 48rem) and (min-height: 34.01rem) {
+  body:has(.job-photo-head) .job-photo-head:not(.x) {
+    height: calc(260px + env(safe-area-inset-top) - var(--clock-strip));
   }
 }
 /* A job's photo is 260px tall from 640 wide: two thirds of a phone held on its side. There it is 9.5rem, so the
@@ -4289,6 +4330,12 @@ html:has(.more-sheet[open])::view-transition {
   .sun body {
     font-weight: 600;
   }
+  /* Sunlight keeps the heavier top of the scale (700 and 800): its body text is 600, and outdoors a heading has to
+     stand well clear of it. Everywhere else the scale came down a step on Dec 1. */
+  html.sun body {
+    --w-semibold: 700;
+    --w-bold: 800;
+  }
   /* Field mode is used outdoors and one-handed: every control is at least 48px
      tall (compact ones 44px), so a gloved or hurried thumb still lands. */
   .sun :where(.btn, .btn-primary, .btn-secondary, .btn-ghost, .filter-chip, .row-link, .segmented > a, .field:not(textarea)) {
@@ -4461,6 +4508,10 @@ html:has(.more-sheet[open])::view-transition {
 .coverage-map .coverage-zone {
   transition: fill-opacity var(--dur-slow) var(--ease-out);
 }
+/* A zone is a button only for people who may assign turf (CoverageMap marks the map then); for everyone else it is part of the map. */
+.coverage-map:not([data-pickable]) .coverage-zone {
+  cursor: inherit;
+}
 @keyframes tc-sheet-in {
   from { translate: 0 100%; }
 }
@@ -4594,6 +4645,10 @@ html:has(.more-sheet[open])::view-transition {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+  .more-sheet::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
   /* The pane and a card are the same solid colour here: the row you are on takes the dock's tint instead. */
   html:not(.sun) .more-sheet .rail-link:is([aria-current], :active) {
     background: var(--dock-capsule);
@@ -4650,15 +4705,17 @@ body:has(.thread-top) {
   --subtle: var(--fg);
   --kicker: var(--fg);
 }
-/* Sunlight is plain (the solid fallback says the same above): the drawer's layer is their solid --drawer-bg, unblurred. */
-.sun .more-sheet::before {
+/* Sunlight is plain (the solid fallback says the same above): the drawer's layer is their solid --drawer-bg, unblurred,
+   and so is the page behind it. */
+.sun .more-sheet::before,
+.sun .more-sheet::backdrop {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 /* An installed app on a phone draws the status bar's strip itself, above the page, where the page
    cannot paint. It takes the colour from the page: the root's or the body's, or something fixed across
-   the top. While the menu drawer is open both take the drawer's colour (and its backdrop is clear), and
-   the drawer's top edge is square, so the drawer reads as running to the top of the screen.
+   the top. While the menu drawer is open the root takes the drawer's colour dimmed like the page beside it (Nov 17; the
+   phone's strip is not under the drawer's shadow), and the drawer's top edge is square.
    Unlayered on purpose: the root's and the body's own backgrounds are unlayered, and a layered rule would lose to them. */
 @media screen {
   /* A page with a header across the top: the strip takes the header's pane, not the bare purple. On a
@@ -4681,9 +4738,16 @@ body:has(.thread-top) {
   }
 }
 @media screen {
+  /* The strip behind the clock is dimmed like the page beside the drawer (Caden, Nov 17: "try the band again"; on Nov 11 it
+     was taken away as a dark band). It is the drawer's colour under the same dim the drawer's shadow lays on the page, so
+     the strip is one with the page next to it. The pane below it stays the drawer's own colour. */
   html:has(.more-sheet[open]) {
-    --root-top: var(--drawer-root);
+    --drawer-strip: color-mix(in srgb, var(--drawer-root) 55%, rgb(24 20 30));
+    --root-top: var(--drawer-strip);
     --root-foot: var(--drawer-root);
+  }
+  html.dark:has(.more-sheet[open]) {
+    --drawer-strip: color-mix(in srgb, var(--drawer-root) 40%, rgb(8 4 14));
   }
   /* No gradient either: it would show through the top of the pane and not in the strip. */
   body:has(.more-sheet[open]) {
@@ -4727,7 +4791,7 @@ html:not(.sun) .site-header {
   backdrop-filter: none;
 }
 /* A solid bar with nothing on it would be a blank block: when the row it stands behind leaves on the way down,
-   the bar leaves with it, and the strip under the clock (html::after: solid on a job page, a chat and Sunlight, light glass elsewhere) is what is left. A row held
+   the bar leaves with it, and the strip under the clock (html::after: solid on a chat and Sunlight, light glass elsewhere; a job page has its own strip, glass on a phone since Dec 1) is what is left. A row held
    in place by keyboard focus keeps its bar. */
 html[data-scroll="down"]:not(.sun):not(:has(.thread-top)) .phone-top:not(:has(:focus-visible))::before,
 html[data-scroll="down"]:not(.sun):not(:has(.thread-top)) body:not(:has(.staff-band)):not(:has(.site-header :focus-visible))::after {
@@ -4748,6 +4812,27 @@ html[data-scroll="down"]:not(.sun):not(:has(.thread-top)) body:not(:has(.staff-b
   }
   html[data-scroll="down"]:not(.sun):not(:has(.thread-top)) body:has(.job-photo-head):has(.tpl):not(:has(.staff-band)):not(.x)::after {
     opacity: 1 !important;
+  }
+}
+/* Then blurred again (Caden, Dec 1: "add back the blur to the status bar"). A job's page was the one ordinary page whose
+   strip under the clock was a solid block, so its text was cut off at a hard edge on the way up. It is now glass like
+   every other page's: mostly the page's top colour, so it still reads as the gradient over the photograph (Nov 17),
+   over the same modest blur. No mask: the masked shade that stood here was what an iPhone drew as a solid pale bar.
+   Not under the contrast settings (the list below), nor in Sunlight, which has no strip of this kind. */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  @media (width < 48rem) {
+    html:not(.sun) body:has(.job-photo-head):has(.tpl):not(:has(.thread-top)):not(.x)::after {
+      background: color-mix(in srgb, var(--page-top) 55%, transparent) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      backdrop-filter: blur(10px) !important;
+    }
+  }
+  @media screen and (width < 48rem) and (prefers-contrast: more), screen and (width < 48rem) and (prefers-reduced-transparency: reduce), screen and (width < 48rem) and (forced-colors: active) {
+    html:not(.sun) body:has(.job-photo-head):has(.tpl):not(:has(.thread-top)):not(.x)::after {
+      background: var(--page-top) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
   }
 }
 

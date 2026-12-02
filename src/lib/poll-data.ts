@@ -308,7 +308,7 @@ export async function loadStopPollHistory(orgId: string, stopIdRaw: string, jobI
   };
 }
 
-/** Counts of the newest answers per question, for each question of the job and its earlier versions. The newest answer of a stop and question counts once. */
+/** Counts of the newest answers per question, for each question of the job and its earlier versions. The newest answer of a stop and question counts once, and only while the door still reads Done: a door corrected to Not home drops out (its answers stay in its history). */
 export async function loadPollResults(orgId: string, jobIdRaw: string): Promise<{ current: Tally[]; earlier: Tally[] } | null> {
   const jobId = lower(jobIdRaw);
   if (!UUID_RE.test(jobId)) return null;
@@ -320,12 +320,13 @@ export async function loadPollResults(orgId: string, jobIdRaw: string): Promise<
       FROM "public"."PollAnswer" a
       JOIN "public"."WalkbookStop" s ON s."id" = a."stopId"
       JOIN "public"."Walkbook" w ON w."id" = s."walkbookId" AND w."jobId" = ${jobId}::uuid
+      WHERE (SELECT o."outcome" FROM "public"."StopOutcome" o WHERE o."stopId" = a."stopId" ORDER BY o."createdAt" DESC, o."id" DESC LIMIT 1) = 'DONE'
       ORDER BY a."stopId", a."questionId", a."createdAt" DESC, a."id" DESC
     ) n`;
   return { current: tally(setup.current, rows), earlier: tally(setup.earlier, rows) };
 }
 
-/** The newest answer of each stop and question across a job, for the export. Keyed "stopId|questionId". */
+/** The newest answer of each stop and question across a job, for the export (doors that still read Done, as in the results). Keyed "stopId|questionId". */
 export async function loadNewestJobAnswers(orgId: string, jobIdRaw: string, stopIds: string[]): Promise<Map<string, { questionId: string; choiceId: string | null; declined: boolean }>> {
   const jobId = lower(jobIdRaw);
   // Scoped to the organization's own job and to the stops asked for (the export's rows), never a whole job on a bare id.
@@ -336,6 +337,7 @@ export async function loadNewestJobAnswers(orgId: string, jobIdRaw: string, stop
     JOIN "public"."WalkbookStop" s ON s."id" = a."stopId"
     JOIN "public"."Walkbook" w ON w."id" = s."walkbookId" AND w."jobId" = ${jobId}::uuid
     WHERE a."stopId" = ANY(${stopIds}::uuid[])
+      AND (SELECT o."outcome" FROM "public"."StopOutcome" o WHERE o."stopId" = a."stopId" ORDER BY o."createdAt" DESC, o."id" DESC LIMIT 1) = 'DONE'
     ORDER BY a."stopId", a."questionId", a."createdAt" DESC, a."id" DESC`;
   return new Map(rows.map((r) => [`${r.stopId}|${r.questionId}`, r]));
 }

@@ -47,8 +47,11 @@ reverses the first version of W1 (addresses only).
   when the address does.
 - **Deletion**: 30 days after the import (`AddressImport.deleteAfter`), sooner if
   the organization deletes the file ("Delete names and addresses now"), or when
-  every job the file was cut for has been closed for 7 days (`CLOSED_GRACE_DAYS`,
-  counted from the last job's `updatedAt`). `purgeImport` deletes the
+  every job the file was cut for is over: closed, with an end date more than 7
+  days past (`CLOSED_GRACE_DAYS`), and no book cut from the file inside those 7
+  days. Closed alone is not over (it only closes hiring; hired workers keep
+  walking), and a job with no end date waits for the 30 days. Book names (street
+  names) and the file's name stay after a purge. `purgeImport` deletes the
   `ImportedAddress` rows only; `purgedAt` says when. The walkbooks, stops, outcomes
   and poll answers stay, keyed by walkbook and stop number
   (`WalkbookStop.addressId` is nullable, `ON DELETE SET NULL`); a stop without an
@@ -154,7 +157,10 @@ the organization deletes the job's data. Schema approved.
     staff edit) reads "Recorded by someone else", with nothing to pick and
     without the answer; their own older answer to it is not shown, and they can
     still change the questions they own.
-- **Results** are counts per question in the poll's own order. Nothing is
+- **Results** are counts per question in the poll's own order, over doors that
+  still read Done: a door corrected to another outcome drops out of the results
+  and the export (its answers stay in its history, and count again if the door
+  is recorded Done again). Nothing is
   combined across questions, split by worker, ranked or scored (rules 4 and 5).
 - **Export**: one column per current question ("Poll 1: ..."), answers in words,
   full field access only. With poll columns the file carries no worker name and

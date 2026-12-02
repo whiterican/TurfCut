@@ -254,7 +254,14 @@ describe.each([
     expect(solidTop).toMatch(/html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\)::after \{\s*height: var\(--clock-strip\) !important;\s*opacity: 1 !important;\s*\}/);
     expect(solidTop).toMatch(/html\[data-scroll="down"\]:not\(\.sun\):not\(:has\(\.thread-top\)\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.staff-band\)\):not\(\.x\)::after \{\s*opacity: 1 !important;/);
     // The one blur up there is the status bar's own glass (Caden, Nov 16): the prefixed and the plain declaration.
-    expect(solidTop.replace(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\)/, "").match(/blur\(/g)).toHaveLength(2);
+    // The strip covers nothing (Dec 1): on a phone the photograph starts at the strip's foot, shorter by as much, and its buttons keep their place.
+    expect(css).toMatch(/@media \(width < 48rem\) \{\s*body:has\(\.job-photo-head\) \.job-photo-head:not\(\.x\) \{\s*margin-top: var\(--clock-strip\);\s*\}\s*body:has\(\.job-photo-head\) \.job-head-actions:not\(\.x\) \{\s*top: calc\(1rem \+ env\(safe-area-inset-top\) - var\(--clock-strip\)\);/);
+    expect(css.match(/\.job-photo-head:not\(\.x\) \{\s*height: calc\((200|260)px \+ env\(safe-area-inset-top\) - var\(--clock-strip\)\);/g)).toHaveLength(2);
+    // Two blurs in this part of the file: the strip under the clock (Nov 16) and, from Dec 1, a job page's strip on a phone,
+    // which is glass again (the page's top colour part see-through over the same blur, no mask), solid under the contrast settings.
+    expect(solidTop.replace(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\)/g, "").match(/blur\(/g)).toHaveLength(4);
+    expect(solidTop).toMatch(/@media \(width < 48rem\) \{\s*html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\):not\(\.x\)::after \{\s*background: color-mix\(in srgb, var\(--page-top\) 55%, transparent\) !important;\s*-webkit-backdrop-filter: blur\(10px\) !important;\s*backdrop-filter: blur\(10px\) !important;\s*\}/);
+    expect(solidTop).toMatch(/\(forced-colors: active\) \{\s*html:not\(\.sun\) body:has\(\.job-photo-head\):has\(\.tpl\):not\(:has\(\.thread-top\)\):not\(\.x\)::after \{\s*background: var\(--page-top\) !important;\s*-webkit-backdrop-filter: none !important;\s*backdrop-filter: none !important;/);
     // No bar behind the top row (Caden, Nov 15): the logo and buttons stand on the page's gradient at every width; only
     // the strip under the clock, a job page's strip and the surfaces (chat, staff, Sunlight) remain.
     const noBar = css.slice(css.indexOf("/* ---- No bar behind the top row"));
@@ -474,15 +481,20 @@ describe("mockup surfaces", () => {
     }
     // No second face anywhere in the sheet (comments aside; "sans-serif" is the system fallback).
     expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(?<![-\w])serif|Georgia|Fraunces|Barlow|DM Mono/i);
-    // The printed scale, one weight step heavier (Nov 10): H1 28/36 800, H2 20/28 700, H3 16/24 700, Caption 14/20, Small 12/16.
-    // One step heavier throughout (Nov 10): body 500, and each named weight a step above its default.
-    expect(css).toMatch(/--font-weight-normal: 500;\s*--font-weight-medium: 600;\s*--font-weight-semibold: 700;\s*--font-weight-bold: 800;/);
+    // The printed scale (Dec 1, Caden's reference: the same face set lighter and closer): H1 28/36 700, H2 20/28 650, H3 16/24 650, Caption 14/20, Small 12/16.
+    // Body 500 and medium 600 (Nov 10); semibold 650 and bold 700 since Dec 1. The page is set closer, and controls inherit it.
+    expect(css).toMatch(/--font-weight-normal: 500;\s*--font-weight-medium: 600;\s*--font-weight-semibold: var\(--w-semibold\);\s*--font-weight-bold: var\(--w-bold\);/);
+    expect(css).toMatch(/\nbody \{[^}]*?--w-semibold: 650;\s*--w-bold: 700;/);
+    // Sunlight keeps the heavier pair: its body is 600, and a heading has to stand clear of it outdoors.
+    expect(css).toMatch(/html\.sun body \{\s*--w-semibold: 700;\s*--w-bold: 800;\s*\}/);
+    expect(css).toMatch(/\nbody \{[^}]*?letter-spacing: -0\.018em;/);
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/font-weight: 800/);
     expect(css).toMatch(/\nbody \{[^}]*?font-weight: 500;/);
     // The font files cover exactly those weights (app/fonts.ts: one variable file per subset, 500 to 800).
     expect(readFileSync(join(__dirname, "../app/fonts.ts"), "utf8").match(/weight: "500 800"/g)).toHaveLength(7);
-    expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: 800;/);
-    expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: 700;/);
-    expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: 700;/);
+    expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: var\(--w-bold\);/);
+    expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: var\(--w-semibold\);/);
+    expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: var\(--w-semibold\);/);
     expect(css).toMatch(/--text-xs: 0\.75rem;/);
     expect(css).toMatch(/--text-sm: 0\.875rem;/);
   });
@@ -831,14 +843,23 @@ describe("the shell (redesign B1.4)", () => {
     const depthOf = (src: string) => src.split("{").length - src.split("}").length;
     expect(depthOf(before)).toBe(1); // inside @media screen only
     expect(before.slice(before.lastIndexOf("@media"))).toMatch(/^@media screen \{\s*$/);
-    expect(css).toMatch(/html:has\(\.more-sheet\[open\]\) \{\s*--root-top: var\(--drawer-root\);\s*--root-foot: var\(--drawer-root\);/);
+    // The strip behind the clock is the drawer's colour under the same dim as the shadow (Caden, Nov 17): 45% of rgb(24 20 30) by day, 60% of rgb(8 4 14) by night.
+    expect(css).toMatch(/html:has\(\.more-sheet\[open\]\) \{\s*--drawer-strip: color-mix\(in srgb, var\(--drawer-root\) 55%, rgb\(24 20 30\)\);\s*--root-top: var\(--drawer-strip\);\s*--root-foot: var\(--drawer-root\);/);
+    expect(css).toMatch(/html\.dark:has\(\.more-sheet\[open\]\) \{\s*--drawer-strip: color-mix\(in srgb, var\(--drawer-root\) 40%, rgb\(8 4 14\)\);/);
+    expect(css).toMatch(/\.more-sheet \{[^}]*box-shadow: 0 0 0 100vmax rgb\(24 20 30 \/ 0\.45\);/);
+    expect(css).toMatch(/\.dark \.more-sheet \{\s*box-shadow: 0 0 0 100vmax rgb\(8 4 14 \/ 0\.6\);/);
     for (const body of [themeBody(css, ".sun"), css.slice(css.indexOf("@media (prefers-reduced-transparency: reduce)"))]) expect(body).toMatch(/--drawer-root: var\(--surface\);/);
     // The body takes it too, and the backdrop is clear: an iPhone colours the strip from the page or from whatever is fixed
     // across the top, and a dim backdrop made it a dark band (Caden's phone, Nov 11). The drawer's own shadow dims the page.
     expect(css).toMatch(/body:has\(\.more-sheet\[open\]\) \{\s*--page-wash: none;\s*background-color: var\(--drawer-root\);/);
     expect(css).toMatch(/\.more-sheet::backdrop \{\s*background: transparent;/);
+    // Blurred but not tinted (Caden, Nov 17), and static: no animation on it. Plain again under reduced transparency and in Sunlight.
+    expect(css).toMatch(/\.more-sheet::backdrop \{\s*background: transparent;[^}]*?-webkit-backdrop-filter: blur\(8px\);\s*backdrop-filter: blur\(8px\);\s*\}/);
+    expect(css).not.toMatch(/\.more-sheet::backdrop \{[^}]*animation/);
+    expect(css.slice(css.indexOf("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {"))).toMatch(/\.more-sheet::backdrop \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
+    expect(css).toMatch(/\.sun \.more-sheet::before,\s*\.sun \.more-sheet::backdrop \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
     // No theme gives the backdrop a colour again (only the forced-colours veil does), and the colour is the pane over the page.
-    expect(css.match(/\.more-sheet::backdrop/g)).toHaveLength(2);
+    expect(css.match(/(?<!\.sun )\.more-sheet::backdrop \{/g)).toHaveLength(3); // clear + blur, the forced-colours veil, and the solid fallback
     expect(css).toMatch(/--glass-bg-strong: color-mix\(in srgb, var\(--surface\) 79%, transparent\);/);
     // Clear glass over the purple: the strip is half the page's top colour, and the pane is that colour part see-through, so over the strip-coloured page it is exactly the strip.
     expect(css.match(/--drawer-root: color-mix\(in srgb, var\(--surface\) 50%, var\(--page-top\)\);\s*--drawer-bg: color-mix\(in srgb, var\(--drawer-root\) (60|68)%, transparent\);/g)).toHaveLength(2);
@@ -857,7 +878,7 @@ describe("the shell (redesign B1.4)", () => {
     expect(css).toMatch(/\.more-sheet::before \{[^}]*?z-index: -1;[^}]*?background: var\(--drawer-bg\);\s*-webkit-backdrop-filter: blur\(24px\);\s*backdrop-filter: blur\(24px\);/);
     const panel = css.slice(css.indexOf(".more-sheet-panel {\n    @apply"), css.indexOf("}", css.indexOf(".more-sheet-panel {\n    @apply")));
     expect(panel).not.toMatch(/background|backdrop-filter/);
-    expect(css).toMatch(/\.sun \.more-sheet::before \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
+    expect(css).toMatch(/\.sun \.more-sheet::before,\s*\.sun \.more-sheet::backdrop \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
     expect(css.slice(css.indexOf("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {"))).toMatch(/\.more-sheet::before \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/);
     expect(css.match(/--drawer-root: var\(--surface\);\s*--drawer-bg: var\(--surface\);/g)).toHaveLength(2);
     expect(css).toMatch(/\.more-sheet \{[^}]*border-end-end-radius: var\(--radius-lg\);\s*box-shadow: 0 0 0 100vmax rgb\(24 20 30 \/ 0\.45\);/);

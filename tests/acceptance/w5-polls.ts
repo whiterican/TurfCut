@@ -216,6 +216,16 @@ async function makeJob(type: "CANVASS" | "PETITION", title: string) {
   check("'Held by nobody' is not a worker: still exported", (await loadExportRows(ORG, job.id, { outcome: null, bookId: null, holderId: "none" }, true)).ok);
   check("without poll columns the worker filter still works", (await loadExportRows(ORG, job.id, oneWorker, false)).ok);
 
+  // A door polled as Done and then corrected to something else drops out of the results and the export; its answers stay in its history.
+  const sum = async () => (await loadPollResults(ORG, job.id))!.current.reduce((n, t) => n + t.total, 0) + (await loadPollResults(ORG, job.id))!.earlier.reduce((n, t) => n + t.total, 0);
+  const beforeFix = await sum();
+  const s1Answers = await p.pollAnswer.count({ where: { stopId: s1.id } });
+  const lastOutcome = await p.stopOutcome.findFirstOrThrow({ where: { stopId: s1.id }, orderBy: { createdAt: "desc" } });
+  await p.stopOutcome.create({ data: { id: randomUUID(), stopId: s1.id, engagementId: lastOutcome.engagementId, recordedById: lastOutcome.recordedById, outcome: "NOT_HOME", createdAt: new Date(lastOutcome.createdAt.getTime() + 1000) } });
+  const afterFix = await sum();
+  check("a door corrected from Done to Not home no longer counts in the results", s1Answers > 0 && afterFix < beforeFix, { beforeFix, afterFix, s1Answers });
+  check("…or in the export, while its answers stay in its history", (await loadNewestJobAnswers(ORG, job.id, [s1.id])).size === 0 && (await p.pollAnswer.count({ where: { stopId: s1.id } })) === s1Answers);
+
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });

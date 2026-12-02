@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, cutWalkbooks, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeOwnImport } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows } from "@/lib/stop-console-data";
@@ -265,6 +265,17 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   });
   check("…and closes when its work is done: a timer it started is refused later", later);
   check("…raw SQL that names nothing protected but reads a row whole is refused too", (await refused(() => p.$queryRaw`SELECT concat(ia) AS r FROM "ImportedAddress" ia LIMIT 1`)) && (await refused(() => p.$queryRaw`SELECT query_to_xml(${'SELECT 1'}, true, false, '')::text AS x`)));
+
+  // --- The 30 days hold without the daily run: staff opening the walkbooks deletes their organization's expired files ---
+  const imp3 = await importAddresses(owner, META, FILE.replace(/Elm St/g, "Birch St").replace(/Ash Ave/g, "Pine Ave"));
+  const lazy = imp3.ok ? imp3.importId : "";
+  check("a file inside its 30 days is left alone on page load", imp3.ok && (await purgeExpiredForOrg(ORG)) === 0 && (await p.importedAddress.count({ where: { importId: lazy } })) > 0);
+  await p.addressImport.update({ select: { id: true }, where: { id: lazy }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) } });
+  check("another organization opening its walkbooks doesn't touch it", (await purgeExpiredForOrg(OTHER_ORG)) === 0 && (await p.importedAddress.count({ where: { importId: lazy } })) > 0);
+  const lazyRun = await purgeExpiredForOrg(ORG);
+  const lazyAudit = await p.auditEvent.findFirst({ where: { entityId: lazy, action: "address_import.purged" } });
+  check("past its date it is deleted when its own staff open the walkbooks, audited as expired with no user", lazyRun === 1 && (await p.importedAddress.count({ where: { importId: lazy } })) === 0 && (lazyAudit?.metadata as { reason?: string })?.reason === "expired" && lazyAudit?.actorId === null, { lazyRun });
+  check("…and once only", (await purgeExpiredForOrg(ORG)) === 0);
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

@@ -2595,13 +2595,7 @@ body {
   .dark .more-sheet {
     box-shadow: 0 0 0 100vmax rgb(8 4 14 / 0.6);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    /* backwards, not both: once it has slid in the drawer keeps no transform, so an iPhone draws it as page, not as a
-       moved layer (Caden's iPhone, Nov 15: the name at its head was drawn soft while the rest was crisp). */
-    .more-sheet[open] {
-      animation: tc-drawer-in var(--dur-slow) var(--ease-out) backwards;
-    }
-  }
+  /* How it opens is at the end of the file ("The menu opens underneath the page"). */
   /* The menu drawer's rows: icon, label, a chevron; rounded, no dividers. */
   .more-list {
     @apply space-y-1;
@@ -4590,11 +4584,6 @@ html:has(.more-sheet[open])::view-transition {
 :root[data-motion="reduce"] :is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .quick-reply, .chip, .tab):active:not(:disabled) {
   transform: none;
 }
-@keyframes tc-drawer-in {
-  from {
-    transform: translateX(-100%);
-  }
-}
 
 /* ---- Liquid Glass: the solid fallback --------------------------------------- */
 /* The same for anyone who asks their device for less transparency, or more contrast. */
@@ -4920,13 +4909,17 @@ html:not(.sun):not(:has(.thread-top, .more-sheet[open]))::after {
 /* The page slid aside must not make the screen scroll sideways: the body cuts it off at the screen's edge (clip
    makes no scroll box, so sticky rows still stick), and the root must not be `visible`, or the body's value would
    pass to the screen and cut nothing. */
-html:has(.more-sheet[open]) {
-  overflow-x: hidden;
+@media (width < 48rem) {
+  /* Always, where the menu exists (it closes from 768 up), not only while it is open: on the way back the menu is
+     already closed while the page is still sliding. */
+  html {
+    overflow-x: hidden;
+  }
+  body {
+    overflow-x: clip;
+  }
 }
-body:has(.more-sheet[open]) {
-  overflow-x: clip;
-}
-html:has(.more-sheet[open]) :is(#content, .tabbar) {
+html:has(.more-sheet[open]) :is(#content, .site-header, .tabbar) {
   /* The drawer's own width (.more-sheet). */
   translate: min(20rem, 86vw) 0;
 }
@@ -4934,8 +4927,16 @@ html:has(.more-sheet[open]) :is(#content, .tabbar) {
 .more-sheet-panel {
   box-shadow: inset -18px 0 22px -18px rgb(28 15 46 / 0.28);
 }
+/* A phone on its side: the dock is centred down the left edge by its own translate; keep that half of it. */
+@media (max-height: 34rem) and (min-width: 30rem) and (max-width: 47.99rem) and (orientation: landscape) {
+  html:has(.more-sheet[open]) .tabbar {
+    translate: min(20rem, 86vw) -50%;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
-  #content {
+  /* An organization's phone has its bar outside the page's box; it goes with the page. In Sunlight and under the
+     contrast settings a worker's top band (fixed inside the page) rides along while the page is aside. */
+  :is(#content, .site-header) {
     transition: translate var(--dur-slow) var(--ease-out);
   }
   .tabbar {

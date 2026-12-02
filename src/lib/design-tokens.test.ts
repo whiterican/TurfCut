@@ -837,9 +837,12 @@ describe("the shell (redesign B1.4)", () => {
     expect(css).toMatch(/\.rail-link\[aria-current\] \{\s*@apply font-bold;/);
     // The menu opens underneath the page (Dec 2): the page and the dock slide aside by the drawer's width, the menu is uncovered
     // in place (a clip, not a slide), and the screen can't be scrolled sideways while it is open.
-    expect(css).toMatch(/\nhtml:has\(\.more-sheet\[open\]\) :is\(#content, \.tabbar\) \{[^}]*?translate: min\(20rem, 86vw\) 0;/);
+    expect(css).toMatch(/\nhtml:has\(\.more-sheet\[open\]\) :is\(#content, \.site-header, \.tabbar\) \{[^}]*?translate: min\(20rem, 86vw\) 0;/);
     expect(css).toMatch(/\.more-sheet \{[^}]*?width: min\(20rem, 86vw\);/);
-    expect(css).toMatch(/\nhtml:has\(\.more-sheet\[open\]\) \{\s*overflow-x: hidden;\s*\}\s*body:has\(\.more-sheet\[open\]\) \{\s*overflow-x: clip;/);
+    expect(css).toMatch(/@media \(width < 48rem\) \{[^{}]*html \{\s*overflow-x: hidden;\s*\}\s*body \{\s*overflow-x: clip;/);
+    expect(css).not.toMatch(/tc-drawer-in/);
+    // On its side the dock keeps its own vertical centring while it slides.
+    expect(css).toMatch(/html:has\(\.more-sheet\[open\]\) \.tabbar \{\s*translate: min\(20rem, 86vw\) -50%;/);
     expect(css).toMatch(/\.more-sheet\[open\] \{\s*animation: tc-drawer-uncover var\(--dur-slow\) var\(--ease-out\) backwards, tc-drawer-dim var\(--dur-fast\) var\(--ease-out\) var\(--dur-slow\) backwards;/);
     expect(css).toMatch(/@keyframes tc-drawer-uncover \{\s*from \{\s*clip-path: inset\(0 100% 0 0\);\s*\}\s*to \{\s*clip-path: inset\(0 0 0 0\);/);
     // While the drawer is open the root takes its colour (the status bar's strip in an installed app). The rule must sit outside

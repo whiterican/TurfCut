@@ -2595,13 +2595,7 @@ body {
   .dark .more-sheet {
     box-shadow: 0 0 0 100vmax rgb(8 4 14 / 0.6);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    /* backwards, not both: once it has slid in the drawer keeps no transform, so an iPhone draws it as page, not as a
-       moved layer (Caden's iPhone, Nov 15: the name at its head was drawn soft while the rest was crisp). */
-    .more-sheet[open] {
-      animation: tc-drawer-in var(--dur-slow) var(--ease-out) backwards;
-    }
-  }
+  /* How it opens is at the end of the file ("The menu opens underneath the page"). */
   /* The menu drawer's rows: icon, label, a chevron; rounded, no dividers. */
   .more-list {
     @apply space-y-1;
@@ -4590,11 +4584,6 @@ html:has(.more-sheet[open])::view-transition {
 :root[data-motion="reduce"] :is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .quick-reply, .chip, .tab):active:not(:disabled) {
   transform: none;
 }
-@keyframes tc-drawer-in {
-  from {
-    transform: translateX(-100%);
-  }
-}
 
 /* ---- Liquid Glass: the solid fallback --------------------------------------- */
 /* The same for anyone who asks their device for less transparency, or more contrast. */
@@ -4906,5 +4895,69 @@ html:not(.sun):not(:has(.thread-top, .more-sheet[open]))::after {
     backdrop-filter: none;
     -webkit-mask-image: none;
     mask-image: none;
+  }
+}
+
+/* ---- The menu opens underneath the page (Caden, Dec 2) ------------------------------------- */
+/* "I want this page to open underneath the page below it." The menu no longer slides in over the page: it lies
+   under it, and the page (and the dock with it) slides aside to uncover it. The menu itself does not move; it is
+   uncovered from the left edge at the same pace as the page leaves, so the two share one moving edge. Nothing of
+   the page is left behind the menu, so nothing shows through its glass.
+   The page moves by `translate`, not `transform`: the dock's own transform (it tucks away on the way down) still
+   applies. Unlayered, so it wins over the drawer's layered rules. With reduced motion the menu simply appears and
+   the page is beside it at once. */
+/* The page slid aside must not make the screen scroll sideways: the body cuts it off at the screen's edge (clip
+   makes no scroll box, so sticky rows still stick), and the root must not be `visible`, or the body's value would
+   pass to the screen and cut nothing. */
+@media (width < 48rem) {
+  /* Always, where the menu exists (it closes from 768 up), not only while it is open: on the way back the menu is
+     already closed while the page is still sliding. */
+  html {
+    overflow-x: hidden;
+  }
+  body {
+    overflow-x: clip;
+  }
+}
+html:has(.more-sheet[open]) :is(#content, .site-header, .tabbar) {
+  /* The drawer's own width (.more-sheet). */
+  translate: min(20rem, 86vw) 0;
+}
+/* The page lies on the menu: its edge throws a soft shadow onto it. */
+.more-sheet-panel {
+  box-shadow: inset -18px 0 22px -18px rgb(28 15 46 / 0.28);
+}
+/* A phone on its side: the dock is centred down the left edge by its own translate; keep that half of it. */
+@media (max-height: 34rem) and (min-width: 30rem) and (max-width: 47.99rem) and (orientation: landscape) {
+  html:has(.more-sheet[open]) .tabbar {
+    translate: min(20rem, 86vw) -50%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* An organization's phone has its bar outside the page's box; it goes with the page. In Sunlight and under the
+     contrast settings a worker's top band (fixed inside the page) rides along while the page is aside. */
+  :is(#content, .site-header) {
+    transition: translate var(--dur-slow) var(--ease-out);
+  }
+  .tabbar {
+    transition: transform var(--dur-slow) var(--ease-out), translate var(--dur-slow) var(--ease-out);
+  }
+  /* Uncovered, not slid in. backwards, not both: once open the menu keeps no clip, so its shadow dims the page
+     again (a clip would cut the shadow off); that dim eases in as the uncovering ends, instead of snapping on. */
+  .more-sheet[open] {
+    animation: tc-drawer-uncover var(--dur-slow) var(--ease-out) backwards, tc-drawer-dim var(--dur-fast) var(--ease-out) var(--dur-slow) backwards;
+  }
+}
+@keyframes tc-drawer-uncover {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes tc-drawer-dim {
+  from {
+    box-shadow: 0 0 0 100vmax transparent;
   }
 }

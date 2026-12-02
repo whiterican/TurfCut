@@ -33,6 +33,7 @@ import { computeShiftPay, money, payoutCta, payoutReadiness, statusLabel } from 
 import { stripeProvider } from "@/lib/payout-provider";
 import { verifiedWork } from "@/lib/scorecard";
 import { Masthead } from "@/components/Masthead";
+import { loadWorkerWalkbookList } from "@/lib/walkbooks-worker-data";
 
 const EVENT_LABELS: Record<string, string> = {
   CHECK_IN: "Checked in",
@@ -103,6 +104,9 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
   const canField = isOrg && canUse(session, "field");
   // The campaign's pinned talking points, verbatim (S1): read for the brief only, never recorded about the reader.
   const brief = isWorker || canField ? await loadTalkingPoints(s.engagement.job.id) : null;
+  // The worker's walkbooks on this job (W1): names and stop counts only. This page is saved for offline use, and a saved copy
+  // would keep a book's addresses on the phone after the book is taken back, so the stops live on /walkbooks (never saved).
+  const walkbooks = isWorker ? await loadWorkerWalkbookList(s.engagement.workerId, s.engagement.job.id) : [];
 
   const f = facts(s);
   const st = shiftState(f);
@@ -305,6 +309,21 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
     <>
       {brief && (isWorker || canField) && <TalkingPoints brief={brief} />}
       {isWorker && turfSection}
+      {walkbooks.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">Your walkbooks</h2>
+          <ul className="list-card">
+            {walkbooks.map((b) => (
+              <li key={b.id} className="px-4 py-2.5">
+                <Link href={`/walkbooks#book-${b.id}`} className="font-semibold text-fg underline-offset-2 hover:underline">
+                  {b.name}
+                </Link>
+                <span className="text-muted-sm"> · {b.stops} {b.stops === 1 ? "stop" : "stops"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {contacts && (
         <section className="section">
           <h2 className="section-title">Who handles problems</h2>

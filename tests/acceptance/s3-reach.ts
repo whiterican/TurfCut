@@ -30,6 +30,9 @@ const check = (l: string, c: unknown, d?: unknown) => { if (c) console.log(`PASS
   };
   const at = (id: string, when: Date) => p.campaignProfile.update({ where: { id }, data: { publishedAt: when } });
   const day = (d: number) => new Date(Date.UTC(2026, 8, d));
+  // The seeded job ends 30 days after the seed runs, so "after it has ended" is counted from today, never a fixed date
+  // (a job stays open through its end day, so a fixed 1 Jan 2027 stopped being after the end once the seed ran on 30 Nov 2026).
+  const afterTheJobEnds = new Date(Date.now() + 90 * 86_400_000);
 
   // --- Who's listed: published campaigns of approved organizations only ---
   const yes7 = await mk(A, "yes_on_7", "Yes on 7: Safe Streets", "Protected bike lanes on every arterial.\n\nhttps://yeson7.org");
@@ -57,7 +60,7 @@ const check = (l: string, c: unknown, d?: unknown) => { if (c) console.log(`PASS
   await setJobCampaign(A, JOB, yes7);
   page = await listPublicCampaigns();
   check("…and how many of its jobs are hiring", page.campaigns[0].hiring === 1 && page.campaigns[1].hiring === 0);
-  check("a published job that has ended isn't hiring (the job feed's rule)", (await listPublicCampaigns({ now: new Date(Date.UTC(2027, 0, 1)) })).campaigns[0].hiring === 0);
+  check("a published job that has ended isn't hiring (the job feed's rule)", (await listPublicCampaigns({ now: afterTheJobEnds })).campaigns[0].hiring === 0);
 
   // --- A campaign's own "Hiring now" list: the directory's rule, scoped to that campaign ---
   // Copies of the seed job, straight into the table, differing only in what's under test.
@@ -75,7 +78,7 @@ const check = (l: string, c: unknown, d?: unknown) => { if (c) console.log(`PASS
   check("…and only its own: another campaign of the same organization lists its job alone", JSON.stringify((await listHiringJobs({ id: quiet, orgId: ORG })).jobs.map((j) => j.id)) === JSON.stringify([J(5)]));
   const dirNow = (await listPublicCampaigns()).campaigns.find((c) => c.id === yes7);
   check("the list and the directory's count agree", dirNow?.hiring === hiringNow.length, { dir: dirNow?.hiring, list: hiringNow.length });
-  const later = new Date(Date.UTC(2027, 0, 1));
+  const later = afterTheJobEnds;
   check("once the dated job has ended, only the open-ended one is hiring", JSON.stringify((await listHiringJobs(yesC, later)).jobs.map((j) => j.id)) === JSON.stringify([J(1)]));
   check("a job of the campaign's organization linked elsewhere, or the wrong organization, never shows", (await listHiringJobs({ id: yes7, orgId: ORG2 })).jobs.length === 0);
   const sample = (await listHiringJobs(yesC)).jobs.find((j) => j.id === JOB);

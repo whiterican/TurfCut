@@ -48,6 +48,15 @@ const check = (l: string, c: unknown, d?: unknown) => { if (c) console.log(`PASS
 
 (async () => {
   const p = db();
+  // The seed records one pay line, approved "now". This story is told in fixed dates (payments on 2 Nov 2026), and an event is
+  // never stamped before the line's last one, so a seed run after November pushed every payment into the wrong month. Fixture
+  // only: put the seeded line and its events at the start of that November. The ledger is append-only, so this one statement
+  // runs with the test database's triggers off (never done by the app, and never on a real database).
+  await p.$transaction([
+    p.$executeRaw`SET LOCAL session_replication_role = replica`,
+    p.$executeRaw`UPDATE "PayoutEvent" SET "createdAt" = '2026-11-01T00:00:00Z' WHERE "id" = '00000000-0000-0000-0000-000000000162'::uuid`,
+    p.$executeRaw`UPDATE "Payout" SET "createdAt" = '2026-11-01T00:00:00Z' WHERE "id" = '00000000-0000-0000-0000-000000000161'::uuid`,
+  ]);
   await p.organization.create({ data: { id: ORG2, name: "Other Campaign Co", approved: true, createdAt: new Date("2026-10-01T00:00:00Z"), updatedAt: new Date() } });
   await p.profile.createMany({
     data: [

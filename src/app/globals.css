@@ -4908,3 +4908,55 @@ html:not(.sun):not(:has(.thread-top, .more-sheet[open]))::after {
     mask-image: none;
   }
 }
+
+/* ---- The menu opens underneath the page (Caden, Dec 2) ------------------------------------- */
+/* "I want this page to open underneath the page below it." The menu no longer slides in over the page: it lies
+   under it, and the page (and the dock with it) slides aside to uncover it. The menu itself does not move; it is
+   uncovered from the left edge at the same pace as the page leaves, so the two share one moving edge. Nothing of
+   the page is left behind the menu, so nothing shows through its glass.
+   The page moves by `translate`, not `transform`: the dock's own transform (it tucks away on the way down) still
+   applies. Unlayered, so it wins over the drawer's layered rules. With reduced motion the menu simply appears and
+   the page is beside it at once. */
+/* The page slid aside must not make the screen scroll sideways: the body cuts it off at the screen's edge (clip
+   makes no scroll box, so sticky rows still stick), and the root must not be `visible`, or the body's value would
+   pass to the screen and cut nothing. */
+html:has(.more-sheet[open]) {
+  overflow-x: hidden;
+}
+body:has(.more-sheet[open]) {
+  overflow-x: clip;
+}
+html:has(.more-sheet[open]) :is(#content, .tabbar) {
+  /* The drawer's own width (.more-sheet). */
+  translate: min(20rem, 86vw) 0;
+}
+/* The page lies on the menu: its edge throws a soft shadow onto it. */
+.more-sheet-panel {
+  box-shadow: inset -18px 0 22px -18px rgb(28 15 46 / 0.28);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #content {
+    transition: translate var(--dur-slow) var(--ease-out);
+  }
+  .tabbar {
+    transition: transform var(--dur-slow) var(--ease-out), translate var(--dur-slow) var(--ease-out);
+  }
+  /* Uncovered, not slid in. backwards, not both: once open the menu keeps no clip, so its shadow dims the page
+     again (a clip would cut the shadow off); that dim eases in as the uncovering ends, instead of snapping on. */
+  .more-sheet[open] {
+    animation: tc-drawer-uncover var(--dur-slow) var(--ease-out) backwards, tc-drawer-dim var(--dur-fast) var(--ease-out) var(--dur-slow) backwards;
+  }
+}
+@keyframes tc-drawer-uncover {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes tc-drawer-dim {
+  from {
+    box-shadow: 0 0 0 100vmax transparent;
+  }
+}

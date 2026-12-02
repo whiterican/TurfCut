@@ -55,7 +55,10 @@ reverses the first version of W1 (addresses only).
   `ImportedAddress` rows only; `purgedAt` says when. The walkbooks, stops, outcomes
   and poll answers stay, keyed by walkbook and stop number
   (`WalkbookStop.addressId` is nullable, `ON DELETE SET NULL`); a stop without an
-  address shows "Address deleted". A daily cron (`/api/cron/purge-imports`,
+  address shows "Address deleted". If the daily run is not working (no `CRON_SECRET`, or it keeps failing), the
+  30 days still hold for any organization whose staff open its walkbooks: that
+  page deletes the organization's expired files as it loads (`purgeExpiredForOrg`,
+  the plain expiry only). A daily cron (`/api/cron/purge-imports`,
   `vercel.json`, `CRON_SECRET`) runs it. A deleted file can't be cut again: import
   it again. **Export the return file inside the 30 days**: the record IDs go with
   the addresses.

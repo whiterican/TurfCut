@@ -415,6 +415,31 @@ export async function purgeOwnImport(actor: Staff, importId: string, now = new D
 }
 
 /**
+ * The 30 days, kept even when the daily run isn't (no CRON_SECRET, or it keeps failing): when staff open an
+ * organization's walkbooks, that organization's files past their date are deleted there and then. Only the plain
+ * expiry, never the early "jobs closed" rule, which is the daily run's. A few at a time, so the page isn't held up;
+ * a failure is logged by its code and the page still loads (the overdue notice shows once a file is a day and a half late).
+ */
+export async function purgeExpiredForOrg(orgId: string, now = new Date(), max = 3): Promise<number> {
+  let purged = 0;
+  try {
+    const due = await db().addressImport.findMany({ where: { orgId, purgedAt: null, deleteAfter: { lte: now } }, orderBy: { deleteAfter: "asc" }, select: { id: true }, take: max });
+    const started = Date.now();
+    for (const d of due) {
+      // The page is waiting: stop after a few seconds and leave the rest to the next load or the daily run.
+      if (Date.now() - started > 8_000) break;
+      const r = await purgeImport(d.id, "expired", null, now, false);
+      if (r.ok && !r.already) purged++;
+    }
+    // One refresh of the planner's statistics for the lot, not one per file.
+    if (purged > 0) await refreshImportStatistics();
+  } catch (e) {
+    console.error("[turfcut] expired address import not deleted on page load", (e as { code?: unknown })?.code ?? "error");
+  }
+  return purged;
+}
+
+/**
  * Deletes the names and addresses of every import that is due: its 30 days
  * are up, or every job it was cut for is closed and ended at least CLOSED_GRACE_DAYS ago
  * (time to export the return file). Run daily by the cron route. Oldest

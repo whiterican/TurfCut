@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
 import { canUse } from "@/lib/access";
 import { UUID_RE } from "@/lib/jobs";
-import { loadJobWalkbooks } from "@/lib/walkbooks-data";
+import { loadJobWalkbooks, purgeExpiredForOrg } from "@/lib/walkbooks-data";
 import { ReadingPage } from "@/components/layout/Page";
 import { Masthead } from "@/components/Masthead";
 import { ActionButton } from "@/components/ActionButton";
@@ -29,6 +29,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const { page: pageRaw } = await searchParams;
   if (!UUID_RE.test(jobId)) notFound();
   const session = await requireArea("field", "read");
+  // A file past its 30 days goes now, whether or not the daily deletion ran.
+  await purgeExpiredForOrg(session.orgId);
   const data = await loadJobWalkbooks(session.orgId, jobId);
   if (!data) notFound();
   const canEdit = canUse(session, "field");

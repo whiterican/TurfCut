@@ -1,0 +1,63 @@
+{
+  "commit": "f31fccc844eb406b4b9b061fbd9345fb72b6b6c0",
+  "scope": "Real InspectorSelect and Next router in a temporary local fixture under signed-out shell. No database or authorization coverage. Chromium/Linux native Ctrl/Shift; Cmd/Alt tested as synthetic event handling only.",
+  "results": [
+    {
+      "width": 1280,
+      "theme": "light",
+      "checks": [
+        "Ctrl-click opens native tab without closing parent",
+        "Shift-click opens native window without closing parent",
+        "Cmd/Alt/non-primary events not intercepted (synthetic)",
+        "already-canceled click preserved",
+        "Escape in note preserves selection",
+        "plain Close returns focus to row",
+        "Escape on heading returns focus to row"
+      ],
+      "errors": []
+    },
+    {
+      "width": 1280,
+      "theme": "dark",
+      "checks": [
+        "Ctrl-click opens native tab without closing parent",
+        "Shift-click opens native window without closing parent",
+        "Cmd/Alt/non-primary events not intercepted (synthetic)",
+        "already-canceled click preserved",
+        "Escape in note preserves selection",
+        "plain Close returns focus to row",
+        "Escape on heading returns focus to row"
+      ],
+      "errors": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "checks": [
+        "Ctrl-click opens native tab without closing parent",
+        "Shift-click opens native window without closing parent",
+        "Cmd/Alt/non-primary events not intercepted (synthetic)",
+        "already-canceled click preserved",
+        "Escape in note preserves selection",
+        "plain Close returns focus to row",
+        "Escape on heading returns focus to row"
+      ],
+      "errors": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "checks": [
+        "Ctrl-click opens native tab without closing parent",
+        "Shift-click opens native window without closing parent",
+        "Cmd/Alt/non-primary events not intercepted (synthetic)",
+        "already-canceled click preserved",
+        "Escape in note preserves selection",
+        "plain Close returns focus to row",
+        "Escape on heading returns focus to row"
+      ],
+      "errors": []
+    }
+  ],
+  "failures": []
+}

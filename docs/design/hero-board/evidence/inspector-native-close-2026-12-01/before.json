@@ -1,0 +1,12 @@
+{
+  "commit": "26c5f38",
+  "scope": "Real baseline InspectorSelect with Next Link fixture; synthetic detail path has no route. Its navigation proves the inspector interception was bypassed, not a production 404.",
+  "modified": {
+    "parent": "http://localhost:3020/zz-preview/inspector",
+    "additionalTabs": 0
+  },
+  "row": {
+    "url": "http://localhost:3020/zz-preview/inspector/example",
+    "inspectorHeading": 0
+  }
+}

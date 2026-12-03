@@ -4866,8 +4866,11 @@ html:not(.sun):not(:has(.thread-top, .more-sheet[open]))::after {
     background: color-mix(in srgb, var(--root-top) 30%, transparent);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 75%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 75%, transparent 100%);
+    /* No fade at its foot, and cut to its own box (Caden's iPhone, Dec 3: the haze reached 85px down the screen,
+       over the logo, the round buttons and the profile name, from a strip 36px tall). A masked, blurred layer is
+       what an iPhone has drawn wrongly before (the job page's shade, Nov 17); the job page's strip has had no mask
+       since Dec 1 and is drawn right. The clip is a hard edge the blur cannot spill past. */
+    clip-path: inset(0);
   }
 }
 /* Not for anyone who asked their device for more contrast or less transparency, nor in forced colours: there the

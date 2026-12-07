@@ -58,7 +58,7 @@ keep explicit field selects, and add an isolation test in the style of `job-mark
 deleted with the address, so a return CSV has to be exported inside the 30 days. Caden decided (Nov 17, 2026) that counsel
 doesn't need to confirm before a real voter file is imported. A first check of primary sources is in
 `docs/compliance/VOTER_DATA_AND_POLLING_LEGAL_NOTES.md`: it found specific issues (Arizona makes providing internet access to
-voter-list data a felony; California puts vendor security duties on whoever holds the data) and lists what was not checked.
+voter-list data a felony; California puts security duties on everyone who holds the data, and further ones on vendors) and lists what was not checked.
 This proposal itself makes no legal claim.
 
 ## Run it

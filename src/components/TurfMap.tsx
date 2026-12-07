@@ -3,7 +3,7 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import type { LatLngExpression, LayerGroup, Map as LeafletMap } from "leaflet";
-import { AREA_CELL_DEG, type TurfPolygon } from "@/lib/field-day";
+import { areaCell, type TurfPolygon } from "@/lib/field-day";
 
 type Point = { lat: number; lng: number };
 export interface MapPin {
@@ -40,7 +40,7 @@ const toTurf = (pts: Point[]): TurfPolygon | null =>
  * organizer draw the turf (tap to add corners) and place the staging point.
  * Map tiles come from OpenStreetMap. Nobody's location is tracked: "Use my
  * location" only centres the organizer's own view and is never sent anywhere.
- * `area` is the one exception, and only by the worker's choice: the ~1 km
+ * `area` is the one exception, and only by the worker's choice: the ~2 km
  * grid cell of their latest signature while they share it (F2), drawn as
  * that whole square, never a point.
  */
@@ -216,12 +216,13 @@ export function TurfMap({
         .bindTooltip(tip("Staging"))
         .addTo(layer.current);
     }
-    if (area) {
-      const h = AREA_CELL_DEG / 2;
+    // The whole area the worker's latest signature fell in, as wide and tall as the grid makes it there (areaCell).
+    const cell = area && areaCell(area);
+    if (area && cell) {
       L.rectangle(
         [
-          [area.lat - h, area.lng - h],
-          [area.lat + h, area.lng + h],
+          [cell.south, cell.west],
+          [cell.north, cell.east],
         ],
         { color: INK, weight: 2, dashArray: "2 6", fillColor: FILL, fillOpacity: 0.12, interactive: !editable }
       )

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { syncWorkerActions } from "@/lib/field-day-data";
 import { verifiedWork } from "@/lib/scorecard";
+import { AREA_CONSENT_VERSION, snapArea } from "@/lib/field-day";
 
 const [W1, W2] = ["101", "102"].map((n) => `00000000-0000-0000-0000-000000000${n}`);
 const ENG = "00000000-0000-0000-0000-000000000031";
@@ -166,7 +167,7 @@ const w1 = { workerId: W1, profileId: W1 };
   const precise = { lat: 39.73921, lng: -104.99034 };
   const ar = await sync(s7.id, [
     backdated(12, { kind: "log", unit: "signatures", count: 1, area: precise }), // before sharing: no area kept
-    backdated(11, { kind: "share_area", on: true, consent: 1 }),
+    backdated(11, { kind: "share_area", on: true, consent: AREA_CONSENT_VERSION }),
     backdated(10, { kind: "log", unit: "signatures", count: 1, area: precise }),
     backdated(9, { kind: "share_area", on: false }),
     backdated(8, { kind: "log", unit: "signatures", count: 1, area: precise }), // after: none again
@@ -174,9 +175,9 @@ const w1 = { workerId: W1, profileId: W1 };
   check("area sharing syncs in order", ar.ok && ar.results.every((x) => x.status === "saved"), ar);
   const arEvs = await p.workEvent.findMany({ where: { shiftId: s7.id }, orderBy: { createdAt: "asc" } });
   const sigs = arEvs.filter((e) => e.type === "SIGNATURE_SUBMITTED").map((e) => e.payload as Record<string, unknown>);
-  check("…only the signature made while sharing keeps an area, and only its grid cell", !sigs[0].area && JSON.stringify(sigs[1].area) === JSON.stringify({ lat: 39.735, lng: -104.995 }) && !sigs[2].area, sigs);
+  check("…only the signature made while sharing keeps an area, and only its grid cell", !sigs[0].area && JSON.stringify(sigs[1].area) === JSON.stringify(snapArea(precise)) && !sigs[2].area, sigs);
   check("…the phone's position is stored nowhere", !JSON.stringify(arEvs.map((e) => e.payload)).includes("39.73921") && !JSON.stringify(arEvs.map((e) => e.payload)).includes("104.99034"));
-  check("…each on and off is its own consent record", JSON.stringify(arEvs.filter((e) => e.type === "LOCATION_SHARING").map((e) => e.payload)) === JSON.stringify([{ on: true, consent: 1 }, { on: false, consent: 1 }]), arEvs.filter((e) => e.type === "LOCATION_SHARING"));
+  check("…each on and off is its own consent record", JSON.stringify(arEvs.filter((e) => e.type === "LOCATION_SHARING").map((e) => e.payload)) === JSON.stringify([{ on: true, consent: AREA_CONSENT_VERSION }, { on: false }]), arEvs.filter((e) => e.type === "LOCATION_SHARING"));
 
   console.log(fails ? `\n${fails} FAILED` : "\nALL PASS");
   process.exit(fails ? 1 : 0);

@@ -177,7 +177,7 @@ const w1 = { workerId: W1, profileId: W1 };
   const sigs = arEvs.filter((e) => e.type === "SIGNATURE_SUBMITTED").map((e) => e.payload as Record<string, unknown>);
   check("…only the signature made while sharing keeps an area, and only its grid cell", !sigs[0].area && JSON.stringify(sigs[1].area) === JSON.stringify(snapArea(precise)) && !sigs[2].area, sigs);
   check("…the phone's position is stored nowhere", !JSON.stringify(arEvs.map((e) => e.payload)).includes("39.73921") && !JSON.stringify(arEvs.map((e) => e.payload)).includes("104.99034"));
-  check("…each on and off is its own consent record", JSON.stringify(arEvs.filter((e) => e.type === "LOCATION_SHARING").map((e) => e.payload)) === JSON.stringify([{ on: true, consent: AREA_CONSENT_VERSION }, { on: false, consent: AREA_CONSENT_VERSION }]), arEvs.filter((e) => e.type === "LOCATION_SHARING"));
+  check("…each on and off is its own consent record", JSON.stringify(arEvs.filter((e) => e.type === "LOCATION_SHARING").map((e) => e.payload)) === JSON.stringify([{ on: true, consent: AREA_CONSENT_VERSION }, { on: false }]), arEvs.filter((e) => e.type === "LOCATION_SHARING"));
 
   console.log(fails ? `\n${fails} FAILED` : "\nALL PASS");
   process.exit(fails ? 1 : 0);

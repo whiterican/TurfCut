@@ -90,6 +90,8 @@ describe("worker actions", () => {
     expect(snapArea({ lat: b.north + 0.0001, lng: a.lng })).not.toEqual(a);
     expect(snapArea({ lat: 90, lng: 180 })).not.toBeNull();
     expect(snapArea({ lat: -90, lng: -180 })).not.toBeNull();
+    // The cell straddling the prime meridian has its centre at 0, never -0 (which a later toEqual would tell apart).
+    for (let lat = -80; lat <= 80; lat += 0.5) expect(Object.is(snapArea({ lat, lng: 0.0001 })!.lng, -0), `${lat}`).toBe(false);
     for (const bad of [null, "39,-104", { lat: "39", lng: -104 }, { lat: 91, lng: 0 }, { lat: 0, lng: 181 }, { lat: NaN, lng: 0 }, { lat: 1 }]) expect(snapArea(bad)).toBeNull();
   });
 
@@ -102,10 +104,16 @@ describe("worker actions", () => {
         const ns = (c.north - c.south) * KM_PER_DEG;
         // East-west at the cell's narrowest edge (the one nearer the pole).
         const ew = (c.east - c.west) * KM_PER_DEG * Math.cos((Math.max(Math.abs(c.north), Math.abs(c.south)) * Math.PI) / 180);
-        expect(Math.min(ns, ew) / 2, `${lat},${lng}`).toBeGreaterThan(RADIUS_KM * 1.5);
-        expect(ns * ew, `${lat},${lng}`).toBeGreaterThan(1.0 * 3);
+        expect(Math.min(ns, ew) / 2, `${lat},${lng}`).toBeGreaterThan(RADIUS_KM * 1.9);
+        expect(ns * ew, `${lat},${lng}`).toBeGreaterThan(4.5);
       }
     }
+  });
+
+  it("an 'on' given under earlier words stands for the rest of that shift, and can be turned off", () => {
+    const v1 = shift([ev("CHECK_IN", 0), ev("LOCATION_SHARING", 5, { on: true, consent: 1 })]);
+    expect(shiftState(v1).sharingArea).toBe(true);
+    expect(workerAction(v1, { kind: "share_area", on: false }, at(7))).toEqual({ ok: true, event: { type: "LOCATION_SHARING", payload: { on: false } } });
   });
 
   it("area sharing is the worker's choice, on shift, one change at a time, each a consent record (Caden, Nov 21)", () => {
@@ -116,6 +124,9 @@ describe("worker actions", () => {
     expect(workerAction(on, { kind: "share_area", on: true }, at(5))).toMatchObject({ ok: false, reason: /changed/ });
     expect(workerAction(on, { ...turnOn, consent: AREA_CONSENT_VERSION - 1 }, at(5))).toMatchObject({ ok: false, reason: /changed/ });
     expect(workerAction(on, { kind: "share_area", on: false }, at(5)).ok).toBe(false);
+    // An "off" agrees to nothing, so it names no version (it may end an "on" given under earlier words).
+    const sharingNow = shift([ev("CHECK_IN", 0), ev("LOCATION_SHARING", 1, { on: true, consent: AREA_CONSENT_VERSION })]);
+    expect(workerAction(sharingNow, { kind: "share_area", on: false }, at(5))).toEqual({ ok: true, event: { type: "LOCATION_SHARING", payload: { on: false } } });
     expect(workerAction(shift(), turnOn, at(5)).ok).toBe(false);
     expect(workerAction(shift([ev("CHECK_IN", 0), ev("CHECK_OUT", 9)]), turnOn, at(10)).ok).toBe(false);
     expect(workerAction(shift([ev("CHECK_IN", 0)], { workType: "CANVASS" }), turnOn, at(5)).ok).toBe(false);

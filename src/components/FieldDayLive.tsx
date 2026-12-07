@@ -357,7 +357,7 @@ export function FieldDayLive({ shift, beforeCheckIn }: { shift: LiveShift; befor
       </label>
       <p id="area-sharing-hint" className="text-hint">
         {st.sharingArea ? "On for this shift. Each" : "Off. If you turn it on, just for this shift, each"} signature you add notes the area you&apos;re in: a square about 2 km across,
-        never your exact spot. The campaign that hired you uses it to see where its team is working; its field staff see your latest area while you&apos;re on
+        never your exact spot. The organization that hired you uses it to see where its team is working; its field staff see your latest area while you&apos;re on
         shift. Each signature&apos;s area is kept with the shift&apos;s record. Turn it off any time: your phone stops noting it at once.
       </p>
       {areaNote && <p className="text-hint">{areaNote}</p>}

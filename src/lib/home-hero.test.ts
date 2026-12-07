@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { laterShifts, pickHero } from "./home-hero";
+import { laterShifts, nextShiftAction, phoneHref, pickHero } from "./home-hero";
+import { CHECK_IN_EARLY_MIN } from "./field-day";
 
 const s = (id: string) => ({ id });
 
@@ -24,5 +25,32 @@ describe("Home's hero (P0 state truth)", () => {
   it("has nothing to show without shifts", () => {
     expect(pickHero(null, null, null)).toEqual({ kind: "none" });
     expect(laterShifts([], { kind: "none" })).toEqual([]);
+  });
+});
+
+describe("the next shift's one action (M2)", () => {
+  const start = new Date("2026-12-08T15:00:00Z");
+  it("says Check in from the moment check-in opens, an hour before the start", () => {
+    expect(nextShiftAction(start, new Date("2026-12-08T14:00:00Z"))).toMatchObject({ label: "Check in", checkInOpen: true });
+    expect(nextShiftAction(start, new Date("2026-12-08T15:30:00Z")).checkInOpen).toBe(true);
+  });
+  it("says Get ready before then, and when check-in opens", () => {
+    const a = nextShiftAction(start, new Date("2026-12-08T13:59:59Z"));
+    expect(a).toMatchObject({ label: "Get ready for this shift", checkInOpen: false });
+    expect(a.opensAt.toISOString()).toBe("2026-12-08T14:00:00.000Z");
+  });
+  it("follows the rule the field day enforces", () => {
+    const opens = new Date(start.getTime() - CHECK_IN_EARLY_MIN * 60_000);
+    expect(nextShiftAction(start, opens).checkInOpen).toBe(true);
+    expect(nextShiftAction(start, new Date(opens.getTime() - 1)).checkInOpen).toBe(false);
+  });
+});
+
+describe("a support contact's phone link", () => {
+  it("finds a US number however it's written", () => {
+    for (const t of ["Dana Ruiz, (303) 555-0100", "303-555-0100", "call 303.555.0100 any time", "+1 303 555 0100", "1-303-555-0100"]) expect(phoneHref(t), t).toBe("tel:+13035550100");
+  });
+  it("links nothing without a full number", () => {
+    for (const t of ["Dana Ruiz", "ops@example.org", "ext 5550", "555-0100", "Precinct 30355501001"]) expect(phoneHref(t), t).toBeNull();
   });
 });

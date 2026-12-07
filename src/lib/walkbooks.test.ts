@@ -195,7 +195,8 @@ describe("buildSourceData", () => {
     expect(cut.length).toBeGreaterThan(0);
     expect(cut[0]).toBe("column 39");
     expect(Object.keys(data!)).not.toContain(cut[0]);
-  });  it("cuts a column already cut from an earlier row before choosing a new one", () => {
+  });
+  it("cuts a column already cut from an earlier row before choosing a new one", () => {
     // Each row's heavy column differs: without this, every row would add its own to the file's cut list.
     const row = (heavy: number) => Array.from({ length: 40 }, (_, i) => [`C${i}`, (i === heavy ? "h" : "v").repeat(i === heavy ? 500 : 405)] as const);
     const cutSoFar = new Set(buildSourceData(row(3)).cut);

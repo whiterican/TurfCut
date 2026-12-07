@@ -30,7 +30,7 @@ It supports the polling proposal in `docs/product/polling-schema-proposal/`, whi
   information through the internet," except as subsection I allows. The register or list also may not be "used, bought, sold or
   otherwise transferred for any purpose" except for uses otherwise authorized by the section. F also protects specific fields
   from public inspection, including Social Security number, driver license number, Indian census number, father's name or
-  mother's maiden name, state or country of birth, signatures, and birth month and day; an email address "may not be released
+  mother's maiden name, state or country of birth, "the records containing a voter's signature," and birth month and day; an email address "may not be released
   for any purpose."
 - "A person who violates this subsection or subsection E of this section is guilty of a class 6 felony."
 - Subsection I is one sentence: the county recorder and the Secretary of State "shall protect access to voter registration
@@ -44,8 +44,8 @@ It supports the polling proposal in `docs/product/polling-schema-proposal/`, whi
 
 ### California: Title 2 CCR §§ 19003-19013 (law.cornell.edu/regulations/california; sos.ca.gov)
 - § 19003: voter registration information "shall be used solely for" seven listed purposes: election, scholarly,
-  journalistic, political, governmental, record review (auditing lists, fraud, accuracy), and use "By any vendor to compile and/or organize voter registration
-  information for another person's use."
+  journalistic, political, governmental, record review (auditing lists, fraud, accuracy), and use "By any vendor to
+  compile and/or organize voter registration information for another person's use consistent with this Article."
 - § 19004: impermissible uses include "Any communication for any personal, private, or commercial purpose" outside those
   uses, "Solicitation of contributions or services for any personal, private, or commercial purpose," harassing voters,
   sending the information outside the United States, and **"Conducting any survey of opinions of voters other than for those
@@ -64,9 +64,11 @@ It supports the polling proposal in `docs/product/polling-schema-proposal/`, whi
   is used, apply FIPS 197 (AES) storage encryption. **Vendors** must additionally "Encrypt voter registration information
   using FIPS 197 at rest" (backups too) and "Use strong identity and access management, **preferring** multi-factor
   authentication for any and all privilege accounts." Multi-factor authentication is a stated preference for vendors, not a flat
-  requirement. **This list is partial.** Every holder also owes security training, least-privilege access, a session lock
-  after 15 minutes, NIST 800-88 sanitising of media, and WPA2 on wireless networks. Vendors also owe a lockout after 10 failed
-  sign-in attempts, a password change every 365 days, logging and monitoring, and TLS 1.2 in transit.
+  requirement. **This list is partial.** Every holder also owes security-awareness training, least-privilege
+  access, a session locked (or logged off) after no more than 15 minutes of inactivity, NIST 800-88 sanitising of media, and
+  "Wi-Fi Protected Access 2 (WPA2) or better" on wireless. Vendors also owe an account lockout after "no more than 10" failed
+  attempts, forced password changes "on a pre-defined basis, but not less than 365 days" (the text's own wording), security log
+  management with monitoring alerts, and "Transport Layer Security (TLS) 1.2 or better."
 - § 19013: anyone who received the data must report a "detected unauthorized use, suspected breach, or denial of service
   attack" to the Secretary of State Elections Division Help Desk within 24 hours of discovery.
 - **Why it matters here:** if a California voter file is imported, Turfcut would be acting as a vendor or as an agent of the
@@ -79,8 +81,8 @@ It supports the polling proposal in `docs/product/polling-schema-proposal/`, whi
 ### New Hampshire: RSA 664:16-a, 664:2 XVII and XVIII (gc.nh.gov)
 - § 664:16-a: anyone who "engages in push-polling" must, before asking a contacted person a question about a candidate, say the
   call is a "paid political advertisement," name the organization making it and the one paying, give a valid, current, publicly
-  listed phone number, and say which candidate it is for or against. The text speaks of "the telephone call." The section itself says
-  violators "shall be subject to penalty under RSA 664:21, IV and V." Paragraph IV: a violator "shall be guilty of a
+  listed phone number, and say which candidate it is for or against. The text speaks of "the telephone call."
+  The section itself says violators "shall be subject to penalty under RSA 664:21, IV and V." Paragraph IV: a violator "shall be guilty of a
   misdemeanor if a natural person or shall be guilty of a felony if any other person." So a firm can face a **felony**, not
   only the civil penalty in V (up to $1,000, enforced by the Attorney General).
 - § 664:2, XVII defines push-polling as all of: communications on behalf of or against a candidate or measure "by any means,
@@ -122,7 +124,8 @@ disclaimer rules beyond the NH snippet.
 These follow from the primary text above and are for Caden and the W1/W2 session to decide.
 1. **State-aware import.** `ImportedAddress.state` is already stored. Warn on, or block until acknowledged, files containing
    states whose rules are stricter than the default (Arizona first: a felony penalty, an internet-access ban, and an open
-   question about web applications; California for any job with a poll). W1's `purpose` and `license` fields are where the firm's attestation already lives.
+   question about web applications; California for any job with a poll). W1's `purpose` and `license` fields are where
+   the firm's attestation already lives.
 2. **Minimize what "every column" keeps for strict states.** Arizona protects email, Social Security number, driver license
    number and birth month and day in the voter record. Whether to drop those even when "every column" is kept is a decision the
    text points at; it is not a conclusion that keeping them is unlawful.

@@ -477,13 +477,6 @@ export async function purgeExpiredForOrg(orgId: string, now = new Date(), max = 
   return purged;
 }
 
-/**
- * Deletes the names and addresses of every import that is due: its 30 days
- * are up, or every job it was cut for is closed and ended at least CLOSED_GRACE_DAYS ago
- * (time to export the return file). Run daily by the cron route. Oldest
- * first, in batches, within a time budget; one import failing is skipped for
- * this run and doesn't hold up the rest.
- */
 /** One purge's transaction: up to this long waiting for a connection, and this long to run (it can wait on a cut's lock). */
 export const PURGE_TX_WAIT_MS = 10_000;
 export const PURGE_TX_TIMEOUT_MS = 30_000;
@@ -494,6 +487,13 @@ export const PURGE_TX_TIMEOUT_MS = 30_000;
  */
 export const PURGE_BUDGET_MS = 15_000;
 
+/**
+ * Deletes the names and addresses of every import that is due: its 30 days
+ * are up, or every job it was cut for is closed and ended at least CLOSED_GRACE_DAYS ago
+ * (time to export the return file). Run daily by the cron route. Oldest
+ * first, in batches, within a time budget; one import failing is skipped for
+ * this run and doesn't hold up the rest.
+ */
 export async function purgeDueImports(now = new Date(), budgetMs = PURGE_BUDGET_MS): Promise<{ purged: number; addresses: number; failed: number }> {
   const started = Date.now();
   const skip: string[] = [];

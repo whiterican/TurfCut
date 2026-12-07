@@ -112,7 +112,9 @@ describe("never-stored headers (word-based, so an ID column can't hide behind an
     "YOB", "Bday", "BDay", "B-Day", "DLNum", "DL No", "PW", "Passcode", "SSNo", "National ID", "NationalID", "National Insurance Number", "NINO", "Medicare Number", "MBI", "Medicaid ID", "Alien Number", "A-Number", "PAN", "Expiry", "Exp Date", "ExpMonth", "Expiration Date", "Exp Yr", "ExpYr", "Exp Mo", "ABA", "API Key", "Pincode"];
   const kept = ["Business Name", "Class Name", "Voter ID", "VANID", "First Name", "Last Name", "Party", "Phone", "Email", "2024 General", "Precinct", "Registered Date", "Notes", "Age", "Gender", "Race", "Employer", "Licensed Voter Since", "Pinned", "Tinder Group", "Accountant", "Birthplace Note", "Pantry Volunteer", "Passed Petition", "Expected Turnout", "Plan Number", "Panel",
     // Walk-list columns: the attempt number and the expected-turnout score (the rule-9 review, Nov 25).
-    "Pass", "Pass 1", "Pass Number", "Canvass Pass", "Pass Through", "Last Pass", "Exp Vote", "Exp Turnout", "Exp. Turnout", "EXP_SCORE", "Exp Party"];
+    "Pass", "Pass 1", "Pass Number", "Canvass Pass", "Pass Through", "Last Pass", "Exp Vote", "Exp Turnout", "Exp. Turnout", "EXP_SCORE", "Exp Party",
+    // "expmo"/"expyr" only as the whole header (the Fable review, Dec 7).
+    "Exp Model", "Exp Mode", "Expmodel", "Exp Most Likely", "Exp Motivation", "Exp Mobilization", "Expyrs"];
   it("drops every government ID, birth date, payment and password header in the list", () => {
     for (const h of dropped) expect(isNeverStored(h), h).toBe(true);
   });
@@ -133,6 +135,9 @@ describe("values that look like a Social Security or card number", () => {
     // The review's misses (Nov 25): dotted, and a bare nine digits next to an SSN label; cards with dots.
     for (const v of ["123.45.6789", "SSN: 123456789", "ss# 123456789", "Soc Sec No 123456789", "4111.1111.1111.1111"]) expect(looksLikeGovIdOrCard(v), v).toBe(true);
     for (const v of ["Precinct 123456789", "Zip+4 802021234"]) expect(looksLikeGovIdOrCard(v), v).toBe(false);
+    // One kind of separator a number, and dots only two or more: a decimal pair or a dotted date isn't a card.
+    for (const v of ["-104.9903 39.7392", "39.7392,-104.9903", "0.4111.2024"]) expect(looksLikeGovIdOrCard(v), v).toBe(false);
+    for (const v of ["4111-1111-1111-1111", "4111111111111111"]) expect(looksLikeGovIdOrCard(v), v).toBe(true);
     expect(looksLikeGovIdOrCard("5500005555555559")).toBe(true);
   });
 });
@@ -190,6 +195,14 @@ describe("buildSourceData", () => {
     expect(cut.length).toBeGreaterThan(0);
     expect(cut[0]).toBe("column 39");
     expect(Object.keys(data!)).not.toContain(cut[0]);
+  });  it("cuts a column already cut from an earlier row before choosing a new one", () => {
+    // Each row's heavy column differs: without this, every row would add its own to the file's cut list.
+    const row = (heavy: number) => Array.from({ length: 40 }, (_, i) => [`C${i}`, (i === heavy ? "h" : "v").repeat(i === heavy ? 500 : 405)] as const);
+    const cutSoFar = new Set(buildSourceData(row(3)).cut);
+    const next = buildSourceData(row(11), cutSoFar);
+    expect(cutSoFar.has("C3")).toBe(true);
+    expect(new Set(next.cut.slice(0, cutSoFar.size))).toEqual(cutSoFar);
+    expect(new TextEncoder().encode(JSON.stringify(next.data)).length).toBeLessThanOrEqual(MAX_SOURCE_DATA_BYTES);
   });
 });
 

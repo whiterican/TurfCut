@@ -217,7 +217,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     </>
                   ) : (
                     <>
-                      Its addresses, record IDs and other columns are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date.
+                      Its addresses, record IDs and other columns are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
                     </>
                   )}
                 </p>

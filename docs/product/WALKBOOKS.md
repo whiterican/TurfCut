@@ -35,8 +35,9 @@ reverses the first version of W1 (addresses only).
   system.
 - **Never stored**: a column whose name says it holds a government ID number, a
   birth date, or a payment or password detail (`isNeverStored` in
-  `src/lib/walkbooks.ts`, matched on the header's words), and, in every other
-  column, a value shaped like a Social Security or card number
+  `src/lib/walkbooks.ts`, matched on the header's words), and, in the other
+  stored columns (not the record ID or the address), a value shaped like a
+  Social Security or card number
   (`looksLikeGovIdOrCard`). They are listed by name on the import, so the
   organization sees what was left out. Columns past the first 60, or cut to fit
   a row, are listed too, and are stored on no row. What can't be caught: a birth
@@ -53,8 +54,8 @@ reverses the first version of W1 (addresses only).
 - **Deletion**: 30 days after the import (`AddressImport.deleteAfter`), sooner if
   the organization deletes the file ("Delete names and addresses now"), or when
   every job the file was cut for is over: closed, with an end date more than 7
-  days past (`CLOSED_GRACE_DAYS`), and no book cut from the file inside those 7
-  days. Closed alone is not over (it only closes hiring; hired workers keep
+  days past (`CLOSED_GRACE_DAYS`), no book cut from the file and no change to
+  the job inside those 7 days. Closed alone is not over (it only closes hiring; hired workers keep
   walking), and a job with no end date waits for the 30 days. Book names (street
   names) and the file's name stay after a purge. `purgeImport` deletes the
   `ImportedAddress` rows only; `purgedAt` says when. The walkbooks, stops, outcomes

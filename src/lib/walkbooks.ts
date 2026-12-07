@@ -145,9 +145,9 @@ const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 const NEVER_WORD =
   /^(ssn|ssno|ss|sin|itin|tin|ein|nino|mbi|dob|yob|bday|dl|dln|dlnum|dlno|dlnumber|pin|pincode|pw|pwd|passcode|passwd|password|passphrase|token|secret|apikey|cvv|cvc|pan|expiry|expiration|expdate|expmonth|expyear|iban|aba|acct|account|born|birth|birthdate|birthday|dateofbirth|social|socsec|passport|routing|license|licence|lic|licnum|licno|card|cc|medicare|medicaid|alien)\d*$/;
 // licno / licnum are words above, never squeezed substrings: "Public Notes" squeezes to "publicnotes" (see below).
-const NEVER_SQUEEZED = ["accountno", "accountnumber", "acctno", "acctnumber", "bankaccount", "birthdate", "birthday", "birthdt", "birthmonth", "birthyear", "birthyr", "cardno", "cardnumber", "ccnum", "ccnumber", "creditcard", "dateofbirth", "driverlic", "driverslic", "governmentid", "govtid", "idnum", "idnumber", "last4", "lastfour", "licenceno", "licencenumber", "licenseno", "licensenum", "licensenumber", "socialsec", "socialsecurity", "socsec", "stateid", "taxid", "taxpayer", "yearborn", "apikey", "expdate", "expirationdate", "expmo", "expmonth", "expyear", "expyr", "medicaidid", "medicareno", "medicarenumber", "nationalid", "nationalinsurance"];
-/** Squeezed headers matched only exactly, being short enough to sit inside ordinary words ("Plan Number" holds "anumber"). */
-const NEVER_EXACT = ["dob", "dl", "ssn", "ss", "sin", "tin", "ein", "pin", "bday", "anumber", "dlno", "dlnum"];
+const NEVER_SQUEEZED = ["accountno", "accountnumber", "acctno", "acctnumber", "bankaccount", "birthdate", "birthday", "birthdt", "birthmonth", "birthyear", "birthyr", "cardno", "cardnumber", "ccnum", "ccnumber", "creditcard", "dateofbirth", "driverlic", "driverslic", "governmentid", "govtid", "idnum", "idnumber", "last4", "lastfour", "licenceno", "licencenumber", "licenseno", "licensenum", "licensenumber", "socialsec", "socialsecurity", "socsec", "stateid", "taxid", "taxpayer", "yearborn", "apikey", "expdate", "expirationdate", "expmonth", "expyear", "medicaidid", "medicareno", "medicarenumber", "nationalid", "nationalinsurance"];
+/** Squeezed headers matched only exactly, being short enough to sit inside ordinary words ("Plan Number" holds "anumber", "Exp Model" holds "expmo"). */
+const NEVER_EXACT = ["dob", "dl", "ssn", "ss", "sin", "tin", "ein", "pin", "bday", "anumber", "dlno", "dlnum", "expmo", "expyr"];
 export function isNeverStored(header: string): boolean {
   const words = header
     .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -179,13 +179,19 @@ function luhn(digits: string): boolean {
  * card number (13-19 digits passing the Luhn check). A free-text column ("Notes")
  * can hold either; the value is left out rather than stored.
  */
+const CARD_RUNS = [/(?<!\d)(?:\d[ ]?){13,19}(?!\d)/g, /(?<!\d)(?:\d-?){13,19}(?!\d)/g, /(?<!\d)(?:\d\.?){13,19}(?!\d)/g];
 export function looksLikeGovIdOrCard(value: string): boolean {
   if (/(?<!\d)\d{3}[- .]\d{2}[- .]\d{4}(?!\d)/.test(value)) return true;
   // A bare nine digits next to a Social Security label ("SSN: 123456789", "Soc Sec No 123456789").
   if (/\b(ssn|ss|soc(ial)?\.?\s*sec(urity)?)\.?\s*(no\.?|num(ber)?|#)?\s*[:#=-]?\s*\d{9}(?!\d)/i.test(value)) return true;
-  for (const m of value.matchAll(/(?<![\d])(?:\d[ .-]?){13,19}(?!\d)/g)) {
-    const digits = m[0].replace(/\D/g, "");
-    if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
+  // One kind of separator a number ("4111 1111 1111 1111", "4111.1111.1111.1111"), so a pair of decimals
+  // ("-104.9903 39.7392") isn't read as one; dots need two or more, so a single decimal isn't either.
+  for (const re of CARD_RUNS) {
+    for (const m of value.matchAll(re)) {
+      const digits = m[0].replace(/\D/g, "");
+      if (re === CARD_RUNS[2] && m[0].split(".").length < 3) continue;
+      if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
+    }
   }
   return false;
 }
@@ -379,7 +385,7 @@ const bytes = (t: string) => new TextEncoder().encode(t).length;
  * MAX_SOURCE_DATA_BYTES, columns are dropped from the end until it fits; the
  * names of any dropped are returned so the import can say so.
  */
-export function buildSourceData(entries: ReadonlyArray<readonly [string, string]>): { data: Record<string, string> | null; cut: string[]; leftOut: number } {
+export function buildSourceData(entries: ReadonlyArray<readonly [string, string]>, alreadyCut: ReadonlySet<string> = new Set()): { data: Record<string, string> | null; cut: string[]; leftOut: number } {
   const kept: Array<[string, string]> = [];
   let leftOut = 0;
   for (const [name, raw] of entries) {
@@ -398,8 +404,12 @@ export function buildSourceData(entries: ReadonlyArray<readonly [string, string]
   // column cut here goes from every row of the file (readAddressFile), so it should be the one that didn't fit.
   const weight = ([k, v]: [string, string]) => bytes(JSON.stringify(k)) + bytes(JSON.stringify(v)) + 4;
   while (size > MAX_SOURCE_DATA_BYTES && kept.length) {
-    let at = kept.length - 1;
-    for (let i = kept.length - 2; i >= 0; i--) if (weight(kept[i]) > weight(kept[at])) at = i;
+    // A column already cut from an earlier row goes first: it leaves the file anyway, so cutting it costs nothing more.
+    let at = kept.findIndex(([k]) => alreadyCut.has(k));
+    if (at < 0) {
+      at = kept.length - 1;
+      for (let i = kept.length - 2; i >= 0; i--) if (weight(kept[i]) > weight(kept[at])) at = i;
+    }
     const [entry] = kept.splice(at, 1);
     size -= weight(entry);
     cut.push(entry[0]);
@@ -475,7 +485,7 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
     }
     const extra = mapped.map.stored.map((c) => [c.name, r[c.at] ?? ""] as const);
     if (notAUnit && unitHeader) extra.push([unitHeader, notAUnit]);
-    const sd = buildSourceData(extra);
+    const sd = buildSourceData(extra, cutNames);
     for (const c of sd.cut) cutNames.add(c);
     valuesLeftOut += sd.leftOut;
     rows.push({ rowNumber, line1, unit: unit || null, city, state, zip, lat, lng, sourceRecordId, sourceData: sd.data });

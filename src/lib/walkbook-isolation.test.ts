@@ -95,7 +95,7 @@ describe("imported columns stay where they are meant to", () => {
     expect(all.length).toBeGreaterThan(300);
   });
 
-  it("only the importer, the purge, the staff export and the uploader's own preview name the stored columns", () => {
+  it("only the importer, the purge, and the staff export name the stored columns", () => {
     const onlyDropped = (f: { path: string; text: string }) => DROPPED_ONLY.some((a) => a.test(f.path)) && !/\b(sourceData|sourceRecordId)\b/.test(f.text);
     const strays = all.filter((f) => NAMES.test(f.text) && !allowed(f.path) && !onlyDropped(f)).map((f) => f.path);
     expect(strays, `these name sourceData, sourceRecordId or droppedColumns: ${strays.join(", ")}`).toEqual([]);
@@ -147,7 +147,7 @@ describe("imported columns stay where they are meant to", () => {
     // A relation key named address/importedAddress taken whole (true, 1, {}, or a quoted key); STOP_SELECT's explicit field list is the only form allowed.
     // A quoted key where a key can sit (after { , or [): a ternary's "address" : "addresses" is a string, not a key.
     const whole = /[{,[]\s*["'`](address|importedAddress)["'`]\s*\]?\s*:|\b(address|importedAddress)\s*:\s*(true|!0|1|\{\s*\}|\{\s*include)/;
-    // Any alias (the review read a row whole as "z"): a row turned into JSON or text, or alias.*, in a file that reads the tables.
+    // Any alias (the review read a row whole as "z"): a row turned into JSON, or alias.* (a bare alias or alias::text is not caught), in a file that reads the tables.
     const json = /\b(to_jsonb?|row_to_json|json_agg|jsonb_agg|json_build_\w+|jsonb_build_\w+|array_to_json|hstore)\s*\(|\b\w+[ \t]*\.[ \t]*\*/i;
     const wholeAddress = all
       .filter((f) => !isTest(f.path) && ((allowed(f.path) && (star.test(code(f.text)) || (TABLES.test(f.text) && json.test(code(f.text))))) || (!allowed(f.path) && whole.test(code(f.text)))))

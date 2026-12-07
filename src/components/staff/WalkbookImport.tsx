@@ -174,7 +174,7 @@ function Preview({ name, file }: { name: string; file: AddressFile }) {
           These can hold names, phone numbers, party and vote history. They stay with the row, are never shown to workers or used to match or rank anyone, and are deleted with the address. They aren&apos;t shown or exported again, except the record ID in your return file.
         </p>
         <p className="text-hint">
-          Values shaped like a Social Security or card number are left out of every column, but a birth date or an ID written into a notes column some other way can&apos;t be spotted: take such columns out of the file before you import it.
+          Values shaped like a Social Security or card number are left out of the other stored columns (not the record ID or the address), but a birth date or an ID written into a notes column some other way can&apos;t be spotted: take such columns out of the file before you import it.
         </p>
       </div>
       {file.dropped.length > 0 && (
@@ -185,7 +185,7 @@ function Preview({ name, file }: { name: string; file: AddressFile }) {
         </div>
       )}
       <p className="text-sm text-fg">
-        <span className="font-semibold">Deleted in {RETENTION_DAYS} days:</span> the addresses, record IDs and the other stored columns. You can delete them sooner, and they go sooner once every job this file is cut for is closed and 7 days past its end date. The walkbooks, stops and outcomes stay, without the addresses (a book&apos;s name keeps the street names it was cut with).
+        <span className="font-semibold">Deleted in {RETENTION_DAYS} days:</span> the addresses, record IDs and the other stored columns. You can delete them sooner, and they go sooner once every job this file is cut for is closed and 7 days past its end date, with no book cut or job change in those 7 days. The walkbooks, stops and outcomes stay, without the addresses (a book&apos;s name keeps the street names it was cut with).
       </p>
       {file.valuesLeftOut > 0 && (
         <p className="text-hint">

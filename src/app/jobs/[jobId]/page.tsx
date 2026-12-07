@@ -681,8 +681,8 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canField, canReadS
       {canField && (
         <section className="section">
           <h2 className="section-title">Walkbooks</h2>
-          <p className="text-muted-sm">Import an authorized address file, cut it into numbered walkbooks and hand them to the people hired here. Workers see addresses only; every other column of the file is kept for staff for 30 days, then deleted.</p>
-          <Link href={`/jobs/${job.id}/walkbooks`} className="btn-secondary btn-sm">Open walkbooks</Link>
+          <p className="text-muted-sm">Import an authorized address file, cut it into numbered walkbooks and hand them to the people hired here. Workers see the addresses of the books they hold. The file&apos;s record ID and other columns are kept for 30 days, then deleted: the record ID goes only into your own return-file export, and the other columns are shown to no one.</p>
+          <Link href={`/jobs/${job.id}/walkbooks`} className="btn-secondary">Open walkbooks</Link>
         </section>
       )}
     </>

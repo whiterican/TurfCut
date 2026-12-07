@@ -33,10 +33,16 @@ reverses the first version of W1 (addresses only).
   columns and 16 KB a row, values cut at 500 characters). These columns hold
   names, phone numbers, party and vote history: the most sensitive data in the
   system.
-- **Never stored**, whatever the file says: government ID numbers, birth dates,
-  and payment and password columns (`isNeverStored` in `src/lib/walkbooks.ts`).
-  They are listed by name on the import, so the organization sees what was left
-  out. Columns past the first 60, or cut to fit a row, are listed too.
+- **Never stored**: a column whose name says it holds a government ID number, a
+  birth date, or a payment or password detail (`isNeverStored` in
+  `src/lib/walkbooks.ts`, matched on the header's words), and, in the other
+  stored columns (not the record ID or the address), a value shaped like a
+  Social Security or card number
+  (`looksLikeGovIdOrCard`). They are listed by name on the import, so the
+  organization sees what was left out. Columns past the first 60, or cut to fit
+  a row, are listed too, and are stored on no row. What can't be caught: a birth
+  date or an ID written into a free-text column in some other form. The import
+  says so, and the organization should take such columns out of the file.
 - **Where they may be read**: only the importer that writes them, the purge that
   deletes them, and the staff export (the record ID only). `src/lib/walkbook-isolation.test.ts`
   fails if any other file names `sourceData` or `sourceRecordId`, if any
@@ -48,12 +54,14 @@ reverses the first version of W1 (addresses only).
 - **Deletion**: 30 days after the import (`AddressImport.deleteAfter`), sooner if
   the organization deletes the file ("Delete names and addresses now"), or when
   every job the file was cut for is over: closed, with an end date more than 7
-  days past (`CLOSED_GRACE_DAYS`), and no book cut from the file inside those 7
-  days. Closed alone is not over (it only closes hiring; hired workers keep
+  days past (`CLOSED_GRACE_DAYS`), no book cut from the file and no change to
+  the job inside those 7 days. Closed alone is not over (it only closes hiring; hired workers keep
   walking), and a job with no end date waits for the 30 days. Book names (street
   names) and the file's name stay after a purge. `purgeImport` deletes the
   `ImportedAddress` rows only; `purgedAt` says when. The walkbooks, stops, outcomes
-  and poll answers stay, keyed by walkbook and stop number
+  and poll answers stay, keyed by walkbook and stop number, and a book keeps its
+  name, which names its first and last streets (only lines with a house number
+  name a book, so a "C/O" line or a box never does)
   (`WalkbookStop.addressId` is nullable, `ON DELETE SET NULL`); a stop without an
   address shows "Address deleted". If the daily run is not working (no `CRON_SECRET`, or it keeps failing), the
   30 days still hold for any organization whose staff open its walkbooks: that
@@ -98,7 +106,10 @@ light card and the night card, so a new colour has to pass.
   `left_literature` on a Done or a Not home.
 - Petition circulation: `signatures` (0 to 50) on a Done.
 - **Polling** is a tool on canvass jobs (W5, below), not a job type. Door-to-door
-  polling as a job category stays planned.
+  polling as a job category stays planned. A draft whose type changes from
+  canvass keeps its questions, but they are asked, recorded and exported only
+  while the job is a canvass job (the type can change only in draft, before any
+  answer exists).
 - Offline taps are not built. A replayed tap is ordered by when the server
   receives it; offline support needs a client timestamp (see the W2 review).
 
@@ -168,10 +179,13 @@ the organization deletes the job's data. Schema approved.
 - **Export**: one column per current question ("Poll 1: ..."), answers in words,
   full field access only. With poll columns the file carries no worker name and
   no time, and an export of a poll job narrowed to one worker ("Held by") is
-  refused, so it can't be pivoted into a per-worker breakdown of what residents
-  said (rule 5). ("Held by nobody" is allowed: it is no one's doors.) A file
-  exported book by book, set beside the console's holder column, still says
-  whose doors a book held; that is the same per-book view staff already have.
+  refused (rule 5). ("Held by nobody" is allowed: it is no one's doors.) That
+  keeps a named worker out of the file; it doesn't make a split by worker
+  impossible. The file keeps each stop's walkbook, and full-access staff can see
+  who holds each book (the walkbooks page, the console), so one join gives the
+  answers per holder, for the whole job at once, and the console's stop history
+  names who recorded each answer. Removing the walkbook column from poll exports
+  would close that but weakens the return file: Caden's call.
   Answers given to *earlier wording* of a changed question are not
   exported (they stay visible in the console history).
 - **Not enforced by the database** (the app does): that an answer's stop and its
@@ -227,7 +241,8 @@ the organization deletes the job's data. Schema approved.
 - The staff job page reads the newest outcome of every stop on the job in one
   query: about 1 s at 100,000 stops. Fine for the pilot; cache per-book
   progress before it grows.
-- The worker's shift page lists book names and counts only, and reads only
+- The worker's shift page lists book names and counts only (a name carries its
+  first and last street, never a house number), and reads only
   those (no stop, address or poll answer is loaded for it). That page is saved
   for offline use, and a saved copy would keep addresses on the phone after a
   book is taken back; the stops live on `/walkbooks`, which is never saved.

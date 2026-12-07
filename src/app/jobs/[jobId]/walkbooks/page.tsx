@@ -56,7 +56,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
             Job
           </Link>
           {books.length > 0 && (
-            <Link href={`/jobs/${job.id}/walkbooks/console`} className="btn-secondary btn-sm">
+            <Link href={`/jobs/${job.id}/walkbooks/console`} className="btn-secondary">
               Console
             </Link>
           )}
@@ -73,9 +73,10 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               ["Handed out", `${handedOut} of ${books.length}`],
               [job.type === "PETITION" ? "Signatures" : "Settled", job.type === "PETITION" ? signatures : `${stopTotal ? Math.round((settled / stopTotal) * 100) : 0}%`],
             ].map(([label, value]) => (
-              <div key={label} className="card !p-3">
-                <dd className="text-xl font-bold tabular-nums text-fg sm:text-2xl">{typeof value === "number" ? value.toLocaleString("en-US") : value}</dd>
+              <div key={label} className="card !p-3 flex flex-col-reverse">
+                {/* The term first, as a list is read ("Walkbooks, 25"); shown below the figure. */}
                 <dt className="text-xs text-muted sm:text-sm">{label}</dt>
+                <dd className="text-xl font-bold tabular-nums text-fg sm:text-2xl">{typeof value === "number" ? value.toLocaleString("en-US") : value}</dd>
               </div>
             ))}
           </dl>
@@ -97,7 +98,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                       {b.number}
                     </span>
                     <div className="min-w-0 flex-1 space-y-1">
-                      <Link href={`/jobs/${job.id}/walkbooks/${b.id}`} className="block font-bold text-fg underline-offset-2 hover:underline">
+                      <Link href={`/jobs/${job.id}/walkbooks/${b.id}`} className="flex min-h-11 items-center font-bold text-fg underline-offset-2 hover:underline">
                         {b.name}
                       </Link>
                       <p className="text-muted-sm">
@@ -121,11 +122,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                       {/* Stays mounted once the only hired worker holds it, so the hand-over still says it worked. */}
                       {hired.length > 0 && (
                         <details className="group">
-                          <summary className="btn-secondary btn-sm cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label={`${b.holder ? "Hand on" : "Hand out"} ${b.name}`}>
+                          <summary className="btn-secondary cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label={`${b.holder ? "Hand on" : "Hand out"} ${b.name}`}>
                             {b.holder ? "Hand on" : "Hand out"}
                           </summary>
                           <div className="mt-2">
-                            <ActionButton action={assignWalkbookAction} fields={{ walkbookId: b.id }} label="Hand over" pendingLabel="Saving…" variant="btn-primary btn-sm" ariaLabel={`Hand over ${b.name}`} disabled={others.length === 0}>
+                            <ActionButton action={assignWalkbookAction} fields={{ walkbookId: b.id }} label="Hand over" pendingLabel="Saving…" variant="btn-primary" ariaLabel={`Hand over ${b.name}`} disabled={others.length === 0}>
                               <label className="space-y-1.5">
                                 <span className="label">Hired worker</span>
                                 <select name="engagementId" className="field" required defaultValue="" disabled={others.length === 0}>
@@ -149,7 +150,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                           fields={{ walkbookId: b.id, engagementId: "" }}
                           label="Take back"
                           pendingLabel="Taking back…"
-                          variant="btn-ghost btn-sm"
+                          variant="btn-ghost"
                           ariaLabel={`Take back ${b.name}`}
                           confirm={{ text: `${b.holder.name} stops seeing this walkbook. Who held it, and when, stays in its history.`, label: "Take it back" }}
                         />
@@ -163,9 +164,9 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
         )}
         {pages > 1 && (
           <nav aria-label="Walkbook pages" className="flex items-center justify-between gap-3">
-            {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}`} className="btn-secondary btn-sm">Earlier books</Link> : <span />}
+            {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}`} className="btn-secondary">Earlier books</Link> : <span />}
             <span className="text-muted-sm">Books {(page - 1) * PAGE_SIZE + 1}–{Math.min(books.length, page * PAGE_SIZE)} of {books.length.toLocaleString("en-US")}</span>
-            {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}`} className="btn-secondary btn-sm">Later books</Link> : <span />}
+            {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}`} className="btn-secondary">Later books</Link> : <span />}
           </nav>
         )}
         {canEdit && books.length > 0 && hired.length === 0 && <p className="text-hint">Hire someone on this job first: only hired workers can hold its walkbooks.</p>}
@@ -175,7 +176,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
         <section className="section">
           <h2 className="section-title">Poll</h2>
           <p className="text-muted-sm">
-            Questions workers can ask at a door they mark as Done. Each has fixed answer choices (no free text), and a resident can decline. Answers can be changed afterwards; the earlier answer stays in the history. Only people with full access to the field area read them.
+            Questions workers can ask at a door they mark as Done. Each has fixed answer choices (no free text), and a resident can decline. Answers can be changed afterwards; the earlier answer stays in the history. Staff with full access to the field area can read them, and so can the worker who recorded an answer, while they hold the book.
           </p>
           <PollSetup jobId={job.id} current={poll.current} earlier={poll.earlier} canEdit={canUse(session, "jobsEdit")} />
         </section>
@@ -192,7 +193,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
         <section className="section">
           <h2 className="section-title">Import an address file</h2>
           <p className="text-muted-sm">
-            Bring a file your organization is authorized to use: a voter file, a supporter list, a customer list. Each row&apos;s address, its record ID (so your return file can be matched) and every other column are stored for {RETENTION_DAYS} days, then deleted. They are never shown to workers or used to match or rank anyone. You can delete them sooner.
+            Bring a file your organization is authorized to use: a voter file, a supporter list, a customer list. Each row&apos;s address, its record ID (so your return file can be matched) and its other columns (except ID numbers, birth dates, and payment and password columns) are stored for {RETENTION_DAYS} days, then deleted. Workers see the addresses of the books they hold; the record ID and the other columns are never shown to workers or used to match or rank anyone. You can delete them sooner.
           </p>
           <WalkbookImport jobId={job.id} />
         </section>
@@ -212,11 +213,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                 <p className={`text-sm font-semibold ${i.purgedAt ? "text-muted" : "text-fg"}`}>
                   {i.purgedAt ? (
                     <>
-                      The file&apos;s data (addresses and every other column) deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. The stops and outcomes remain.
+                      The file&apos;s data (addresses, record IDs and the other columns) deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. The stops and outcomes remain, and each book keeps the street names in its name.
                     </>
                   ) : (
                     <>
-                      Its addresses and every other column are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner if you delete them, or once every job this file is cut for is closed and a week past its end date.
+                      Its addresses, record IDs and other columns are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
                     </>
                   )}
                 </p>
@@ -231,9 +232,9 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     fields={{ importId: i.id, jobId: job.id }}
                     label="Delete this file's data now"
                     pendingLabel="Deleting…"
-                    variant="btn-secondary btn-sm"
+                    variant="btn-secondary"
                     ariaLabel={`Delete the data of ${i.fileName} now`}
-                    confirm={{ text: "The addresses, record IDs and every other column of this file are deleted for good. Walkbooks already cut keep their stops and outcomes but lose their addresses. This can't be undone; import the file again to bring them back.", label: "Delete them now" }}
+                    confirm={{ text: "The addresses, record IDs and other columns of this file are deleted for good. Walkbooks already cut keep their stops, outcomes and names, but lose their addresses, and importing the file again won't put them back: it would add its doors as new stops. This can't be undone.", label: "Delete them now" }}
                   />
                 )}
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">

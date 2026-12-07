@@ -107,8 +107,14 @@ describe("mapColumns", () => {
 });
 
 describe("never-stored headers (word-based, so an ID column can't hide behind an abbreviation)", () => {
-  const dropped = ["SSN", "SSN4", "Last4SSN", "ssn_last_4", "SS#", "Soc Sec", "Social", "Social Security #", "D.O.B", "DOB", "Birthdate", "Born", "Date Of Birth", "DateOfBirth", "Birth Year", "License No", "License #", "Lic Num", "DL", "DL#", "Drivers Lic No", "Driver License", "Govt ID", "ID Number", "Passport", "Tax ID", "TIN", "EIN", "ITIN", "Credit Card", "Card #", "CC Number", "CVV", "Account", "Acct #", "Account Number", "IBAN", "Routing", "Password", "Pwd", "PIN", "Token", "Secret"];
-  const kept = ["Business Name", "Class Name", "Voter ID", "VANID", "First Name", "Last Name", "Party", "Phone", "Email", "2024 General", "Precinct", "Registered Date", "Notes", "Age", "Gender", "Race", "Employer", "Licensed Voter Since", "Pinned", "Tinder Group", "Accountant", "Birthplace Note"];
+  const dropped = ["SSN", "SSN4", "Last4SSN", "ssn_last_4", "SS#", "Soc Sec", "Social", "Social Security #", "D.O.B", "DOB", "Birthdate", "Born", "Date Of Birth", "DateOfBirth", "Birth Year", "License No", "License #", "Lic Num", "DL", "DL#", "Drivers Lic No", "Driver License", "Govt ID", "ID Number", "Passport", "Tax ID", "TIN", "EIN", "ITIN", "Credit Card", "Card #", "CC Number", "CVV", "Account", "Acct #", "Account Number", "IBAN", "Routing", "Password", "Pwd", "PIN", "Token", "Secret",
+    // The review's misses (Nov 25).
+    "YOB", "Bday", "BDay", "B-Day", "DLNum", "DL No", "PW", "Passcode", "SSNo", "National ID", "NationalID", "National Insurance Number", "NINO", "Medicare Number", "MBI", "Medicaid ID", "Alien Number", "A-Number", "PAN", "Expiry", "Exp Date", "ExpMonth", "Expiration Date", "Exp Yr", "ExpYr", "Exp Mo", "ABA", "API Key", "Pincode"];
+  const kept = ["Business Name", "Class Name", "Voter ID", "VANID", "First Name", "Last Name", "Party", "Phone", "Email", "2024 General", "Precinct", "Registered Date", "Notes", "Age", "Gender", "Race", "Employer", "Licensed Voter Since", "Pinned", "Tinder Group", "Accountant", "Birthplace Note", "Pantry Volunteer", "Passed Petition", "Expected Turnout", "Plan Number", "Panel",
+    // Walk-list columns: the attempt number and the expected-turnout score (the rule-9 review, Nov 25).
+    "Pass", "Pass 1", "Pass Number", "Canvass Pass", "Pass Through", "Last Pass", "Exp Vote", "Exp Turnout", "Exp. Turnout", "EXP_SCORE", "Exp Party",
+    // "expmo"/"expyr" only as the whole header (the Fable review, Dec 7).
+    "Exp Model", "Exp Mode", "Expmodel", "Exp Most Likely", "Exp Motivation", "Exp Mobilization", "Expyrs"];
   it("drops every government ID, birth date, payment and password header in the list", () => {
     for (const h of dropped) expect(isNeverStored(h), h).toBe(true);
   });
@@ -126,6 +132,12 @@ describe("values that look like a Social Security or card number", () => {
   it("don't catch an ordinary phone number, ZIP+4, date or long ID that fails the card check", () => {
     for (const v of ["(303) 555-0100", "+1 303 555 0100", "80202-1234", "2026-11-18", "1234567890123", "Unit 12-34-5678"]) expect(looksLikeGovIdOrCard(v), v).toBe(false);
     expect(looksLikeGovIdOrCard("123 45 6789")).toBe(true);
+    // The review's misses (Nov 25): dotted, and a bare nine digits next to an SSN label; cards with dots.
+    for (const v of ["123.45.6789", "SSN: 123456789", "ss# 123456789", "Soc Sec No 123456789", "4111.1111.1111.1111"]) expect(looksLikeGovIdOrCard(v), v).toBe(true);
+    for (const v of ["Precinct 123456789", "Zip+4 802021234"]) expect(looksLikeGovIdOrCard(v), v).toBe(false);
+    // One kind of separator a number, and dots only two or more: a decimal pair or a dotted date isn't a card.
+    for (const v of ["-104.9903 39.7392", "39.7392,-104.9903", "0.4111.2024"]) expect(looksLikeGovIdOrCard(v), v).toBe(false);
+    for (const v of ["4111-1111-1111-1111", "4111111111111111"]) expect(looksLikeGovIdOrCard(v), v).toBe(true);
     expect(looksLikeGovIdOrCard("5500005555555559")).toBe(true);
   });
 });
@@ -165,6 +177,17 @@ describe("buildSourceData", () => {
     const { data } = buildSourceData([["Name", "Ada\u0000 Love\u202elace\u200b"]]);
     expect(data!.Name).toBe("Ada Lovelace");
   });
+  it("cuts the heaviest values first, so one long early column doesn't push light ones (Phone, Party) out", () => {
+    const entries: Array<readonly [string, string]> = [
+      ...Array.from({ length: 36 }, (_, i) => [`Notes ${i}`, "n".repeat(500)] as const),
+      ["Phone", "555-0100"],
+      ["Party", "DEM"],
+    ];
+    const { data, cut } = buildSourceData(entries);
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.every((c) => c.startsWith("Notes"))).toBe(true);
+    expect(data).toMatchObject({ Phone: "555-0100", Party: "DEM" });
+  });
   it("drops columns from the end until a row fits, and says which", () => {
     const entries = Array.from({ length: 40 }, (_, i) => [`column ${i}`, "v".repeat(500)] as const);
     const { data, cut } = buildSourceData(entries);
@@ -173,10 +196,33 @@ describe("buildSourceData", () => {
     expect(cut[0]).toBe("column 39");
     expect(Object.keys(data!)).not.toContain(cut[0]);
   });
+  it("cuts a column already cut from an earlier row before choosing a new one", () => {
+    // Each row's heavy column differs: without this, every row would add its own to the file's cut list.
+    const row = (heavy: number) => Array.from({ length: 40 }, (_, i) => [`C${i}`, (i === heavy ? "h" : "v").repeat(i === heavy ? 500 : 405)] as const);
+    const cutSoFar = new Set(buildSourceData(row(3)).cut);
+    const next = buildSourceData(row(11), cutSoFar);
+    expect(cutSoFar.has("C3")).toBe(true);
+    expect(new Set(next.cut.slice(0, cutSoFar.size))).toEqual(cutSoFar);
+    expect(new TextEncoder().encode(JSON.stringify(next.data)).length).toBeLessThanOrEqual(MAX_SOURCE_DATA_BYTES);
+  });
 });
 
 describe("readAddressFile", () => {
   const head = "name,party,address,unit,city,state,zip,lat,lon";
+  it("a column cut to make one heavy row fit is stored on no row at all, so 'not stored' is true", () => {
+    const cols = Array.from({ length: 39 }, (_, i) => `C${i}`);
+    const fat = cols.map(() => "v".repeat(500)).join(",");
+    // The light row has a value in every column too: a cut column must go from it as well.
+    const thin = cols.map(() => "x").join(",");
+    const r = readAddressFile(`address,city,state,zip,${cols.join(",")},Phone\n1 Oak St,Denver,CO,80202,${fat},555-0100\n2 Oak St,Denver,CO,80202,${thin},555-0101\n`);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.file.dropped.length).toBeGreaterThan(0);
+    for (const name of r.file.dropped) expect(r.file.storedColumns).not.toContain(name);
+    for (const row of r.file.rows) for (const name of r.file.dropped) expect(Object.keys(row.sourceData ?? {})).not.toContain(name);
+    // The light column the heavy row could keep is stored on both rows.
+    expect(r.file.rows.map((row) => row.sourceData?.Phone)).toEqual(["555-0100", "555-0101"]);
+  });
   it("keeps each row's address, record ID and every other column together, apart from the address", () => {
     const r = readAddressFile(`Voter ID,${head}\nV1,Ada Lovelace,DEM,12 Elm St,,Springfield,il,62701,39.78,-89.65\n`);
     expect(r.ok).toBe(true);
@@ -326,6 +372,10 @@ describe("walking order and cutting", () => {
       [6, 1, "Book 6 · Elm St"],
     ]);
     expect(bookName(1, [a("x", "1 Ash St"), a("y", "1 Oak Ave")])).toBe("Book 1 · Ash St to Oak Ave");
+    // A line with no house number isn't a street: it can be a name ("C/O …") or a box, and a book's name outlives the
+    // purge and sits on the worker's saved shift page. Only numbered lines name a book.
+    expect(bookName(1, [a("x", "C/O Jane Doe 12 Elm St"), a("y", "Po Box 4471")])).toBe("Book 1");
+    expect(bookName(2, [a("x", "C/O Jane Doe"), a("y", "4 Ash St"), a("z", "9 Oak Ave"), a("w", "Smith Farm")])).toBe("Book 2 · Ash St to Oak Ave");
     expect(bookName(7, [a("x", `1 ${"Long ".repeat(40)}St`)]).length).toBeLessThanOrEqual(100);
     // An emoji at the cut is kept whole or left out, never split into half a surrogate pair.
     const emoji = bookName(7, [a("x", `1 ${"A".repeat(89)}🏡🏡🏡 St`)]);

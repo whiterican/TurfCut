@@ -43,7 +43,7 @@ const ALLOWED = [
  */
 const DROPPED_ONLY = [/^src\/app\/jobs\/\[jobId\]\/walkbooks\/page\.tsx$/];
 /** Code that ranks, matches, scores or explains, and everything a worker is served: stricter, and never allowed. */
-const GUARDED = /^src\/(lib\/(.*match.*|scorecard.*|political-fit.*|priority|metrics|jobs-data|jobs|hiring.*|desk.*|experience.*|applicants.*|invitations.*|engagements.*|org-profile.*|field-day.*|shift.*|pay.*|profile.*|worker.*|availability.*|credentials.*|walkbook-shared|walkbooks-worker-data|poll.*|stop-outcomes.*)\.ts|components\/(FitSignals|ScorecardPanel|JobCard|OrgProfileSections|FieldDayLive|OfflineBrief|ShiftDayList|WalkbookStops)\.tsx|components\/stops\/.*\.tsx?|app\/(shifts|earnings|pay|profile|workers|hiring|desk|walkbooks|api\/workers|api\/shifts|api\/feed|api\/walkbooks|api\/stops|api\/polls)\/.*\.tsx?)$/;
+const GUARDED = /^src\/(lib\/(.*match.*|scorecard.*|political-fit.*|priority|metrics|jobs-data|jobs|hiring.*|desk.*|experience.*|applicants.*|invitations.*|engagements.*|org-profile.*|field-day.*|shift.*|pay.*|profile.*|worker.*|availability.*|credentials.*|walkbook-shared|walkbooks-worker-data|poll.*|stop-outcomes.*|stop-outbox.*)\.ts|components\/(FitSignals|ScorecardPanel|JobCard|OrgProfileSections|FieldDayLive|OfflineBrief|ShiftDayList|WalkbookStops)\.tsx|components\/stops\/.*\.tsx?|app\/(shifts|earnings|pay|profile|workers|hiring|desk|walkbooks|api\/workers|api\/shifts|api\/feed|api\/walkbooks|api\/walkbooks|api\/stops|api\/polls)\/.*\.tsx?)$/;
 /**
  * The files that may import the two data modules by value (anything else, however it imports them, fails):
  * the allowed files above and the staff pages and routes that run the console, the export, a walkbook's

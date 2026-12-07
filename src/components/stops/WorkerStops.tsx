@@ -1,0 +1,116 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { CloudOff, RefreshCw } from "lucide-react";
+import { RecordableStop, type SavedDoor } from "@/components/stops/RecordableStop";
+import type { StopView } from "@/components/stops/StopLine";
+import { dismiss, enqueue, entries, flush, outboxMemoryOnly, overlayByStop, prune, subscribe, type OutboxEntry } from "@/lib/stop-outbox";
+import type { JobType } from "@/lib/jobs";
+import type { PollQuestionView } from "@/lib/poll";
+import type { StopState } from "@/lib/stop-outcomes";
+
+const NONE: OutboxEntry[] = [];
+/** While doors wait, the phone tries again this often (as well as when it comes back online or the app is reopened). */
+const RETRY_MS = 20_000;
+
+/**
+ * A worker's own walkbook stops, recordable with or without signal. Every Save
+ * goes to the phone's list of doors first (lib/stop-outbox) and is sent from
+ * there: at once when there is signal, and again when the phone comes back
+ * online, when the app is reopened, and every 20 seconds while any wait. The
+ * list shows each door in what the worker last saved for it.
+ */
+export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; stops: StopView[]; jobType: JobType; poll?: PollQuestionView[] }) {
+  const router = useRouter();
+  const items = useSyncExternalStore(subscribe, () => entries(userId), () => NONE);
+  const mine = useMemo(() => new Set(stops.map((s) => s.id)), [stops]);
+  const overlay = useMemo(() => overlayByStop(items), [items]);
+  const refusedBy = useMemo(() => new Map(items.filter((e) => e.rejected && mine.has(e.stopId)).map((e) => [e.stopId, e])), [items, mine]);
+  const waitingHere = items.filter((e) => !e.rejected && !e.savedAt && mine.has(e.stopId)).length;
+  const [note, setNote] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  const send = useCallback(async () => {
+    setSending(true);
+    try {
+      const r = await flush(userId);
+      if (r.busy) return;
+      setNote(r.problem);
+      // The page's own data catches up with what was just saved (and with anything refused as no longer theirs).
+      if (r.saved > 0 || r.rejected > 0) router.refresh();
+    } finally {
+      setSending(false);
+    }
+  }, [userId, router]);
+
+  // Saved doors the page now shows are done with.
+  useEffect(() => {
+    const shown = new Map<string, StopState>(stops.map((s) => [s.id, s.result]));
+    prune(userId, shown);
+  }, [userId, stops]);
+
+  // Send what waits: on opening the page, on coming back online or back to the app, and on a timer while any wait.
+  useEffect(() => {
+    // After this render, not inside it.
+    const first = setTimeout(() => void send(), 0);
+    const again = () => void send();
+    const seen = () => document.visibilityState === "visible" && void send();
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearTimeout(first);
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [send]);
+  useEffect(() => {
+    if (!waitingHere) return;
+    const t = setInterval(() => void send(), RETRY_MS);
+    return () => clearInterval(t);
+  }, [waitingHere, send]);
+
+  const save = (door: SavedDoor) => {
+    enqueue(userId, { ...door, at: Date.now() });
+    void send();
+  };
+
+  return (
+    <div className="space-y-2">
+      {waitingHere > 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-dashed border-border bg-surface px-3 py-2 text-sm text-fg">
+          <span className="flex min-w-0 items-center gap-2">
+            <CloudOff aria-hidden className="size-4 shrink-0" />
+            <span>
+              {waitingHere} {waitingHere === 1 ? "door is" : "doors are"} saved on this phone and waiting to send.
+              {outboxMemoryOnly(userId) && " This phone's storage is full: keep this page open until they have gone."}
+              {note && ` ${note}`}
+            </span>
+          </span>
+          <button type="button" className="btn-secondary min-h-11" onClick={() => void send()} aria-disabled={sending} aria-busy={sending || undefined}>
+            <RefreshCw aria-hidden className="btn-icon" />
+            {sending ? "Sending…" : "Send now"}
+          </button>
+        </div>
+      )}
+      <ol className="list-card divide-y divide-border">
+        {stops.map((s) => {
+          const w = overlay.get(s.id) ?? null;
+          return (
+            <RecordableStop
+              key={s.id}
+              stop={s}
+              jobType={jobType}
+              poll={poll}
+              waiting={w}
+              refused={refusedBy.get(s.id) ?? null}
+              onSave={save}
+              onDismiss={(id) => dismiss(userId, id)}
+              onRefresh={() => router.refresh()}
+            />
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

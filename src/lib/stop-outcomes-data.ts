@@ -81,6 +81,59 @@ export async function recordStopOutcome(
   });
 }
 
+/** One door as a phone sends it: its own id, the stop, and what was recorded. */
+export interface SentOutcome {
+  clientId: string;
+  stopId: string;
+  outcome: string;
+  answers: { talked_to?: boolean; left_literature?: boolean; signatures?: number };
+}
+/** At most this many doors in one request. */
+export const MAX_OUTCOME_BATCH = 25;
+
+/** Reads one door from a request body; null when it isn't in the expected shape (the request is then refused whole). */
+export function readSentOutcome(raw: unknown): SentOutcome | null {
+  const r = raw as { clientId?: unknown; stopId?: unknown; outcome?: unknown; answers?: unknown } | null;
+  if (!r || typeof r.clientId !== "string" || typeof r.stopId !== "string" || typeof r.outcome !== "string") return null;
+  const a = (r.answers ?? {}) as Record<string, unknown>;
+  if (typeof a !== "object" || Array.isArray(a)) return null;
+  const answers: SentOutcome["answers"] = {};
+  for (const k of Object.keys(a)) {
+    if (k === "talked_to" || k === "left_literature") {
+      if (typeof a[k] !== "boolean") return null;
+      answers[k] = a[k] as boolean;
+    } else if (k === "signatures") {
+      if (typeof a[k] !== "number" || !Number.isInteger(a[k])) return null;
+      answers.signatures = a[k] as number;
+    } else return null; // only the fields there are
+  }
+  return { clientId: r.clientId, stopId: r.stopId, outcome: r.outcome, answers };
+}
+
+export type SentResult = { clientId: string; status: "saved" | "duplicate" | "rejected"; reason?: string; gone?: boolean };
+
+/**
+ * Records the doors a phone saved while it had no signal, in the order it recorded them. Each goes through
+ * recordStopOutcome, so every rule is the same as a live tap: the worker must hold the book now, an id records once,
+ * and a refusal says why. One door failing doesn't stop the rest. The time recorded is when the door reached the
+ * server, in order, not the phone's clock.
+ */
+export async function recordStopOutcomes(actor: WorkerActor, items: readonly SentOutcome[], now = new Date()): Promise<SentResult[]> {
+  const out: SentResult[] = [];
+  let i = 0;
+  for (const it of items) {
+    try {
+      const r = await recordStopOutcome(actor, it.stopId, it.clientId, { outcome: it.outcome, ...it.answers }, new Date(now.getTime() + i++));
+      if (r.ok) out.push({ clientId: it.clientId, status: r.repeated ? "duplicate" : "saved" });
+      else out.push({ clientId: it.clientId, status: "rejected", reason: "gone" in r && r.gone ? "This walkbook isn't yours any more, so this door wasn't saved." : r.reason, ...("gone" in r && r.gone ? { gone: true } : {}) });
+    } catch (e) {
+      // A database failure for one door: the phone keeps it and tries again (it is left out of the answer).
+      console.error("[turfcut] a sent door couldn't be saved", (e as { code?: unknown })?.code ?? "error");
+    }
+  }
+  return out;
+}
+
 /** Each given stop's state now. Stops with no outcome are absent from the map (they are unvisited). */
 export async function loadStopStates(stopIds: string[]): Promise<Map<string, StopState>> {
   if (!stopIds.length) return new Map();

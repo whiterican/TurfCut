@@ -13,7 +13,7 @@ import { hasMapPoints, WalkbookMap, WalkbookStops } from "@/components/WalkbookS
  * leaves this page.
  */
 export default async function MyWalkbooksPage() {
-  const { workerId } = await requireWorker();
+  const { workerId, userId } = await requireWorker();
   const books = await loadWorkerWalkbooks(workerId);
 
   return (
@@ -48,7 +48,7 @@ export default async function MyWalkbooksPage() {
                     </div>
                   )}
                   <div className="lg:order-1">
-                    <WalkbookStops stops={b.stops} record={{ jobType: b.job.type, poll: b.poll }} />
+                    <WalkbookStops stops={b.stops} record={{ userId, jobType: b.job.type, poll: b.poll }} />
                   </div>
                 </div>
               </section>

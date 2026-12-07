@@ -1,10 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Check, ChevronDown, Minus, Plus } from "lucide-react";
-import { recordOutcomeAction, type OutcomeState } from "@/app/walkbooks/actions";
-import { idForTap, newId, tapContents } from "@/lib/client-id";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, CloudOff, Minus, Plus } from "lucide-react";
+import { newId } from "@/lib/client-id";
+import { stateOf, type OutboxAnswers, type OutboxEntry } from "@/lib/stop-outbox";
 import type { PollQuestionView } from "@/lib/poll";
 import { WorkerPollForm } from "@/components/stops/WorkerPollForm";
 import { fieldsFor, OUTCOMES, type FieldSpec, type OutcomeKind } from "@/lib/stop-outcomes";
@@ -12,64 +11,79 @@ import type { JobType } from "@/lib/jobs";
 import { DirectionsLink, StopFace, stopColor, type StopView } from "@/components/stops/StopLine";
 import { OutcomeGlyph } from "@/components/stops/Outcomes";
 
-const initial: OutcomeState = { ok: false, message: "", errors: {} };
+/** What Save hands to the phone's list of doors (components/stops/WorkerStops). */
+export interface SavedDoor {
+  clientId: string;
+  stopId: string;
+  outcome: OutcomeKind;
+  answers: OutboxAnswers;
+}
 
 /**
  * One stop on the worker's own walkbook: tap it to record what happened. The
  * six outcomes are big coloured tiles (colour, glyph and word together); the
  * fields under them are the work type's own and appear only where that work
- * records them. The device makes an id when the panel opens, so a double tap
- * or a retried request saves once.
+ * records them.
+ *
+ * Save never waits for the network: the door is kept on the phone (with an id
+ * made here, so it is recorded once however often it is sent) and the stop
+ * takes its new colour at once. `waiting` is this stop's door while it hasn't
+ * reached the server or the page hasn't caught up; `refused` is one the server
+ * turned down, with its reason.
  */
-export function RecordableStop({ stop, jobType, poll = [] }: { stop: StopView; jobType: JobType; poll?: PollQuestionView[] }) {
-  const [state, action, pending] = useActionState(recordOutcomeAction, initial);
+export function RecordableStop({
+  stop: fromServer,
+  jobType,
+  poll = [],
+  waiting = null,
+  refused = null,
+  onSave,
+  onDismiss,
+  onRefresh,
+}: {
+  stop: StopView;
+  jobType: JobType;
+  poll?: PollQuestionView[];
+  waiting?: OutboxEntry | null;
+  refused?: OutboxEntry | null;
+  onSave: (door: SavedDoor) => void;
+  onDismiss: (clientId: string) => void;
+  onRefresh: () => void;
+}) {
+  // What the worker last saved here shows in place of the page's own state until the page has it.
+  const stop: StopView = waiting ? { ...fromServer, result: stateOf(waiting) } : fromServer;
+  const unsent = !!waiting && !waiting.savedAt;
   const [open, setOpen] = useState(false);
-  const [clientId, setClientId] = useState("");
   const [chosen, setChosen] = useState<OutcomeKind | null>(stop.result.outcome);
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [count, setCount] = useState(0);
-  const [seen, setSeen] = useState(state);
-  // Only an answer from this opening of the panel is shown: reopening starts clean.
-  const [showState, setShowState] = useState(false);
-  const router = useRouter();
+  const [savedNote, setSavedNote] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLFormElement>(null);
-  if (seen !== state) {
-    setSeen(state);
-    setShowState(true);
-    // After saving a Done at a job with a poll, the panel stays open: the poll is next. A save is done with its
-    // id: a fresh one, so a changed outcome saved from the open panel is a new entry, not "Already saved".
-    if (state.ok) {
-      setOpen(poll.length > 0 && chosen === "DONE");
-      setClientId(newId());
-    }
-    // A refused tap that isn't about a field gets a fresh id, so the retry isn't refused the same way. A save
-    // that may have landed (state.retry) keeps its id, so trying again counts it once.
-    else if (!state.gone && !state.retry && Object.keys(state.errors).length === 0) setClientId(newId());
-  }
   // Keyboard and screen-reader users: into the panel when it opens, back to the stop when it closes.
   useEffect(() => {
     // The chosen tile if there is one (a reopen keeps the last outcome), else the first.
     if (open) (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus();
   }, [open]);
-  useEffect(() => {
-    if (state.ok) toggleRef.current?.focus();
-  }, [state]);
 
-  // What the last tap sent, with its id. An id kept after a save that may have landed (state.retry) is reused only
-  // for a tap that sends the same: an outcome or count changed since is a new tap, never "Already saved" and dropped.
-  const sent = useRef<{ id: string; contents: string } | null>(null);
-  const submit = (fd: FormData) => {
+  const fields: FieldSpec[] = chosen ? fieldsFor(jobType, chosen) : [];
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
     // Save stays focusable while it can't be used (aria-disabled), so a press then does nothing here.
-    if (pending || !chosen || !clientId) return;
-    const contents = tapContents(fd);
-    const t = idForTap(sent.current?.id === clientId ? sent.current : null, contents);
-    if (sent.current?.id === clientId && t.id !== clientId) {
-      fd.set("clientId", t.id);
-      setClientId(t.id);
+    if (!chosen) return;
+    const answers: OutboxAnswers = {};
+    for (const f of fields) {
+      if (f.kind === "bool") answers[f.key as "talked_to" | "left_literature"] = !!flags[f.key];
+      else answers.signatures = count;
     }
-    sent.current = { id: String(fd.get("clientId") ?? ""), contents };
-    return action(fd);
+    // A new id for every Save: the phone keeps only a stop's latest unsent door, and the server records an id once.
+    onSave({ clientId: newId(), stopId: stop.id, outcome: chosen, answers });
+    setSavedNote(true);
+    // At a job with a poll the panel stays open after a Done: the poll is next, once the door has been sent.
+    if (!(poll.length > 0 && chosen === "DONE")) {
+      setOpen(false);
+      requestAnimationFrame(() => toggleRef.current?.focus());
+    }
   };
 
   const close = () => {
@@ -78,8 +92,7 @@ export function RecordableStop({ stop, jobType, poll = [] }: { stop: StopView; j
   };
   const toggle = () => {
     if (!open) {
-      setShowState(false);
-      setClientId(newId());
+      setSavedNote(false);
       setChosen(stop.result.outcome);
       setFlags({ talked_to: stop.result.answers.talked_to === true, left_literature: stop.result.answers.left_literature === true });
       setCount(typeof stop.result.answers.signatures === "number" ? stop.result.answers.signatures : 0);
@@ -87,26 +100,39 @@ export function RecordableStop({ stop, jobType, poll = [] }: { stop: StopView; j
     if (open) close();
     else setOpen(true);
   };
-  const fields: FieldSpec[] = chosen ? fieldsFor(jobType, chosen) : [];
-  const err = (k: string) => (showState && state.errors[k] ? <p className="field-error">{state.errors[k]}</p> : null);
   const panelId = `rec-${stop.id}`;
 
   return (
     <li className="relative">
       <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(stop) }} />
-      <span role="status" className="sr-only">{showState && state.ok ? `Stop ${stop.stopNumber} saved.` : ""}</span>
+      <span role="status" className="sr-only">{savedNote ? (unsent ? `Stop ${stop.stopNumber} saved on this phone. It will be sent when there is signal.` : `Stop ${stop.stopNumber} saved.`) : ""}</span>
       <div className="flex min-h-16 items-center gap-1 py-2 pl-3 pr-2">
         <button ref={toggleRef} type="button" onClick={toggle} aria-expanded={open} aria-controls={panelId} className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-inner)] py-0.5 text-left focus-visible:outline-2">
-          <StopFace stop={stop} extra={poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine ? `Poll ${poll.filter((q) => (stop.pollLocked ?? []).includes(q.id) || (stop.poll ?? []).some((a) => a.questionId === q.id)).length} of ${poll.length}` : null} />
+          <StopFace stop={stop} waiting={unsent} extra={poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine ? `Poll ${poll.filter((q) => (stop.pollLocked ?? []).includes(q.id) || (stop.poll ?? []).some((a) => a.questionId === q.id)).length} of ${poll.length}` : null} />
           <ChevronDown aria-hidden className={`size-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
         <DirectionsLink stop={stop} />
       </div>
+      {refused && (
+        <div role="alert" className="space-y-2 border-t border-border px-3 py-2.5">
+          <p className="text-danger-msg">
+            A door you saved here ({OUTCOMES.find((o) => o.kind === refused.outcome)?.label ?? "an outcome"}) wasn&apos;t recorded: {refused.rejected}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {refused.gone && (
+              <button type="button" className="btn-secondary" onClick={onRefresh}>
+                Refresh
+              </button>
+            )}
+            <button type="button" className="btn-ghost" onClick={() => onDismiss(refused.clientId)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       {open && (
         <>
-        <form ref={panelRef} id={panelId} action={submit} onKeyDown={(e) => e.key === "Escape" && close()} className="space-y-4 border-t border-border bg-surface-2/50 px-3 pb-4 pt-3">
-          <input type="hidden" name="stopId" value={stop.id} />
-          <input type="hidden" name="clientId" value={clientId} />
+        <form ref={panelRef} id={panelId} onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && close()} className="space-y-4 border-t border-border bg-surface-2/50 px-3 pb-4 pt-3">
           <fieldset className="space-y-2">
             <legend className="label">What happened at this door?</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -136,7 +162,6 @@ export function RecordableStop({ stop, jobType, poll = [] }: { stop: StopView; j
                 );
               })}
             </div>
-            {err("outcome")}
           </fieldset>
 
           {fields.length > 0 && (
@@ -159,7 +184,6 @@ export function RecordableStop({ stop, jobType, poll = [] }: { stop: StopView; j
                         <Plus aria-hidden className="size-5" />
                       </button>
                     </div>
-                    {err(f.key)}
                   </div>
                 )
               )}
@@ -168,26 +192,24 @@ export function RecordableStop({ stop, jobType, poll = [] }: { stop: StopView; j
 
           <div className="flex items-center gap-3">
             {/* aria-disabled, not disabled: a focused button that turns disabled drops focus to the page (submit ignores it). */}
-            <button className="btn-primary min-h-12 flex-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={pending || !chosen || !clientId} aria-busy={pending || undefined}>
-              {pending ? "Saving…" : "Save"}
+            <button className="btn-primary min-h-12 flex-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={!chosen}>
+              Save
             </button>
             <button type="button" className="btn-ghost min-h-12" onClick={close}>Cancel</button>
           </div>
-          {showState && state.message && !state.ok && (
-            <div role="alert" className="space-y-2">
-              <p className="text-danger-msg">{state.message}</p>
-              {state.gone && (
-                <button type="button" className="btn-secondary" onClick={() => router.refresh()}>
-                  Refresh
-                </button>
-              )}
-            </div>
+          {savedNote && unsent && (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <CloudOff aria-hidden className="size-4 shrink-0" />
+              Saved on this phone. It will be sent when there is signal.
+            </p>
           )}
         </form>
         {/* The poll is asked at a Done door that is saved as one (the outcome is the poll's anchor). */}
-        {poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine && <WorkerPollForm key={stop.id} stopId={stop.id} questions={poll} answers={stop.poll ?? []} locked={stop.pollLocked ?? []} />}
+        {/* A Done still on its way: the server takes a poll only at a door it has as Done. */}
+        {poll.length > 0 && stop.result.outcome === "DONE" && waiting && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">The poll opens here once this door has been sent.</p>}
+        {poll.length > 0 && stop.result.outcome === "DONE" && !waiting && stop.pollMine && <WorkerPollForm key={stop.id} stopId={stop.id} questions={poll} answers={stop.poll ?? []} locked={stop.pollLocked ?? []} />}
         {/* A Done carried over from an earlier holder: the poll is asked by whoever reached the door, so they record it Done themselves first (the server refuses otherwise). */}
-        {poll.length > 0 && stop.result.outcome === "DONE" && !stop.pollMine && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This door was recorded as Done by someone else. Save it as Done yourself to ask the poll.</p>}
+        {poll.length > 0 && stop.result.outcome === "DONE" && !waiting && !stop.pollMine && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This door was recorded as Done by someone else. Save it as Done yourself to ask the poll.</p>}
         {poll.length > 0 && stop.result.outcome !== "DONE" && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This job has a poll. Save this door as Done to ask it.</p>}
         </>
       )}

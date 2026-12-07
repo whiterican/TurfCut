@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
-import { dismissMany, entries, orphanRefusals, subscribe, type OutboxEntry } from "@/lib/stop-outbox";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { dismissMany, entries, flush, orphanRefusals, subscribe, type OutboxEntry } from "@/lib/stop-outbox";
 
 const NONE: OutboxEntry[] = [];
 
@@ -14,6 +14,11 @@ const NONE: OutboxEntry[] = [];
 export function OutboxNotices({ userId, stopIds }: { userId: string; stopIds: string[] }) {
   const items = useSyncExternalStore(subscribe, () => entries(userId), () => NONE);
   const onPage = useMemo(() => new Set(stopIds), [stopIds]);
+  // With no walkbook left on the page nothing else here sends what still waits: send it, so it is answered (and said below).
+  useEffect(() => {
+    const t = setTimeout(() => void flush(userId).catch(() => {}), 0);
+    return () => clearTimeout(t);
+  }, [userId]);
   const lost = orphanRefusals(items, onPage);
   if (!lost.length) return null;
   return (

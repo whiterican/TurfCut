@@ -25,7 +25,10 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
   const router = useRouter();
   const items = useSyncExternalStore(subscribe, () => entries(userId), () => NONE);
   const mine = useMemo(() => new Set(stops.map((s) => s.id)), [stops]);
-  const overlay = useMemo(() => overlayByStop(items), [items]);
+  // The clock the list is judged by: moved on by the retry timer and on coming back to the app, so a saved door past
+  // its limit stops showing on a page left open (0 until the page is on the phone: a render reads no clock).
+  const [clock, setClock] = useState(0);
+  const overlay = useMemo(() => overlayByStop(items, clock || undefined), [items, clock]);
   const refusedBy = useMemo(() => new Map(items.filter((e) => e.rejected && mine.has(e.stopId)).map((e) => [e.stopId, e])), [items, mine]);
   const waitingHere = items.filter((e) => !e.rejected && !e.savedAt && mine.has(e.stopId)).length;
   const [note, setNote] = useState<string | null>(null);
@@ -44,11 +47,23 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
     }
   }, [userId, router]);
 
-  // Saved doors the page now shows are done with.
+  // Saved doors the page now shows are done with; so are ones saved too long ago to wait for.
   useEffect(() => {
     const shown = new Map<string, StopState>(stops.map((s) => [s.id, s.result]));
     prune(userId, shown);
-  }, [userId, stops]);
+  }, [userId, stops, clock]);
+  useEffect(() => {
+    const tick = () => setClock(Date.now());
+    const first = setTimeout(tick, 0);
+    const t = setInterval(tick, 60_000);
+    const seen = () => document.visibilityState === "visible" && tick();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, []);
 
   // Send what waits: on opening the page, on coming back online or back to the app, and on a timer while any wait.
   useEffect(() => {

@@ -231,7 +231,12 @@ export async function flush(userId: string, send: Sender = post, now: () => numb
   inFlight.add(userId);
   try {
     for (;;) {
-      const batch = read(userId).filter((e) => !e.rejected && !e.savedAt).slice(0, MAX_OUTBOX_BATCH);
+      // One door per id: two stored entries with the same id (a damaged store) would have the server refuse the
+      // whole request every time, and nothing behind them would ever go.
+      const ids = new Set<string>();
+      const batch = read(userId)
+        .filter((e) => !e.rejected && !e.savedAt && !ids.has(e.clientId) && !!ids.add(e.clientId))
+        .slice(0, MAX_OUTBOX_BATCH);
       if (!batch.length) return result;
       let res: Awaited<ReturnType<Sender>>;
       try {

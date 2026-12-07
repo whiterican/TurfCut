@@ -91,7 +91,7 @@ export interface SentOutcome {
 /** At most this many doors in one request. */
 export const MAX_OUTCOME_BATCH = 25;
 
-/** Reads one door from a request body; null when it isn't in the expected shape (the request is then refused whole). */
+/** Reads one door from a request body; null when it isn't in the expected shape (that door is then refused, by itself). */
 export function readSentOutcome(raw: unknown): SentOutcome | null {
   const r = raw as { clientId?: unknown; stopId?: unknown; outcome?: unknown; answers?: unknown } | null;
   if (!r || typeof r.clientId !== "string" || typeof r.stopId !== "string" || typeof r.outcome !== "string") return null;

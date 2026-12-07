@@ -208,7 +208,7 @@ export function RecordableStop({
         </form>
         {/* The poll is asked at a Done door that is saved as one (the outcome is the poll's anchor). */}
         {/* A Done still on its way: the server takes a poll only at a door it has as Done. */}
-        {poll.length > 0 && stop.result.outcome === "DONE" && !serverDone && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">The poll opens here once this door has been sent.</p>}
+        {poll.length > 0 && stop.result.outcome === "DONE" && waiting && !serverDone && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">The poll opens here once this door has been sent.</p>}
         {/* Kept while a re-saved Done is on its way: the server already has this door as theirs, and what they typed stays. */}
         {poll.length > 0 && stop.result.outcome === "DONE" && serverDone && <WorkerPollForm key={stop.id} stopId={stop.id} questions={poll} answers={stop.poll ?? []} locked={stop.pollLocked ?? []} />}
         {/* A Done carried over from an earlier holder: the poll is asked by whoever reached the door, so they record it Done themselves first (the server refuses otherwise). */}

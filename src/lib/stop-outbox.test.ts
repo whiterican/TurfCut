@@ -123,7 +123,6 @@ describe("the phone's list of doors waiting to be sent", () => {
     await q.flush(U, async (b) => ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const }))), () => 61_000);
     q.prune(U, new Map([["s1", { outcome: "DONE", answers: { talked_to: true } }]]), 62_000);
     expect(q.entries(U)).toEqual([]);
-    expect(q.overlayByStop(q.entries(U), 62_000).has("s1")).toBe(false);
   });
 
   it("the same thing saved twice is one door with one id (a double tap, or Save again while the first is on its way)", async () => {
@@ -163,6 +162,15 @@ describe("the phone's list of doors waiting to be sent", () => {
     expect(q.entries(U)).not.toBe(first);
     expect(q.overlayByStop(q.entries(U), 2_000).has("s1")).toBe(true);
     expect(q.overlayByStop(q.entries(U), 1_000 + 11 * 60_000).has("s1")).toBe(false);
+  });
+
+  it("two stored entries with one id are sent as one door, so a damaged store can't block the rest", async () => {
+    store.set("turfcut-stops:user-1", JSON.stringify([door(1), { ...door(2), clientId: "c1" }, door(3)]));
+    const q = await import("./stop-outbox");
+    const sent: string[][] = [];
+    await q.flush(U, async (b) => (sent.push(b.map((x) => x.clientId)), ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const })))));
+    expect(sent[0]).toEqual(["c1", "c3"]);
+    expect(q.unsentStops(U)).toBe(0);
   });
 
   it("refused doors whose stop has left the page are found, and dismissed together", async () => {

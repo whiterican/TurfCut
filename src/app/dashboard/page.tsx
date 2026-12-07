@@ -44,8 +44,7 @@ import { ChevronRight, Clock, MapPin, Phone } from "lucide-react";
 import { Elapsed } from "@/components/Elapsed";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { cache } from "react";
-import { laterShifts, nextShiftAction, phoneHref, pickHero } from "@/lib/home-hero";
-import { missingCredentials } from "@/lib/job-credentials";
+import { hasCredentialNeeds, laterShifts, missingForShift, nextShiftAction, phoneIn, pickHero, readinessFacts } from "@/lib/home-hero";
 import { readSupportContacts } from "@/lib/jobs";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -259,36 +258,33 @@ type HeroShift = NonNullable<Awaited<ReturnType<typeof homeShifts>>["live"]>;
 async function Readiness({ workerId, shift, isLive }: { workerId: string; shift: HeroShift; isLive: boolean }) {
   const job = shift.engagement.job;
   const contacts = readSupportContacts(job.supportContacts);
-  let missing: string[] = [];
-  let needsAny = false;
-  if (!isLive) {
-    const geo = job.geography && typeof job.geography === "object" ? (job.geography as Record<string, unknown>) : {};
-    const facts = { type: job.type, requirements: job.requirements, jurisdictionRules: job.jurisdiction.rules, state: typeof geo.state === "string" ? geo.state : null, providesTraining: job.providesTraining };
-    needsAny = missingCredentials(facts, [], shift.startsAt).length > 0;
-    if (needsAny) {
-      const wallet = await db().workerCredential.findMany({
-        where: { workerId },
-        select: { id: true, kind: true, label: true, state: true, expiresOn: true, supersedesId: true, removed: true, createdAt: true },
-      });
-      // Counted on the shift's own day, so one that lapses before then shows now.
-      missing = missingCredentials(facts, wallet, shift.startsAt);
-    }
-  }
+  const facts = readinessFacts(job);
+  const needsAny = !isLive && hasCredentialNeeds(facts);
+  const missing = needsAny
+    ? missingForShift(
+        facts,
+        await db().workerCredential.findMany({
+          where: { workerId },
+          select: { id: true, kind: true, label: true, state: true, expiresOn: true, supersedesId: true, removed: true, createdAt: true },
+        }),
+        shift.endsAt
+      )
+    : [];
   if (!needsAny && !contacts) return null;
-  const tel = contacts && phoneHref(contacts.emergency);
+  const phone = contacts && phoneIn(contacts.emergency);
   return (
-    <section aria-label="Before you go" className="space-y-2 border-t border-[var(--border)] pt-3">
+    <div className="space-y-2 border-t border-[var(--border)] pt-3">
       <h3 className="label">Before you go</h3>
       <ul className="space-y-2 text-sm">
         {needsAny && (
           <li className={missing.length ? "text-danger-msg" : "text-fg"}>
             {missing.length ? (
               <>
-                Missing or expired by this shift: {missing.join(", ")}.{" "}
-                <Link href="/profile/credentials" className="link">Update credentials</Link>
+                Missing or expired by the end of this shift: {missing.join(", ")}.{" "}
+                <Link transitionTypes={["nav-forward"]} href="/profile/credentials" className="link">Update credentials</Link>
               </>
             ) : (
-              "Your credentials for this job are current through this shift."
+              "Your credentials for this job are current through the end of this shift."
             )}
           </li>
         )}
@@ -297,8 +293,9 @@ async function Readiness({ workerId, shift, isLive }: { workerId: string; shift:
             <span className="min-w-0 break-words">
               <span className="text-muted">Emergencies:</span> {contacts.emergency}
             </span>
-            {tel && (
-              <a href={tel} className="btn-secondary btn-sm min-h-11 shrink-0" aria-label={`Call for emergencies: ${contacts.emergency}`}>
+            {phone && (
+              // The number it dials, said aloud and shown on hover: a contact can name more than one.
+              <a href={phone.href} className="btn-secondary btn-sm min-h-11 shrink-0" aria-label={`Call ${phone.display}, for emergencies`} title={`Call ${phone.display}`}>
                 <Phone aria-hidden className="btn-icon" />
                 Call
               </a>
@@ -306,7 +303,7 @@ async function Readiness({ workerId, shift, isLive }: { workerId: string; shift:
           </li>
         )}
       </ul>
-    </section>
+    </div>
   );
 }
 

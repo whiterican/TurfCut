@@ -9,7 +9,7 @@ import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canUse } from "@/lib/access";
 import { readSupportContacts } from "@/lib/jobs";
-import { activeTime, earningsEstimate, readTurf, scheduleFlags, shiftProgress, shiftState, shiftStatusLabel, turfMarks, turfMarksClosed } from "@/lib/field-day";
+import { activeTime, earningsEstimate, readTurf, scheduleFlags, shiftProgress, shiftState, shiftStatusLabel, turfMarks, turfMarksClosed, visibleArea } from "@/lib/field-day";
 import { carriedInto, facts, heldOnJob, loadShift } from "@/lib/field-day-data";
 import { ShiftProgress } from "@/components/ShiftProgress";
 import { TurfMap } from "@/components/TurfMap";
@@ -33,6 +33,7 @@ import { computeShiftPay, money, payoutCta, payoutReadiness, statusLabel } from 
 import { stripeProvider } from "@/lib/payout-provider";
 import { verifiedWork } from "@/lib/scorecard";
 import { Masthead } from "@/components/Masthead";
+import { loadWorkerWalkbookList } from "@/lib/walkbooks-worker-data";
 
 const EVENT_LABELS: Record<string, string> = {
   CHECK_IN: "Checked in",
@@ -43,6 +44,8 @@ const EVENT_LABELS: Record<string, string> = {
   PACKET_RETURN: "Packet returned",
   PACKET_HELD: "Packet kept for next shift",
   SIGNATURE_SUBMITTED: "Signatures logged",
+  SIGNATURE_UNDONE: "Signature taken back",
+  LOCATION_SHARING: "Area sharing",
   DOOR_KNOCK: "Doors logged",
   CONTACT: "Contacts logged",
   APP_COUNTS: "App totals entered",
@@ -73,7 +76,11 @@ function eventDetail(type: string, payload: unknown): string {
     case "SIGNATURE_SUBMITTED":
     case "DOOR_KNOCK":
     case "CONTACT":
-      return `+${p.count ?? 1}`;
+      return `+${p.count ?? 1}${p.area ? " · area shared" : ""}`;
+    case "LOCATION_SHARING":
+      return p.on === true ? "turned on by the worker" : "turned off by the worker";
+    case "SIGNATURE_UNDONE":
+      return `−${p.count ?? 1}`;
     case "APP_COUNTS":
       return `${typeof p.app === "string" ? appLabel(p.app as never) : "app"} · ${p.doors ?? "?"} doors · ${p.contacts ?? "?"} contacts`;
     case "BATCH_COUNT":
@@ -97,9 +104,14 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
   const canField = isOrg && canUse(session, "field");
   // The campaign's pinned talking points, verbatim (S1): read for the brief only, never recorded about the reader.
   const brief = isWorker || canField ? await loadTalkingPoints(s.engagement.job.id) : null;
+  // The worker's walkbooks on this job (W1): names and stop counts only. This page is saved for offline use, and a saved copy
+  // would keep a book's addresses on the phone after the book is taken back, so the stops live on /walkbooks (never saved).
+  const walkbooks = isWorker ? await loadWorkerWalkbookList(s.engagement.workerId, s.engagement.job.id) : [];
 
   const f = facts(s);
   const st = shiftState(f);
+  // The worker's shared area (F2, their choice): for the field staff (not recruiters, like pins), while on shift.
+  const sharedArea = canField ? visibleArea(st, s.endsAt, new Date()) : null;
   const pay = await shiftPay(s.id);
   // Amounts go to the worker and to the field team approving them.
   const seesPay = isWorker || canField;
@@ -126,7 +138,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
   );
   // What approving would record, so the supervisor sees the pay they approve.
   const job0 = s.engagement.job;
-  const approvePreview = canField && st.checkedOutAt
+  const approvePreview = canField && st.checkedOutAt && job0.compensationMethod !== "VOLUNTEER"
     ? computeShiftPay({
         method: job0.compensationMethod,
         rateCents: job0.payRateCents,
@@ -185,7 +197,8 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
   const worked = activeTime(f, now);
   const job = s.engagement.job;
   // The worker's own pay only — never shown to anyone else here.
-  const estimate = earningsEstimate(job.compensationMethod, job.payRateCents, worked.ms, petition ? st.signatures : st.contacts);
+  // A volunteer shift earns nothing, so there is nothing to estimate.
+  const estimate = job.compensationMethod === "VOLUNTEER" ? null : earningsEstimate(job.compensationMethod, job.payRateCents, worked.ms, petition ? st.signatures : st.contacts);
   // Every field action goes through the phone's queue (offline field day):
   // it works with no signal and syncs later.
   const workerActions = isWorker && !st.cancelled && (!st.checkedOutAt || s.endsAt.getTime() > now.getTime() - 24 * 3_600_000) && (
@@ -261,7 +274,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
       </Masthead>
     </>
   );
-  const hasTurf = !!(turf || staging || marks.dayTurf || marks.pins.length > 0 || marksOpen);
+  const hasTurf = !!(turf || staging || marks.dayTurf || marks.pins.length > 0 || marksOpen || sharedArea);
   const turfSection = (
     <>
       {hasTurf && (
@@ -278,7 +291,12 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             <TurfWorkbench shiftId={s.id} turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={marks.pins} canDrawDayTurf={!turf} />
           ) : (
             <>
-              <TurfMap turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={toMapPins(marks.pins)} dayTurfLabel={isWorker ? "Your turf today" : "Worker's turf today"} />
+              <TurfMap turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={toMapPins(marks.pins)} dayTurfLabel={isWorker ? "Your turf today" : "Worker's turf today"} area={sharedArea && { lat: sharedArea.lat, lng: sharedArea.lng, label: "Worker's area (about 1 km)" }} />
+              {sharedArea && (
+                <p className="text-muted-sm">
+                  The worker shares their area on this shift: the dotted square, about 1 km across, from their latest signature at <LocalTime iso={sharedArea.at.toISOString()} mode="time" />.
+                </p>
+              )}
               {marks.pins.length > 0 && <PinLegend />}
             </>
           )}
@@ -291,6 +309,21 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
     <>
       {brief && (isWorker || canField) && <TalkingPoints brief={brief} />}
       {isWorker && turfSection}
+      {walkbooks.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">Your walkbooks</h2>
+          <ul className="list-card">
+            {walkbooks.map((b) => (
+              <li key={b.id} className="px-4 py-2.5">
+                <Link href={`/walkbooks#book-${b.id}`} className="font-semibold text-fg underline-offset-2 hover:underline">
+                  {b.name}
+                </Link>
+                <span className="text-muted-sm"> · {b.stops} {b.stops === 1 ? "stop" : "stops"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {contacts && (
         <section className="section">
           <h2 className="section-title">Who handles problems</h2>

@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 import { autosaveDraft, forgetDraftCopies, saveJob, type JobFormState } from "@/app/jobs/actions";
-import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, formToObject, HIRING_MODES, JOB_TYPES, validateJob } from "@/lib/jobs";
+import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, JOB_TYPES, PAID_METHODS, validateJob, type JobType } from "@/lib/jobs";
 import { PLANNED_CATEGORIES } from "@/lib/job-categories";
 import { BUILDER_STEPS, errorsForStep, firstStepWithErrors, isLiveEdit, REVIEW_STEP, saveLabel, stepBlurb, stepOfField } from "@/lib/job-builder";
 import { LAUNCH_MODES, readLaunch, validateLaunch } from "@/lib/job-launch";
@@ -140,6 +140,9 @@ export function JobForm({
   }, [step]);
 
   const d = (k: string, fallback = "") => (typeof defaults[k] === "string" ? (defaults[k] as string) : fallback);
+  // The work type and the campaign category, kept here only to say how workers will see the job: the fields themselves stay uncontrolled.
+  const [kind, setKind] = useState(d("type", "PETITION"));
+  const [category, setCategory] = useState(d("campaignType"));
   const modes = Array.isArray(defaults.hiringModes) ? (defaults.hiringModes as string[]) : ["application"];
   // The stored launch, read back from the builder's own fields (one parser: validateLaunch).
   const launchRead = validateLaunch(defaults);
@@ -395,13 +398,32 @@ export function JobForm({
         </label>
         <label className="space-y-1.5">
           <span className="label">Type</span>
-          <select name="type" className="field" defaultValue={d("type", "PETITION")} {...describe("type")}>
+          <select name="type" className="field" defaultValue={d("type", "PETITION")} onChange={(e) => setKind(e.target.value)} {...describe("type")}>
             {JOB_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             {/* What's coming, visible but not postable: a planned category is never a job type. */}
             {PLANNED_CATEGORIES.map((c) => <option key={c.id} value="" disabled>{c.label} (planned)</option>)}
           </select>
           {err("type")}
         </label>
+        <div className="space-y-1.5 sm:col-span-2">
+          <label className="space-y-1.5 block">
+            <span className="label">Campaign type</span>
+            <ReadableSelect name="campaignType" className="field" defaultValue={d("campaignType")} required onChange={(e) => setCategory(e.target.value)} {...describe("campaignType")} aria-describedby={["hint-campaignType", describe("campaignType")["aria-describedby"]].filter(Boolean).join(" ")}>
+              <option value="" disabled>Choose…</option>
+              {CAMPAIGN_TYPES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </ReadableSelect>
+            {err("campaignType")}
+          </label>
+          {/* The work and the campaign are two separate choices; this is what they add up to on the worker's side, once the disclosure is complete. Outside the label so the select's own name stays "Campaign type". */}
+          <p id="hint-campaignType" className="text-hint" aria-live="polite">
+            {category ? (
+              <>Once the disclosure is complete, workers will see this job as <strong className="font-semibold text-fg">{discoveryLabelFor(kind as JobType, category)}</strong>.</>
+            ) : (
+              "Pick who the campaign is for: workers see it with the work type, before they apply."
+            )}
+            {category === "candidate" && kind === "CANVASS" && " Candidate campaign canvassing is in development: a candidate job can be posted, and workers see it tagged so until its own tools launch."}
+          </p>
+        </div>
         <label className="space-y-1.5">
           <span className="label">Jurisdiction rule profile</span>
           <select name="jurisdictionId" className="field" defaultValue={d("jurisdictionId")} required {...describe("jurisdictionId")}>
@@ -466,7 +488,8 @@ export function JobForm({
         <label className="space-y-1.5">
           <span className="label">Paid</span>
           <select name="compensationMethod" className="field" defaultValue={d("compensationMethod", "HOURLY")} {...describe("compensationMethod")}>
-            {COMPENSATION_METHODS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {/* The paid methods only, for now: posting a volunteer job comes with its own step in the builder (docs/product/VOLUNTEERS.md, slice 2). */}
+            {PAID_METHODS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
           {err("compensationMethod")}
         </label>
@@ -577,17 +600,8 @@ export function JobForm({
         <legend className="sr-only">Campaign disclosure</legend>
         <p className="text-muted-sm sm:col-span-2">
           Workers see this before they apply. Issue positions you disclose are the only basis for &ldquo;issue overlap&rdquo; —
-          and only with workers who chose to share theirs.
+          and only with workers who chose to share theirs. The campaign type is in step 1, with the work.
         </p>
-        <label className="space-y-1.5">
-          <span className="label">Campaign type</span>
-          <ReadableSelect name="campaignType" className="field" defaultValue={d("campaignType")} required {...describe("campaignType")}>
-            <option value="" disabled>Choose…</option>
-            {CAMPAIGN_TYPES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </ReadableSelect>
-          {err("campaignType")}
-          <span className="text-hint block">Candidate campaign canvassing is in development: a candidate job can be posted, and workers see it tagged so until its own tools launch.</span>
-        </label>
         <label className="space-y-1.5">
           <span className="label">Affiliation</span>
           <select name="affiliation" className="field" defaultValue={d("affiliation")} required {...describe("affiliation")}>
@@ -672,7 +686,7 @@ function Review({ raw, jurisdictions, goTo, live }: { raw: Record<string, unknow
   const launchText = s("launchMode") === "SELF" ? "Self-launch: workers start from wherever they are" : points.length ? `Staged: ${points.join(", ")}` : "Staged, no staging point yet (needed to publish)";
   const rows: Array<{ step: number; label: string; value: string }> = [
     { step: 0, label: "Title", value: s("title") },
-    { step: 0, label: "Type", value: labelOf(JOB_TYPES, s("type")) },
+    { step: 0, label: "Type", value: `${labelOf(JOB_TYPES, s("type"))} · ${labelOf(CAMPAIGN_TYPES, s("campaignType")) || "no campaign type yet"}` },
     { step: 0, label: "Jurisdiction", value: jurisdictions.find((j) => j.id === s("jurisdictionId"))?.label ?? "—" },
     { step: 0, label: "Description", value: s("description") || "—" },
     { step: 1, label: "Dates", value: `${s("startsAt") || "—"} to ${s("endsAt") || "—"}` },
@@ -686,7 +700,7 @@ function Review({ raw, jurisdictions, goTo, live }: { raw: Record<string, unknow
     { step: 3, label: "Script", value: s("script") || "—" },
     { step: 3, label: "Canvassing app", value: s("canvassApp") ? `${labelOf(CANVASS_APPS, s("canvassApp"))}${s("toolList") ? `: ${s("toolList")}` : ""}` : "None" },
     { step: 3, label: "Contacts", value: `Emergencies: ${s("contactEmergency") || "—"} · Disputes: ${s("contactDisputes") || "—"} · Lost materials: ${s("contactLostMaterials") || "—"}` },
-    { step: 4, label: "Campaign", value: `${labelOf(CAMPAIGN_TYPES, s("campaignType")) || "—"} · ${s("affiliation") ? affiliationLabel(s("affiliation")) : "—"}${s("campaignName") ? ` · ${s("campaignName")}` : ""}` },
+    { step: 4, label: "Campaign", value: `${s("affiliation") ? affiliationLabel(s("affiliation")) : "—"}${s("campaignName") ? ` · ${s("campaignName")}` : ""}` },
     { step: 4, label: "Ballot measure IDs", value: s("measureIds") || "—" },
     { step: 4, label: "Message", value: s("message") || "—" },
     { step: 4, label: "Issue positions", value: issues.join(", ") || "None disclosed" },

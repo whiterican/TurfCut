@@ -85,8 +85,8 @@ model Profile {
   notifications         Notification[]
   chatParticipations    ConversationParticipant[]
   sentMessages          Message[]
-  messageReactions MessageReaction[]
-  messageMentions  MessageMention[]
+  messageReactions      MessageReaction[]
+  messageMentions       MessageMention[]
   blocksMade            ProfileBlock[]            @relation("Blocker")
   blocksReceived        ProfileBlock[]            @relation("Blocked")
   campaignPosts         CampaignPost[]            @relation("CampaignPostAuthor")
@@ -99,6 +99,12 @@ model Profile {
   slotsSupervised       ShiftSlot[]               @relation("ShiftSlotSupervisor")
   adminActions          AdminAction[]             @relation("AdminActionStaff")
   campaignsVerified     CampaignProfile[]         @relation("CampaignVerifier")
+  addressImports        AddressImport[]           @relation("AddressImportUploader")
+  walkbooksCut          Walkbook[]                @relation("WalkbookCreator")
+  walkbookAssignments   WalkbookAssignment[]      @relation("WalkbookAssigner")
+  stopOutcomes          StopOutcome[]             @relation("StopOutcomeRecorder")
+  pollQuestionsMade     PollQuestion[]            @relation("PollQuestionAuthor")
+  pollAnswersRecorded   PollAnswer[]              @relation("PollAnswerRecorder")
 
   @@index([orgId])
 }
@@ -283,6 +289,7 @@ model Organization {
   campaignProfiles         CampaignProfile[]
   adminActions             AdminAction[]
   orgRoles                 OrgRole[]
+  addressImports           AddressImport[]
   createdAt                DateTime          @default(now())
   updatedAt                DateTime          @updatedAt
 }
@@ -426,6 +433,10 @@ enum CompensationMethod {
   HOURLY // default; always allowed
   SHIFT_RATE // only where the jurisdiction profile allows
   PER_UNIT // only where the jurisdiction profile allows
+  // Unpaid volunteer work (prisma/v1-volunteers.sql, docs/product/VOLUNTEERS.md).
+  // Only where the jurisdiction profile lists it. Such a job has no pay rate
+  // and no payout can be written for its shifts: the database refuses both.
+  VOLUNTEER
 }
 
 model Job {
@@ -487,6 +498,8 @@ model Job {
   slots             ShiftSlot[]
   savedBy           SavedJob[]
   dismissedBy       DismissedJob[]
+  walkbooks         Walkbook[]
+  pollQuestions     PollQuestion[]
 
   @@index([orgId, status])
   @@index([jurisdictionId])
@@ -568,11 +581,14 @@ model Engagement {
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
 
-  shifts        Shift[]
-  payouts       Payout[]
-  conversation  Conversation?
-  events        EngagementEvent[]
-  notifications Notification[]
+  shifts              Shift[]
+  payouts             Payout[]
+  conversation        Conversation?
+  events              EngagementEvent[]
+  notifications       Notification[]
+  walkbookAssignments WalkbookAssignment[]
+  stopOutcomes        StopOutcome[]
+  pollAnswers         PollAnswer[]
 
   @@unique([jobId, workerId])
   @@index([workerId])
@@ -608,10 +624,11 @@ model Shift {
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
-  events      WorkEvent[]
-  validations Validation[]
-  payouts     Payout[]
-  payDisputes PayDispute[]
+  events       WorkEvent[]
+  validations  Validation[]
+  payouts      Payout[]
+  payDisputes  PayDispute[]
+  stopOutcomes StopOutcome[]
 
   @@index([engagementId, startsAt])
   @@index([slotId])
@@ -677,6 +694,8 @@ enum WorkEventType {
   NOTE
   APP_COUNTS // C4.4: the canvassing app's returned totals for the shift — payload: { app, doors, contacts }; the newest replaces logged doors/contacts
   PACKET_HELD // C4.5: a packet the worker keeps between shifts — payload: { packetId }; it is picked up again on their next shift
+  LOCATION_SHARING // F2: the worker turns area sharing on or off for the shift (opt-in, off by default) — payload: { on, consent }; the consent record
+  SIGNATURE_UNDONE // F1: the worker takes one signature back off the counter (a mis-tap) — payload: { count: 1 }; a new event, the +1 stays
 }
 
 /// Immutable ledger of everything that happened on a shift.
@@ -1216,6 +1235,11 @@ model WorkerSharing {
   qualityAudience      ShareAudience // signature acceptance, contact rate
   reliabilityAudience  ShareAudience // show rate
   historyAudience      ShareAudience // verified shifts, hours, campaigns, states, dates, totals
+  /// Who may see the worker's volunteer history (v1-volunteers.sql). Nobody
+  /// until the worker says otherwise: volunteering for a campaign says more
+  /// about a person's politics than a paid shift does. It decides who may
+  /// SEE it, nothing else: matching and ranking never read volunteer work.
+  volunteerAudience    ShareAudience @default(NOBODY)
   availabilityAudience ShareAudience
   credentialsAudience  ShareAudience
   readReceipts         Boolean       @default(false) // used from C3
@@ -1613,4 +1637,240 @@ model DismissedJob {
   removedAt DateTime?
 
   @@index([workerId, removedAt])
+}
+
+// ---------------------------------------------------------------------------
+// W1: file-to-walkbook pilot (prisma/w1-walkbooks.sql). Server-only tables.
+// ---------------------------------------------------------------------------
+
+/// An authorized file an organization brought: where it came from, what it
+/// may be used for and its license, as the uploader stated them. The file is
+/// not kept. Only addresses are; every other column is dropped before the
+/// database sees it, and only the dropped columns' header names are
+/// recorded (CLAUDE.md rule 4: party, vote history and names never land).
+model AddressImport {
+  id             String       @id @default(uuid()) @db.Uuid
+  orgId          String       @db.Uuid
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  uploadedById   String       @db.Uuid
+  uploadedBy     Profile      @relation("AddressImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  fileName       String
+  recordSource   String
+  purpose        String
+  license        String
+  rowCount       Int // data rows in the file
+  keptCount      Int // rows that had a usable address
+  /// Headers that were not stored: government ID, birth date, payment and password columns (never kept), and columns cut to fit the 16 KB row.
+  droppedColumns String[]     @default([])
+  /// Where the file came from: ECANVASSER, VAN, PDI or OTHER (the source record ID is that system's own id).
+  sourceSystem   String?
+  /// When the names and addresses go: 30 days after the import, or sooner (the organization deletes the file, or all its jobs closed). Set by the app.
+  deleteAfter    DateTime
+  /// When they went. After it the file's addresses, record IDs and other columns are gone; the stops, outcomes and poll answers stay.
+  purgedAt       DateTime?
+  createdAt      DateTime     @default(now())
+
+  addresses ImportedAddress[]
+  walkbooks Walkbook[]
+
+  @@index([orgId, createdAt])
+  @@index([uploadedById])
+}
+
+/// One address from an import, with the row's source record ID and every other column of the file. Deleted with its import's data after 30 days.
+model ImportedAddress {
+  id             String        @id @default(uuid()) @db.Uuid
+  importId       String        @db.Uuid
+  import         AddressImport @relation(fields: [importId], references: [id], onDelete: Restrict)
+  rowNumber      Int // the line of the file the row starts on (the header is line 1)
+  line1          String
+  unit           String?
+  city           String
+  state          String // two letters
+  zip            String // five digits
+  lat            Float? // only when the file supplied it; there is no geocoder
+  lng            Float?
+  /// The source system's own id for the row (Ecanvasser Contact ID, VanID), so a return file can be matched.
+  sourceRecordId String?
+  /// Every other column of the row, header to value, at most 16 KB. Names, phone numbers, party, vote history: the most sensitive data in the system. Read only by the importer, the purge and the staff export; never sent to a worker, matching or scoring (src/lib/walkbook-isolation.test.ts).
+  sourceData     Json?
+
+  stops WalkbookStop[]
+
+  @@unique([importId, rowNumber])
+}
+
+/// A numbered book of stops on one job, cut from an import.
+model Walkbook {
+  id          String        @id @default(uuid()) @db.Uuid
+  jobId       String        @db.Uuid
+  job         Job           @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  importId    String        @db.Uuid
+  import      AddressImport @relation(fields: [importId], references: [id], onDelete: Restrict)
+  number      Int
+  name        String
+  createdById String        @db.Uuid
+  createdBy   Profile       @relation("WalkbookCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime      @default(now())
+
+  stops       WalkbookStop[]
+  assignments WalkbookAssignment[]
+
+  @@unique([jobId, number])
+  @@index([importId])
+  @@index([createdById])
+}
+
+model WalkbookStop {
+  id          String           @id @default(uuid()) @db.Uuid
+  walkbookId  String           @db.Uuid
+  walkbook    Walkbook         @relation(fields: [walkbookId], references: [id], onDelete: Restrict)
+  /// Null once the import's names and addresses are deleted (30 days, or sooner): the stop stays, keyed by walkbook and stop number, with its outcomes and poll answers.
+  addressId   String?          @db.Uuid
+  address     ImportedAddress? @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  stopNumber  Int
+  outcomes    StopOutcome[]
+  pollAnswers PollAnswer[]
+
+  @@unique([walkbookId, stopNumber])
+  @@unique([walkbookId, addressId])
+  @@index([addressId])
+}
+
+/// Who holds a walkbook. Append-only (rule 3): the newest row for a
+/// walkbook is who holds it now; engagementId null means it was taken back.
+model WalkbookAssignment {
+  id           String      @id @default(uuid()) @db.Uuid
+  walkbookId   String      @db.Uuid
+  walkbook     Walkbook    @relation(fields: [walkbookId], references: [id], onDelete: Restrict)
+  engagementId String?     @db.Uuid
+  engagement   Engagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  actorId      String      @db.Uuid
+  actor        Profile     @relation("WalkbookAssigner", fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt    DateTime    @default(now())
+
+  @@index([walkbookId, createdAt])
+  @@index([engagementId])
+  @@index([actorId])
+}
+
+// ---------------------------------------------------------------------------
+// W2: stop outcomes (prisma/w2-stop-outcomes.sql). Server-only, append-only.
+// ---------------------------------------------------------------------------
+
+enum StopOutcomeKind {
+  DONE
+  COME_BACK
+  NOT_HOME
+  DO_NOT_KNOCK
+  REFUSED
+  MOVED_VACANT
+}
+
+/// What happened at one walkbook stop, recorded by the worker holding the
+/// book. Append-only (rule 3): a correction is a new row; the newest row for
+/// a stop is its state now. The id comes from the worker's device, so a
+/// double tap or a retried request records once.
+model StopOutcome {
+  id           String          @id @db.Uuid
+  stopId       String          @db.Uuid
+  stop         WalkbookStop    @relation(fields: [stopId], references: [id], onDelete: Restrict)
+  engagementId String          @db.Uuid
+  engagement   Engagement      @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  shiftId      String?         @db.Uuid
+  shift        Shift?          @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  outcome      StopOutcomeKind
+  recordedById String          @db.Uuid
+  recordedBy   Profile         @relation("StopOutcomeRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime        @default(now())
+
+  answers StopOutcomeAnswer[]
+
+  @@index([stopId, createdAt])
+  @@index([engagementId])
+  @@index([shiftId])
+  @@index([recordedById])
+}
+
+/// The work type's own fields for an outcome. The database accepts only
+/// talked_to, left_literature (yes/no) and signatures (0-50): no free text,
+/// and no recorded opinion of a resident.
+model StopOutcomeAnswer {
+  id        String      @id @default(uuid()) @db.Uuid
+  outcomeId String      @db.Uuid
+  outcome   StopOutcome @relation(fields: [outcomeId], references: [id], onDelete: Restrict)
+  key       String
+  intValue  Int?
+  boolValue Boolean?
+
+  @@unique([outcomeId, key])
+}
+
+// ---------------------------------------------------------------------------
+// W5: polling at the door (prisma/w5-polls.sql). Server-only, append-only.
+// ---------------------------------------------------------------------------
+
+/// A job's poll question. Append-only: changing a question adds a new one that
+/// supersedes it; the old one stays, with the answers given to it. Current
+/// means no other question supersedes it.
+model PollQuestion {
+  id           String        @id @db.Uuid
+  jobId        String        @db.Uuid
+  job          Job           @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  position     Int // 1-10: the order on the form
+  prompt       String // 1-200 characters, written by the organization (never about a person)
+  supersedesId String?       @unique @db.Uuid
+  supersedes   PollQuestion? @relation("PollQuestionVersions", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy PollQuestion? @relation("PollQuestionVersions")
+  createdById  String        @db.Uuid
+  createdBy    Profile       @relation("PollQuestionAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime      @default(now())
+
+  choices PollChoice[]
+  answers PollAnswer[]
+
+  @@index([jobId, position])
+  @@index([createdById])
+}
+
+/// One fixed answer choice of a question (2-8 a question, up to 60 characters).
+model PollChoice {
+  id         String       @id @db.Uuid
+  questionId String       @db.Uuid
+  question   PollQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  position   Int
+  label      String
+
+  answers PollAnswer[]
+
+  @@unique([questionId, position])
+  @@unique([id, questionId])
+}
+
+/// One answer to one question at one stop: a choice, or "declined". Append-only:
+/// an edit is a new row and the newest row for a stop and question is the
+/// answer now; every earlier answer, who gave it and when, stays. There is no
+/// free-text column, so no note about a person can be stored. engagementId is
+/// null for an answer edited by staff. The id comes from the recording device,
+/// so a double tap records once.
+model PollAnswer {
+  id           String       @id @db.Uuid
+  stopId       String       @db.Uuid
+  stop         WalkbookStop @relation(fields: [stopId], references: [id], onDelete: Restrict)
+  questionId   String       @db.Uuid
+  question     PollQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  /// With questionId, a composite foreign key: the database refuses a choice of another question.
+  choiceId     String?      @db.Uuid
+  choice       PollChoice?  @relation(fields: [choiceId, questionId], references: [id, questionId], onDelete: Restrict)
+  declined     Boolean      @default(false)
+  engagementId String?      @db.Uuid
+  engagement   Engagement?  @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  recordedById String       @db.Uuid
+  recordedBy   Profile      @relation("PollAnswerRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime     @default(now())
+
+  @@index([stopId, questionId, createdAt])
+  @@index([questionId])
+  @@index([engagementId])
+  @@index([recordedById])
 }

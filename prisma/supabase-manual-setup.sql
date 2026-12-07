@@ -22,7 +22,7 @@ CREATE TYPE "public"."JobType" AS ENUM ('PETITION', 'CANVASS');
 CREATE TYPE "public"."JobStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'PAUSED', 'CLOSED');
 
 -- CreateEnum
-CREATE TYPE "public"."CompensationMethod" AS ENUM ('HOURLY', 'SHIFT_RATE', 'PER_UNIT');
+CREATE TYPE "public"."CompensationMethod" AS ENUM ('HOURLY', 'SHIFT_RATE', 'PER_UNIT', 'VOLUNTEER');
 
 -- CreateEnum
 CREATE TYPE "public"."EngagementStatus" AS ENUM ('APPLIED', 'INVITED', 'CLAIMED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'OFFERED', 'DECLINED', 'WITHDRAWN');
@@ -31,7 +31,7 @@ CREATE TYPE "public"."EngagementStatus" AS ENUM ('APPLIED', 'INVITED', 'CLAIMED'
 CREATE TYPE "public"."ShiftStatus" AS ENUM ('SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "public"."WorkEventType" AS ENUM ('CHECK_IN', 'CHECK_OUT', 'PAUSE_START', 'PAUSE_END', 'DOOR_KNOCK', 'CONTACT', 'SIGNATURE_SUBMITTED', 'CALL', 'INTERVIEW', 'PACKET_PICKUP', 'PACKET_RETURN', 'BATCH_COUNT', 'INCIDENT', 'CORRECTION', 'SHIFT_CANCELLED', 'NOTE', 'APP_COUNTS', 'PACKET_HELD');
+CREATE TYPE "public"."WorkEventType" AS ENUM ('CHECK_IN', 'CHECK_OUT', 'PAUSE_START', 'PAUSE_END', 'DOOR_KNOCK', 'CONTACT', 'SIGNATURE_SUBMITTED', 'CALL', 'INTERVIEW', 'PACKET_PICKUP', 'PACKET_RETURN', 'BATCH_COUNT', 'INCIDENT', 'CORRECTION', 'SHIFT_CANCELLED', 'NOTE', 'APP_COUNTS', 'PACKET_HELD', 'SIGNATURE_UNDONE', 'LOCATION_SHARING');
 
 -- CreateEnum
 CREATE TYPE "public"."ValidationStatus" AS ENUM ('APPROVED', 'REJECTED', 'FLAGGED');
@@ -1358,6 +1358,7 @@ CREATE TABLE "public"."WorkerSharing" (
     "qualityAudience" "public"."ShareAudience" NOT NULL,
     "reliabilityAudience" "public"."ShareAudience" NOT NULL,
     "historyAudience" "public"."ShareAudience" NOT NULL,
+    "volunteerAudience" "public"."ShareAudience" NOT NULL DEFAULT 'NOBODY',
     "availabilityAudience" "public"."ShareAudience" NOT NULL,
     "credentialsAudience" "public"."ShareAudience" NOT NULL,
     "readReceipts" BOOLEAN NOT NULL DEFAULT false,
@@ -2685,6 +2686,443 @@ CREATE INDEX IF NOT EXISTS "Job_sector_activity_idx" ON "public"."Job"("sector",
 
 COMMIT;
 
+-- ---- File-to-walkbook pilot (W1, prisma/w1-walkbooks.sql) ----
+BEGIN;
+-- Don't queue the app behind a long transaction: after 5 seconds of waiting
+-- this stops and rolls back (nothing changes); run it again.
+SET LOCAL lock_timeout = '5s';
+
+CREATE TABLE IF NOT EXISTS "public"."AddressImport" (
+    "id" UUID NOT NULL,
+    "orgId" UUID NOT NULL,
+    "uploadedById" UUID NOT NULL,
+    "fileName" TEXT NOT NULL,
+    "recordSource" TEXT NOT NULL,
+    "purpose" TEXT NOT NULL,
+    "license" TEXT NOT NULL,
+    "rowCount" INTEGER NOT NULL,
+    "keptCount" INTEGER NOT NULL,
+    "droppedColumns" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+    "sourceSystem" TEXT,
+    "deleteAfter" TIMESTAMP(3) NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '30 days'),
+    "purgedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AddressImport_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "AddressImport_fileName_length" CHECK (char_length("fileName") BETWEEN 1 AND 200),
+    CONSTRAINT "AddressImport_recordSource_length" CHECK (char_length("recordSource") BETWEEN 1 AND 200),
+    CONSTRAINT "AddressImport_purpose_length" CHECK (char_length("purpose") BETWEEN 1 AND 500),
+    CONSTRAINT "AddressImport_license_length" CHECK (char_length("license") BETWEEN 1 AND 500),
+    CONSTRAINT "AddressImport_counts" CHECK ("rowCount" BETWEEN 1 AND 10000 AND "keptCount" BETWEEN 1 AND "rowCount")
+);
+CREATE INDEX IF NOT EXISTS "AddressImport_orgId_createdAt_idx" ON "public"."AddressImport"("orgId", "createdAt");
+CREATE INDEX IF NOT EXISTS "AddressImport_uploadedById_idx" ON "public"."AddressImport"("uploadedById");
+
+CREATE TABLE IF NOT EXISTS "public"."ImportedAddress" (
+    "id" UUID NOT NULL,
+    "importId" UUID NOT NULL,
+    "rowNumber" INTEGER NOT NULL,
+    "line1" TEXT NOT NULL,
+    "unit" TEXT,
+    "city" TEXT NOT NULL,
+    "state" TEXT NOT NULL,
+    "zip" TEXT NOT NULL,
+    "lat" DOUBLE PRECISION,
+    "lng" DOUBLE PRECISION,
+    "sourceRecordId" TEXT,
+    "sourceData" JSONB,
+
+    CONSTRAINT "ImportedAddress_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "ImportedAddress_line1_length" CHECK (char_length("line1") BETWEEN 1 AND 200),
+    CONSTRAINT "ImportedAddress_unit_length" CHECK ("unit" IS NULL OR char_length("unit") BETWEEN 1 AND 50),
+    CONSTRAINT "ImportedAddress_city_length" CHECK (char_length("city") BETWEEN 1 AND 100),
+    CONSTRAINT "ImportedAddress_state" CHECK ("state" ~ '^[A-Z]{2}$'),
+    CONSTRAINT "ImportedAddress_zip" CHECK ("zip" ~ '^[0-9]{5}$'),
+    CONSTRAINT "ImportedAddress_point" CHECK (("lat" IS NULL) = ("lng" IS NULL) AND ("lat" IS NULL OR ("lat" BETWEEN -90 AND 90 AND "lng" BETWEEN -180 AND 180)))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ImportedAddress_importId_rowNumber_key" ON "public"."ImportedAddress"("importId", "rowNumber");
+
+CREATE TABLE IF NOT EXISTS "public"."Walkbook" (
+    "id" UUID NOT NULL,
+    "jobId" UUID NOT NULL,
+    "importId" UUID NOT NULL,
+    "number" INTEGER NOT NULL,
+    "name" TEXT NOT NULL,
+    "createdById" UUID NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Walkbook_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "Walkbook_number" CHECK ("number" BETWEEN 1 AND 100000),
+    CONSTRAINT "Walkbook_name_length" CHECK (char_length("name") BETWEEN 1 AND 100)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "Walkbook_jobId_number_key" ON "public"."Walkbook"("jobId", "number");
+CREATE INDEX IF NOT EXISTS "Walkbook_importId_idx" ON "public"."Walkbook"("importId");
+CREATE INDEX IF NOT EXISTS "Walkbook_createdById_idx" ON "public"."Walkbook"("createdById");
+
+CREATE TABLE IF NOT EXISTS "public"."WalkbookStop" (
+    "id" UUID NOT NULL,
+    "walkbookId" UUID NOT NULL,
+    "addressId" UUID,
+    "stopNumber" INTEGER NOT NULL,
+
+    CONSTRAINT "WalkbookStop_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "WalkbookStop_stopNumber" CHECK ("stopNumber" BETWEEN 1 AND 500)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "WalkbookStop_walkbookId_stopNumber_key" ON "public"."WalkbookStop"("walkbookId", "stopNumber");
+CREATE UNIQUE INDEX IF NOT EXISTS "WalkbookStop_walkbookId_addressId_key" ON "public"."WalkbookStop"("walkbookId", "addressId");
+CREATE INDEX IF NOT EXISTS "WalkbookStop_addressId_idx" ON "public"."WalkbookStop"("addressId");
+
+CREATE TABLE IF NOT EXISTS "public"."WalkbookAssignment" (
+    "id" UUID NOT NULL,
+    "walkbookId" UUID NOT NULL,
+    "engagementId" UUID,
+    "actorId" UUID NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WalkbookAssignment_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "WalkbookAssignment_walkbookId_createdAt_idx" ON "public"."WalkbookAssignment"("walkbookId", "createdAt");
+CREATE INDEX IF NOT EXISTS "WalkbookAssignment_engagementId_idx" ON "public"."WalkbookAssignment"("engagementId");
+CREATE INDEX IF NOT EXISTS "WalkbookAssignment_actorId_idx" ON "public"."WalkbookAssignment"("actorId");
+
+DO $$ BEGIN
+  ALTER TABLE "public"."AddressImport" ADD CONSTRAINT "AddressImport_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "public"."Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."AddressImport" ADD CONSTRAINT "AddressImport_uploadedById_fkey" FOREIGN KEY ("uploadedById") REFERENCES "public"."Profile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."ImportedAddress" ADD CONSTRAINT "ImportedAddress_importId_fkey" FOREIGN KEY ("importId") REFERENCES "public"."AddressImport"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."Walkbook" ADD CONSTRAINT "Walkbook_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "public"."Job"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."Walkbook" ADD CONSTRAINT "Walkbook_importId_fkey" FOREIGN KEY ("importId") REFERENCES "public"."AddressImport"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."Walkbook" ADD CONSTRAINT "Walkbook_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "public"."Profile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."WalkbookStop" ADD CONSTRAINT "WalkbookStop_walkbookId_fkey" FOREIGN KEY ("walkbookId") REFERENCES "public"."Walkbook"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."WalkbookStop" ADD CONSTRAINT "WalkbookStop_addressId_fkey" FOREIGN KEY ("addressId") REFERENCES "public"."ImportedAddress"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."WalkbookAssignment" ADD CONSTRAINT "WalkbookAssignment_walkbookId_fkey" FOREIGN KEY ("walkbookId") REFERENCES "public"."Walkbook"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."WalkbookAssignment" ADD CONSTRAINT "WalkbookAssignment_engagementId_fkey" FOREIGN KEY ("engagementId") REFERENCES "public"."Engagement"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."WalkbookAssignment" ADD CONSTRAINT "WalkbookAssignment_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "public"."Profile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+
+-- ---- Keep every column, and the 30-day purge (Caden, Nov 17 2026) ----
+-- Also upgrades a database that already ran the first version of this file.
+ALTER TABLE "public"."AddressImport"
+  ADD COLUMN IF NOT EXISTS "sourceSystem" TEXT,
+  ADD COLUMN IF NOT EXISTS "deleteAfter" TIMESTAMP(3) NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '30 days'),
+  ADD COLUMN IF NOT EXISTS "purgedAt" TIMESTAMP(3);
+ALTER TABLE "public"."ImportedAddress"
+  ADD COLUMN IF NOT EXISTS "sourceRecordId" TEXT,
+  ADD COLUMN IF NOT EXISTS "sourceData" JSONB;
+
+DO $$ BEGIN
+  ALTER TABLE "public"."AddressImport" ADD CONSTRAINT "AddressImport_deleteAfter" CHECK ("deleteAfter" > "createdAt");
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."AddressImport" ADD CONSTRAINT "AddressImport_sourceSystem" CHECK ("sourceSystem" IS NULL OR "sourceSystem" IN ('ECANVASSER', 'VAN', 'PDI', 'OTHER'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."ImportedAddress" ADD CONSTRAINT "ImportedAddress_sourceRecordId_length" CHECK ("sourceRecordId" IS NULL OR char_length("sourceRecordId") BETWEEN 1 AND 100);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- An object of header -> value, at most 16 KB a row (a file is capped at 10,000 rows).
+DO $$ BEGIN
+  ALTER TABLE "public"."ImportedAddress" ADD CONSTRAINT "ImportedAddress_sourceData" CHECK ("sourceData" IS NULL OR (jsonb_typeof("sourceData") = 'object' AND octet_length("sourceData"::text) <= 16384));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- A record ID names one row of one import.
+CREATE UNIQUE INDEX IF NOT EXISTS "ImportedAddress_importId_sourceRecordId_key" ON "public"."ImportedAddress"("importId", "sourceRecordId") WHERE "sourceRecordId" IS NOT NULL;
+-- The purge finds imports that are due.
+CREATE INDEX IF NOT EXISTS "AddressImport_deleteAfter_idx" ON "public"."AddressImport"("deleteAfter") WHERE "purgedAt" IS NULL;
+
+-- The purge fix: a stop outlives its address.
+ALTER TABLE "public"."WalkbookStop" ALTER COLUMN "addressId" DROP NOT NULL;
+ALTER TABLE "public"."WalkbookStop" DROP CONSTRAINT IF EXISTS "WalkbookStop_addressId_fkey";
+ALTER TABLE "public"."WalkbookStop" ADD CONSTRAINT "WalkbookStop_addressId_fkey" FOREIGN KEY ("addressId") REFERENCES "public"."ImportedAddress"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Append-only (rule 3): who held a walkbook, and when, is history.
+-- Needs turfcut_private.append_only() from m4-migration.sql.
+CREATE OR REPLACE TRIGGER "WalkbookAssignment_append_only" BEFORE UPDATE OR DELETE ON "public"."WalkbookAssignment"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "WalkbookAssignment_no_truncate" BEFORE TRUNCATE ON "public"."WalkbookAssignment"
+  FOR EACH STATEMENT EXECUTE FUNCTION "turfcut_private"."append_only"();
+
+-- Server-only: no grants, no policies (deny by default).
+ALTER TABLE "public"."AddressImport" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."ImportedAddress" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."Walkbook" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."WalkbookStop" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."WalkbookAssignment" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "public"."AddressImport", "public"."ImportedAddress", "public"."Walkbook", "public"."WalkbookStop", "public"."WalkbookAssignment" FROM anon, authenticated;
+
+COMMIT;
+
+-- ---- Stop outcomes (W2, prisma/w2-stop-outcomes.sql) ----
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+DO $$ BEGIN
+  CREATE TYPE "public"."StopOutcomeKind" AS ENUM ('DONE', 'COME_BACK', 'NOT_HOME', 'DO_NOT_KNOCK', 'REFUSED', 'MOVED_VACANT');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+CREATE TABLE IF NOT EXISTS "public"."StopOutcome" (
+    "id" UUID NOT NULL,
+    "stopId" UUID NOT NULL,
+    "engagementId" UUID NOT NULL,
+    "shiftId" UUID,
+    "outcome" "public"."StopOutcomeKind" NOT NULL,
+    "recordedById" UUID NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "StopOutcome_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "StopOutcome_stopId_createdAt_idx" ON "public"."StopOutcome"("stopId", "createdAt");
+CREATE INDEX IF NOT EXISTS "StopOutcome_engagementId_idx" ON "public"."StopOutcome"("engagementId");
+CREATE INDEX IF NOT EXISTS "StopOutcome_shiftId_idx" ON "public"."StopOutcome"("shiftId");
+CREATE INDEX IF NOT EXISTS "StopOutcome_recordedById_idx" ON "public"."StopOutcome"("recordedById");
+
+CREATE TABLE IF NOT EXISTS "public"."StopOutcomeAnswer" (
+    "id" UUID NOT NULL,
+    "outcomeId" UUID NOT NULL,
+    "key" TEXT NOT NULL,
+    "intValue" INTEGER,
+    "boolValue" BOOLEAN,
+
+    CONSTRAINT "StopOutcomeAnswer_pkey" PRIMARY KEY ("id"),
+    -- The only fields there are. Adding one is a reviewed change to this file, not a string the app can invent.
+    CONSTRAINT "StopOutcomeAnswer_key" CHECK ("key" IN ('talked_to', 'left_literature', 'signatures')),
+    CONSTRAINT "StopOutcomeAnswer_shape" CHECK (
+      ("key" = 'signatures' AND "intValue" IS NOT NULL AND "intValue" BETWEEN 0 AND 50 AND "boolValue" IS NULL)
+      OR ("key" IN ('talked_to', 'left_literature') AND "boolValue" IS NOT NULL AND "intValue" IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "StopOutcomeAnswer_outcomeId_key_key" ON "public"."StopOutcomeAnswer"("outcomeId", "key");
+
+DO $$ BEGIN
+  ALTER TABLE "public"."StopOutcome" ADD CONSTRAINT "StopOutcome_stopId_fkey" FOREIGN KEY ("stopId") REFERENCES "public"."WalkbookStop"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."StopOutcome" ADD CONSTRAINT "StopOutcome_engagementId_fkey" FOREIGN KEY ("engagementId") REFERENCES "public"."Engagement"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."StopOutcome" ADD CONSTRAINT "StopOutcome_shiftId_fkey" FOREIGN KEY ("shiftId") REFERENCES "public"."Shift"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."StopOutcome" ADD CONSTRAINT "StopOutcome_recordedById_fkey" FOREIGN KEY ("recordedById") REFERENCES "public"."Profile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."StopOutcomeAnswer" ADD CONSTRAINT "StopOutcomeAnswer_outcomeId_fkey" FOREIGN KEY ("outcomeId") REFERENCES "public"."StopOutcome"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- Append-only (rule 3). Needs turfcut_private.append_only() from m4-migration.sql.
+CREATE OR REPLACE TRIGGER "StopOutcome_append_only" BEFORE UPDATE OR DELETE ON "public"."StopOutcome"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "StopOutcome_no_truncate" BEFORE TRUNCATE ON "public"."StopOutcome"
+  FOR EACH STATEMENT EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "StopOutcomeAnswer_append_only" BEFORE UPDATE OR DELETE ON "public"."StopOutcomeAnswer"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "StopOutcomeAnswer_no_truncate" BEFORE TRUNCATE ON "public"."StopOutcomeAnswer"
+  FOR EACH STATEMENT EXECUTE FUNCTION "turfcut_private"."append_only"();
+
+ALTER TABLE "public"."StopOutcome" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."StopOutcomeAnswer" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "public"."StopOutcome", "public"."StopOutcomeAnswer" FROM anon, authenticated;
+
+COMMIT;
+
+-- ---- Polling at the door (W5, prisma/w5-polls.sql) ----
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE TABLE IF NOT EXISTS "public"."PollQuestion" (
+    "id" UUID NOT NULL,
+    "jobId" UUID NOT NULL,
+    "position" INTEGER NOT NULL,
+    "prompt" TEXT NOT NULL,
+    "supersedesId" UUID,
+    "createdById" UUID NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PollQuestion_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "PollQuestion_position" CHECK ("position" BETWEEN 1 AND 10),
+    CONSTRAINT "PollQuestion_prompt_length" CHECK (char_length("prompt") BETWEEN 1 AND 200),
+    CONSTRAINT "PollQuestion_not_self" CHECK ("supersedesId" IS DISTINCT FROM "id")
+);
+CREATE INDEX IF NOT EXISTS "PollQuestion_jobId_position_idx" ON "public"."PollQuestion"("jobId", "position");
+CREATE INDEX IF NOT EXISTS "PollQuestion_createdById_idx" ON "public"."PollQuestion"("createdById");
+-- A question is superseded at most once, so the chain of versions never forks.
+CREATE UNIQUE INDEX IF NOT EXISTS "PollQuestion_supersedesId_key" ON "public"."PollQuestion"("supersedesId");
+
+CREATE TABLE IF NOT EXISTS "public"."PollChoice" (
+    "id" UUID NOT NULL,
+    "questionId" UUID NOT NULL,
+    "position" INTEGER NOT NULL,
+    "label" TEXT NOT NULL,
+
+    CONSTRAINT "PollChoice_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "PollChoice_position" CHECK ("position" BETWEEN 1 AND 8),
+    CONSTRAINT "PollChoice_label_length" CHECK (char_length("label") BETWEEN 1 AND 60)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "PollChoice_questionId_position_key" ON "public"."PollChoice"("questionId", "position");
+-- So an answer can name a choice together with its question, and the database refuses a choice that belongs to another question.
+CREATE UNIQUE INDEX IF NOT EXISTS "PollChoice_id_questionId_key" ON "public"."PollChoice"("id", "questionId");
+
+CREATE TABLE IF NOT EXISTS "public"."PollAnswer" (
+    "id" UUID NOT NULL,
+    "stopId" UUID NOT NULL,
+    "questionId" UUID NOT NULL,
+    "choiceId" UUID,
+    "declined" BOOLEAN NOT NULL DEFAULT false,
+    "engagementId" UUID,
+    "recordedById" UUID NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PollAnswer_pkey" PRIMARY KEY ("id"),
+    -- Exactly one of a choice and "declined".
+    CONSTRAINT "PollAnswer_choice_or_declined" CHECK (("choiceId" IS NOT NULL) <> "declined")
+);
+CREATE INDEX IF NOT EXISTS "PollAnswer_stopId_questionId_createdAt_idx" ON "public"."PollAnswer"("stopId", "questionId", "createdAt");
+CREATE INDEX IF NOT EXISTS "PollAnswer_questionId_idx" ON "public"."PollAnswer"("questionId");
+CREATE INDEX IF NOT EXISTS "PollAnswer_engagementId_idx" ON "public"."PollAnswer"("engagementId");
+CREATE INDEX IF NOT EXISTS "PollAnswer_recordedById_idx" ON "public"."PollAnswer"("recordedById");
+
+DO $$ BEGIN
+  ALTER TABLE "public"."PollQuestion" ADD CONSTRAINT "PollQuestion_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "public"."Job"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollQuestion" ADD CONSTRAINT "PollQuestion_supersedesId_fkey" FOREIGN KEY ("supersedesId") REFERENCES "public"."PollQuestion"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollQuestion" ADD CONSTRAINT "PollQuestion_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "public"."Profile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollChoice" ADD CONSTRAINT "PollChoice_questionId_fkey" FOREIGN KEY ("questionId") REFERENCES "public"."PollQuestion"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollAnswer" ADD CONSTRAINT "PollAnswer_stopId_fkey" FOREIGN KEY ("stopId") REFERENCES "public"."WalkbookStop"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollAnswer" ADD CONSTRAINT "PollAnswer_questionId_fkey" FOREIGN KEY ("questionId") REFERENCES "public"."PollQuestion"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+-- A choice goes with its own question (a null choice, "declined", is not checked).
+DO $$ BEGIN
+  ALTER TABLE "public"."PollAnswer" ADD CONSTRAINT "PollAnswer_choiceId_questionId_fkey" FOREIGN KEY ("choiceId", "questionId") REFERENCES "public"."PollChoice"("id", "questionId") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollAnswer" ADD CONSTRAINT "PollAnswer_engagementId_fkey" FOREIGN KEY ("engagementId") REFERENCES "public"."Engagement"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "public"."PollAnswer" ADD CONSTRAINT "PollAnswer_recordedById_fkey" FOREIGN KEY ("recordedById") REFERENCES "public"."Profile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- Append-only (rule 3). Needs turfcut_private.append_only() from m4-migration.sql.
+CREATE OR REPLACE TRIGGER "PollQuestion_append_only" BEFORE UPDATE OR DELETE ON "public"."PollQuestion"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "PollQuestion_no_truncate" BEFORE TRUNCATE ON "public"."PollQuestion"
+  FOR EACH STATEMENT EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "PollChoice_append_only" BEFORE UPDATE OR DELETE ON "public"."PollChoice"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "PollChoice_no_truncate" BEFORE TRUNCATE ON "public"."PollChoice"
+  FOR EACH STATEMENT EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "PollAnswer_append_only" BEFORE UPDATE OR DELETE ON "public"."PollAnswer"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."append_only"();
+CREATE OR REPLACE TRIGGER "PollAnswer_no_truncate" BEFORE TRUNCATE ON "public"."PollAnswer"
+  FOR EACH STATEMENT EXECUTE FUNCTION "turfcut_private"."append_only"();
+
+ALTER TABLE "public"."PollQuestion" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."PollChoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."PollAnswer" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "public"."PollQuestion", "public"."PollChoice", "public"."PollAnswer" FROM anon, authenticated;
+
+COMMIT;
+
 -- "We provide training" on jobs (PR #187). Also in prisma/c3-provides-training.sql.
 -- Existing jobs stay false. Safe to run again (no-op when the column is already on CREATE TABLE above).
 ALTER TABLE "public"."Job" ADD COLUMN IF NOT EXISTS "providesTraining" BOOLEAN NOT NULL DEFAULT false;
+
+-- ---- Volunteers (prisma/v1-volunteers.sql, docs/product/VOLUNTEERS.md) ----
+-- The enum value and WorkerSharing.volunteerAudience are in the definitions above. These are the guards: a volunteer
+-- job has no pay rate, is door canvassing once published and never private-sector, gets no pay line, and cannot turn
+-- from paid to volunteer or back once people are on it. Also in prisma/v1-volunteers.sql; keep the two the same.
+ALTER TABLE "public"."Job" DROP CONSTRAINT IF EXISTS "Job_volunteer_no_rate";
+ALTER TABLE "public"."Job" ADD CONSTRAINT "Job_volunteer_no_rate" CHECK (
+  "compensationMethod"::text <> 'VOLUNTEER' OR "payRateCents" IS NULL);
+
+-- A draft may be part-way (the builder saves as it goes); from published on, the pair must hold.
+ALTER TABLE "public"."Job" DROP CONSTRAINT IF EXISTS "Job_volunteer_canvass";
+ALTER TABLE "public"."Job" ADD CONSTRAINT "Job_volunteer_canvass" CHECK (
+  "compensationMethod"::text <> 'VOLUNTEER' OR "status"::text = 'DRAFT'
+  OR ("type"::text = 'CANVASS' AND "sector"::text <> 'PRIVATE'));
+
+-- No pay line for work on a volunteer job. A line names its engagement, its
+-- shift, the approval it pays, or several: it is refused if any of them
+-- belongs to a volunteer job.
+CREATE OR REPLACE FUNCTION "turfcut_private"."payout_not_for_volunteer"() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "public"."Engagement" e JOIN "public"."Job" j ON j."id" = e."jobId"
+     WHERE j."compensationMethod"::text = 'VOLUNTEER'
+       AND (e."id" = NEW."engagementId"
+            OR e."id" = (SELECT s."engagementId" FROM "public"."Shift" s WHERE s."id" = NEW."shiftId")
+            OR e."id" = (SELECT s."engagementId" FROM "public"."Validation" v JOIN "public"."Shift" s ON s."id" = v."shiftId" WHERE v."id" = NEW."validationId"))
+  ) THEN
+    RAISE EXCEPTION 'A volunteer job has no pay: no pay line can be written for it' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION "turfcut_private"."payout_not_for_volunteer"() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS "Payout_not_for_volunteer" ON "public"."Payout";
+CREATE TRIGGER "Payout_not_for_volunteer" BEFORE INSERT ON "public"."Payout"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."payout_not_for_volunteer"();
+
+-- People sign up for paid work or for volunteering, never "whichever it turns out to be".
+CREATE OR REPLACE FUNCTION "turfcut_private"."job_volunteer_fixed"() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF (OLD."compensationMethod"::text = 'VOLUNTEER') IS DISTINCT FROM (NEW."compensationMethod"::text = 'VOLUNTEER')
+     AND EXISTS (SELECT 1 FROM "public"."Engagement" e WHERE e."jobId" = NEW."id") THEN
+    RAISE EXCEPTION 'A job with people on it can''t change between paid and volunteer' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION "turfcut_private"."job_volunteer_fixed"() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS "Job_volunteer_fixed" ON "public"."Job";
+CREATE TRIGGER "Job_volunteer_fixed" BEFORE UPDATE OF "compensationMethod" ON "public"."Job"
+  FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."job_volunteer_fixed"();

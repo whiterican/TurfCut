@@ -67,7 +67,8 @@ function draftData(d: DraftInput) {
     ...(d.endsAt ? { endsAt: d.endsAt } : {}),
     ...(geo ? { geography: json(geo) } : {}),
     ...(d.compensationMethod ? { compensationMethod: d.compensationMethod } : {}),
-    ...(d.payRateCents ? { payRateCents: d.payRateCents } : {}),
+    // A draft turned into a volunteer job loses the rate it had: the database refuses a rate on one.
+    ...(d.compensationMethod === "VOLUNTEER" ? { payRateCents: null } : d.payRateCents ? { payRateCents: d.payRateCents } : {}),
     ...(d.headcount ? { headcount: d.headcount } : {}),
     ...(d.hiringModes ? { hiringMethod: json({ modes: d.hiringModes }) } : {}),
     ...(d.requirements ? { requirements: json(d.requirements) } : {}),
@@ -107,6 +108,9 @@ export async function saveDraftProgress(orgId: string, actorId: string, jobId: s
     // As keepUnsetLaunch: the builder's default launch (staged, no points yet) means "as it was" for a pre-C4 draft.
     const next: Partial<typeof data> = { ...data };
     if (stored.launch === null && draft.launch?.mode === "STAGED" && draft.launch.points.length === 0) delete next.launch;
+    // A volunteer draft keeps no rate, whichever save set the method: this one, or an earlier one this save leaves alone.
+    const pay = next as { compensationMethod?: string; payRateCents?: number | null };
+    if ((pay.compensationMethod ?? stored.compensationMethod) === "VOLUNTEER" && pay.payRateCents) pay.payRateCents = null;
     const changes = jobDiff(stored, next);
     const changed = changeLabels(changes);
     if (!changed.length) return { id: jobId, created: false, changed };
@@ -185,6 +189,11 @@ export async function updatePublishedJob(
     // Judged as a draft would be: the question is whether the edited job could publish, not whether it is.
     const reasons = publishBlockers({ job: { ...job, ...data, status: "DRAFT" }, jurisdiction, org: job.org }, now);
     if (reasons.length) return { ok: false as const, reasons: ["A live job has to pass the publishing checks, and with this saved it wouldn't: " + reasons.join(" ")] };
+    // People signed up for paid work or for volunteering, never "whichever it turns out to be". The database refuses
+    // this too (prisma/v1-volunteers.sql); said here so it is a reason on the form, not an error page.
+    if ((job.compensationMethod === "VOLUNTEER") !== (data.compensationMethod === "VOLUNTEER") && (await tx.engagement.count({ where: { jobId } })) > 0) {
+      return { ok: false as const, reasons: ["A job with people on it can't change between paid and volunteer. Close it and post a new one."] };
+    }
     const changes = jobDiff(job, data);
     const changed = changeLabels(changes);
     if (!changed.length) return { ok: true as const, changed, material: [], told: 0 };
@@ -265,6 +274,8 @@ export async function loadFeed(workerId: string | null, f: FeedFilters = {}) {
         ...(f.q ? [{ OR: [{ title: { contains: f.q, mode: "insensitive" as const } }, { org: { name: { contains: f.q, mode: "insensitive" as const } } }] }] : []),
       ],
       ...(f.type ? { type: f.type } : {}),
+      // The category the campaign itself disclosed, read from the stored disclosure (never inferred).
+      ...(f.campaign ? { campaignDisclosure: { path: ["campaignType"], equals: f.campaign } } : {}),
       ...(f.minRateCents ? { payRateCents: { gte: f.minRateCents } } : {}),
       ...(f.startsBefore ? { startsAt: { lte: f.startsBefore } } : {}),
     },
@@ -283,8 +294,26 @@ export async function loadFeed(workerId: string | null, f: FeedFilters = {}) {
     else shown.push(j);
   }
   // The same list the job card shows, so "No credentials" means exactly that.
-  const filtered = f.noCredentials
+  const credentialed = f.noCredentials
     ? shown.filter((j) => jobCredentials({ type: j.type, requirements: j.requirements, jurisdictionRules: j.jurisdiction.rules }).length === 0)
     : shown;
+  // The category filter reads a disclosure the way the cards do: a malformed one (the JSON narrowed it in the query) has no category, so it isn't "candidate" here either.
+  const filtered = f.campaign ? credentialed.filter((j) => readDisclosure(j.campaignDisclosure)?.campaignType === f.campaign) : credentialed;
   return { jobs: filtered, hidden };
+}
+
+/**
+ * Why hiring is paused on one of an organization's jobs right now
+ * (hiringPausedReasons, as the feed and the server's own refusals), for the
+ * staff pages that offer a hiring step. Empty when hiring is open, and for a
+ * job that isn't this organization's.
+ */
+export async function loadHiringPaused(jobId: string, orgId: string, now: Date = new Date()): Promise<string[]> {
+  if (!UUID_RE.test(jobId)) return [];
+  const job = await db().job.findFirst({
+    where: { id: jobId, orgId },
+    // The fields the check reads and nothing else.
+    select: { org: { select: { approved: true } }, jurisdiction: { select: { state: true, locality: true, version: true, approved: true, isCurrent: true, effectiveFrom: true, approvalExpiresAt: true, rules: true } } },
+  });
+  return job ? hiringPausedReasons(job.org, job.jurisdiction, now) : [];
 }

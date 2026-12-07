@@ -115,17 +115,24 @@ export type SentResult = { clientId: string; status: "saved" | "duplicate" | "re
 /**
  * Records the doors a phone saved while it had no signal, in the order it recorded them. Each goes through
  * recordStopOutcome, so every rule is the same as a live tap: the worker must hold the book now, an id records once,
- * and a refusal says why. One door failing doesn't stop the rest. The time recorded is when the door reached the
- * server, in order, not the phone's clock.
+ * and a refusal says why. One door failing doesn't stop the rest. The time recorded is when each door is written
+ * here, in the phone's order, not the phone's clock.
  */
-export async function recordStopOutcomes(actor: WorkerActor, items: readonly SentOutcome[], now = new Date()): Promise<SentResult[]> {
+export async function recordStopOutcomes(actor: WorkerActor, items: ReadonlyArray<SentOutcome | { clientId: string; unreadable: true }>): Promise<SentResult[]> {
   const out: SentResult[] = [];
-  let i = 0;
   for (const it of items) {
+    // One door the server can't read is that door's refusal, never the whole request's: the others still go.
+    if ("unreadable" in it) {
+      out.push({ clientId: it.clientId, status: "rejected", reason: "This door couldn't be read. Record it again." });
+      continue;
+    }
     try {
-      const r = await recordStopOutcome(actor, it.stopId, it.clientId, { outcome: it.outcome, ...it.answers }, new Date(now.getTime() + i++));
+      // Each at the moment it is written (recordStopOutcome puts it strictly after the stop's newest row), so the phone's order holds.
+      const r = await recordStopOutcome(actor, it.stopId, it.clientId, { outcome: it.outcome, ...it.answers });
       if (r.ok) out.push({ clientId: it.clientId, status: r.repeated ? "duplicate" : "saved" });
-      else out.push({ clientId: it.clientId, status: "rejected", reason: "gone" in r && r.gone ? "This walkbook isn't yours any more, so this door wasn't saved." : r.reason, ...("gone" in r && r.gone ? { gone: true } : {}) });
+      else if (r.gone) out.push({ clientId: it.clientId, status: "rejected", reason: "This walkbook isn't yours any more, so this door wasn't saved.", gone: true });
+      // A field's own message where there is one: "Fix the highlighted fields" points at nothing on a phone that has moved on.
+      else out.push({ clientId: it.clientId, status: "rejected", reason: Object.values(r.errors ?? {})[0] ?? r.reason });
     } catch (e) {
       // A database failure for one door: the phone keeps it and tries again (it is left out of the answer).
       console.error("[turfcut] a sent door couldn't be saved", (e as { code?: unknown })?.code ?? "error");

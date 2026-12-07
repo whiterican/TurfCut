@@ -52,7 +52,7 @@ describe("the phone's list of doors waiting to be sent", () => {
     expect(sent).toEqual([["c1", "c2"]]);
     expect(r).toMatchObject({ saved: 2, rejected: 0, offline: false, problem: null });
     expect(q.unsentStops(U)).toBe(0);
-    expect(q.overlayByStop(q.entries(U)).get("s2")?.outcome).toBe("REFUSED");
+    expect(q.overlayByStop(q.entries(U), 5_500).get("s2")?.outcome).toBe("REFUSED");
     // The page still shows the old state: kept. Once it shows the new one: dropped.
     q.prune(U, new Map([["s1", { outcome: null, answers: {} }]]), 6000);
     expect(q.entries(U)).toHaveLength(2);
@@ -103,12 +103,77 @@ describe("the phone's list of doors waiting to be sent", () => {
     expect(q.unsentStops(U)).toBe(1);
   });
 
-  it("a request the server can't read is final for those doors, and an answer that settles nothing doesn't loop", async () => {
+  it("a request the server refuses whole gives up nothing: the doors wait; an answer that settles nothing doesn't loop", async () => {
     const q = await import("./stop-outbox");
     q.enqueue(U, door(1));
     expect(await q.flush(U, async () => ok([]))).toMatchObject({ saved: 0, problem: expect.stringMatching(/tried again/) });
-    expect(await q.flush(U, async () => ({ ok: false, status: 400, body: { error: "Bad shape." } }))).toMatchObject({ rejected: 1 });
-    expect(q.entries(U)[0].rejected).toBe("Bad shape.");
+    const r = await q.flush(U, async () => ({ ok: false, status: 400, body: { error: "Send { outcomes }." } }));
+    expect(r).toMatchObject({ rejected: 0, problem: expect.stringMatching(/still saved on this phone/) });
+    expect(q.entries(U)[0]).not.toHaveProperty("rejected");
+    expect(q.unsentStops(U)).toBe(1);
+  });
+
+  it("a corrected door never flips back: a new save is the stop's only entry, even over one already saved", async () => {
+    const q = await import("./stop-outbox");
+    q.enqueue(U, door(1, { outcome: "NOT_HOME", answers: {} }));
+    await q.flush(U, async (b) => ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const }))), () => 2_000);
+    // The page hasn't caught up (no prune), and the worker corrects the door.
+    q.enqueue(U, { ...door(1), clientId: "c1b", at: 60_000 });
+    expect(q.entries(U).map((e) => e.clientId)).toEqual(["c1b"]);
+    await q.flush(U, async (b) => ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const }))), () => 61_000);
+    q.prune(U, new Map([["s1", { outcome: "DONE", answers: { talked_to: true } }]]), 62_000);
+    expect(q.entries(U)).toEqual([]);
+    expect(q.overlayByStop(q.entries(U), 62_000).has("s1")).toBe(false);
+  });
+
+  it("the same thing saved twice is one door with one id (a double tap, or Save again while the first is on its way)", async () => {
+    const q = await import("./stop-outbox");
+    q.enqueue(U, door(1));
+    q.enqueue(U, { ...door(1), clientId: "again", at: 1500 });
+    expect(q.entries(U).map((e) => e.clientId)).toEqual(["c1"]);
+    await q.flush(U, async (b) => ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const }))), () => 2_000);
+    q.enqueue(U, { ...door(1), clientId: "tap2", at: 3_000 });
+    expect(q.entries(U).map((e) => e.clientId)).toEqual(["c1"]);
+    // Long after it was saved, the same outcome again is a new visit.
+    q.enqueue(U, { ...door(1), clientId: "later", at: 2_000 + 60_000 });
+    expect(q.entries(U).map((e) => e.clientId)).toEqual(["later"]);
+  });
+
+  it("a door replaced while it was on its way: its answer counts, and the newer one goes straight after", async () => {
+    const q = await import("./stop-outbox");
+    q.enqueue(U, door(1, { outcome: "NOT_HOME", answers: {} }));
+    const sent: string[] = [];
+    const r = await q.flush(U, async (b) => {
+      sent.push(...b.map((x) => x.clientId));
+      if (sent.length === 1) q.enqueue(U, { ...door(1), clientId: "c1b", at: 5_000 });
+      return ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const })));
+    });
+    expect(sent).toEqual(["c1", "c1b"]);
+    expect(r.problem).toBeNull();
+    expect(q.unsentStops(U)).toBe(0);
+  });
+
+  it("a saved door past its limit shows nothing, and the list a subscriber is given is the same until something changes", async () => {
+    const q = await import("./stop-outbox");
+    expect(q.entries(U)).toBe(q.entries(U));
+    q.enqueue(U, door(1));
+    const first = q.entries(U);
+    expect(q.entries(U)).toBe(first);
+    await q.flush(U, async (b) => ok(b.map((x) => ({ clientId: x.clientId, status: "saved" as const }))), () => 1_000);
+    expect(q.entries(U)).not.toBe(first);
+    expect(q.overlayByStop(q.entries(U), 2_000).has("s1")).toBe(true);
+    expect(q.overlayByStop(q.entries(U), 1_000 + 11 * 60_000).has("s1")).toBe(false);
+  });
+
+  it("refused doors whose stop has left the page are found, and dismissed together", async () => {
+    const q = await import("./stop-outbox");
+    q.enqueue(U, door(1));
+    q.enqueue(U, door(2));
+    await q.flush(U, async (b) => ok(b.map((x) => ({ clientId: x.clientId, status: "rejected" as const, reason: "Not yours.", gone: true }))));
+    const lost = q.orphanRefusals(q.entries(U), new Set(["s2"]));
+    expect(lost.map((e) => e.stopId)).toEqual(["s1"]);
+    q.dismissMany(U, lost.map((e) => e.clientId));
+    expect(q.entries(U).map((e) => e.stopId)).toEqual(["s2"]);
   });
 
   it("more than a batch goes in batches of 25; a second send while one runs is 'busy'", async () => {
@@ -136,7 +201,7 @@ describe("the phone's list of doors waiting to be sent", () => {
   });
 
   it("ignores anything in storage that isn't a door", async () => {
-    store.set("turfcut-stops:user-1", JSON.stringify([{ clientId: "x" }, door(3), "junk", { ...door(4), outcome: "PAINTED" }]));
+    store.set("turfcut-stops:user-1", JSON.stringify([{ clientId: "x" }, door(3), "junk", { ...door(4), outcome: "PAINTED" }, { ...door(5), answers: { signatures: 2.5 } }, { ...door(6), answers: { note: "likes X" } }]));
     const q = await import("./stop-outbox");
     expect(q.entries(U).map((e) => e.clientId)).toEqual(["c3"]);
     store.set("turfcut-stops:user-1", "{not json");

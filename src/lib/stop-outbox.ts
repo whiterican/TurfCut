@@ -50,18 +50,24 @@ const memoryOnly = new Set<string>();
 /** The list as last read, so a store subscriber gets the same array until something changes. */
 let snapshots: Record<string, { raw: string; items: OutboxEntry[] }> = {};
 
+/** Only what a door can hold: a stored entry with anything else in its answers (an old build, an edited store) is not a door. */
+const okAnswers = (a: unknown): a is OutboxAnswers => {
+  if (!a || typeof a !== "object" || Array.isArray(a)) return false;
+  return Object.entries(a as Record<string, unknown>).every(([k, v]) => ((k === "talked_to" || k === "left_literature") && typeof v === "boolean") || (k === "signatures" && typeof v === "number" && Number.isInteger(v) && v >= 0));
+};
 const isEntry = (e: unknown): e is OutboxEntry => {
   const x = e as OutboxEntry;
-  return !!x && typeof x.clientId === "string" && typeof x.stopId === "string" && (OUTCOME_KINDS as readonly string[]).includes(x.outcome) && typeof x.at === "number" && !!x.answers && typeof x.answers === "object";
+  return !!x && typeof x.clientId === "string" && typeof x.stopId === "string" && (OUTCOME_KINDS as readonly string[]).includes(x.outcome) && typeof x.at === "number" && okAnswers(x.answers);
 };
 
 function read(userId: string): OutboxEntry[] {
-  if (memoryOnly.has(userId)) return memory[userId] ?? [];
+  // The same array until something changes: a store subscriber compares what it is given by identity.
+  if (memoryOnly.has(userId)) return memory[userId] ?? EMPTY;
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(key(userId));
   } catch {
-    return memory[userId] ?? [];
+    return memory[userId] ?? EMPTY;
   }
   if (raw === null) return EMPTY;
   const seen = snapshots[userId];
@@ -113,13 +119,27 @@ export const unsentStops = (userId: string): number => read(userId).filter((e) =
 /** True while the phone couldn't store the latest entries: only this tab holds them. */
 export const outboxMemoryOnly = (userId: string): boolean => memoryOnly.has(userId);
 
+/** A second Save of the same thing this soon after it was sent is a double tap, not a new visit. */
+const DOUBLE_TAP_MS = 5_000;
+
 /**
- * Keeps a door. A second save of the same stop before the first was sent replaces it: only the worker's last word
- * for a door needs sending, and the id is the newer one's.
+ * Keeps a door, as the stop's only entry: the worker's last word for a door is all that needs sending or showing,
+ * so anything earlier for the stop goes (waiting, already saved, or refused). The same thing saved twice (a double
+ * tap, or Save pressed again while the first is on its way) stays one door with one id, so it is one row.
  */
 export function enqueue(userId: string, e: Omit<OutboxEntry, "rejected" | "gone" | "savedAt">): boolean {
-  const rest = read(userId).filter((x) => !(x.stopId === e.stopId && !x.savedAt));
-  return write(userId, [...rest, e]);
+  const all = read(userId);
+  const last = [...all].reverse().find((x) => x.stopId === e.stopId && !x.rejected);
+  if (last && sameState(stateOf(last), stateOf(e)) && (!last.savedAt || e.at - last.savedAt < DOUBLE_TAP_MS)) return !memoryOnly.has(userId);
+  return write(userId, [...all.filter((x) => x.stopId !== e.stopId), e]);
+}
+
+/** Refused doors for stops that aren't on the page any more (the book was taken back or handed on). */
+export const orphanRefusals = (items: readonly OutboxEntry[], onPage: ReadonlySet<string>): OutboxEntry[] => items.filter((e) => e.rejected && !onPage.has(e.stopId));
+
+export function dismissMany(userId: string, clientIds: readonly string[]) {
+  const gone = new Set(clientIds);
+  write(userId, read(userId).filter((e) => !gone.has(e.clientId)));
 }
 
 export function dismiss(userId: string, clientId: string) {
@@ -148,15 +168,19 @@ export function stateOf(e: OutboxEntry): StopState {
   return { outcome: e.outcome, answers };
 }
 
-/** The newest entry of each stop that the page should show in place of its own data (waiting, or saved and not yet shown). */
-export function overlayByStop(items: readonly OutboxEntry[]): Map<string, OutboxEntry> {
+/**
+ * The entry of each stop that the page should show in place of its own data: one still waiting, or one saved that the
+ * page hasn't caught up with. A saved one past its limit shows nothing: by then the page's own data is the truth.
+ */
+export function overlayByStop(items: readonly OutboxEntry[], now = Date.now()): Map<string, OutboxEntry> {
   const out = new Map<string, OutboxEntry>();
-  for (const e of items) if (!e.rejected) out.set(e.stopId, e);
+  for (const e of items) if (!e.rejected && !(e.savedAt && now - e.savedAt >= SAVED_TTL_MS)) out.set(e.stopId, e);
   return out;
 }
 
-const sameState = (a: StopState, b: StopState) =>
-  a.outcome === b.outcome && (["talked_to", "left_literature", "signatures"] as const).every((k) => (a.answers[k] ?? null) === (b.answers[k] ?? null));
+function sameState(a: StopState, b: StopState) {
+  return a.outcome === b.outcome && (["talked_to", "left_literature", "signatures"] as const).every((k) => (a.answers[k] ?? null) === (b.answers[k] ?? null));
+}
 
 /**
  * Drops saved entries the page now shows (the stop's own state matches), and any saved long enough ago that the
@@ -216,25 +240,23 @@ export async function flush(userId: string, send: Sender = post, now: () => numb
         return { ...result, offline: true };
       }
       if (!res.ok || !res.body?.results) {
-        // A malformed request is final for these doors (sending them again can't help); anything else waits.
-        if (res.status === 400) {
-          const ids = new Set(batch.map((b) => b.clientId));
-          write(userId, read(userId).map((e) => (ids.has(e.clientId) ? { ...e, rejected: res.body?.error ?? "The server couldn't read this door." } : e)));
-          return { ...result, rejected: result.rejected + batch.length };
-        }
         if (res.status >= 500 || res.status === 0) return { ...result, offline: true };
+        // The server answers door by door, so a request it refuses whole (400) is this app's mistake, not a door's:
+        // nothing is given up. The doors wait, in plain words, like any other answer that isn't about one door.
+        if (res.status === 400) return { ...result, problem: "These doors couldn't be sent yet. They're still saved on this phone." };
         return { ...result, problem: res.body?.error ?? (res.status === 401 ? "Sign in again to send these doors." : "These doors couldn't be sent. They'll be tried again.") };
       }
       const by = new Map(res.body.results.map((r) => [r.clientId, r]));
       const sentIds = new Set(batch.map((b) => b.clientId));
-      let progressed = false;
+      // Judged by what the server answered, not by what is still stored: a door replaced while it was on its way has
+      // gone from the list, and its answer still counts as progress (the newer one is sent on the next turn).
+      const progressed = res.body.results.some((r) => sentIds.has(r.clientId));
       write(
         userId,
         read(userId).map((e) => {
           if (!sentIds.has(e.clientId)) return e;
           const r = by.get(e.clientId);
           if (!r) return e;
-          progressed = true;
           if (r.status === "rejected") {
             result.rejected++;
             return { ...e, rejected: r.reason ?? "Not saved.", gone: r.gone || undefined };

@@ -6,6 +6,7 @@ import { Masthead } from "@/components/Masthead";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { progressOf } from "@/lib/stop-outcomes";
 import { hasMapPoints, WalkbookMap, WalkbookStops } from "@/components/WalkbookStops";
+import { OutboxNotices } from "@/components/stops/OutboxNotices";
 
 /**
  * The walkbooks a worker holds now (W1), on jobs they're hired on: numbered
@@ -18,6 +19,7 @@ export default async function MyWalkbooksPage() {
 
   return (
     <ReadingPage head={<Masthead title="Walkbooks" />}>
+      <OutboxNotices userId={userId} stopIds={books.flatMap((b) => b.stops.map((s) => s.id))} />
       {books.length === 0 ? (
         <div className="empty-state">
           <p className="empty-state-title">No walkbooks right now</p>

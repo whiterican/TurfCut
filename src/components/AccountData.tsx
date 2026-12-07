@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Download, UserX } from "lucide-react";
 import { CLOSE_PHRASE, confirmed } from "@/lib/account-closure";
 import { clearUser, memoryOnlyFor, subscribe, unsentCount } from "@/lib/offline-queue";
+import { clearStopOutbox, subscribe as subscribeStops, unsentStops } from "@/lib/stop-outbox";
 
 /**
  * "Your data" on Settings (M7): download everything, and close the account
@@ -17,7 +18,10 @@ export function AccountData({ userId, problems }: { userId: string; problems: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string[] | null>(null);
   const router = useRouter();
-  const unsynced = useSyncExternalStore(subscribe, () => unsentCount(userId), () => 0);
+  const unsyncedShift = useSyncExternalStore(subscribe, () => unsentCount(userId), () => 0);
+  // Doors saved on a walkbook and not yet sent count too.
+  const unsyncedStops = useSyncExternalStore(subscribeStops, () => unsentStops(userId), () => 0);
+  const unsynced = unsyncedShift + unsyncedStops;
   const memoryOnly = useSyncExternalStore(subscribe, () => memoryOnlyFor(userId), () => false);
   const blockers = [
     ...problems,
@@ -34,7 +38,7 @@ export function AccountData({ userId, problems }: { userId: string; problems: st
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/account/close", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: typed, unsyncedEntries: unsentCount(userId) }) });
+      const res = await fetch("/api/account/close", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: typed, unsyncedEntries: unsentCount(userId) + unsentStops(userId) }) });
       const data = (await res.json().catch(() => ({}))) as { problems?: string[]; error?: string };
       if (!res.ok) {
         setError(data.problems ?? [data.error ?? "Something went wrong. Try again."]);
@@ -42,6 +46,7 @@ export function AccountData({ userId, problems }: { userId: string; problems: st
         return;
       }
       clearUser(userId);
+      clearStopOutbox(userId);
       router.push("/login?closed=1");
       router.refresh();
     } catch {

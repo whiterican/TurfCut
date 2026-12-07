@@ -53,6 +53,8 @@ export function RecordableStop({
   // What the worker last saved here shows in place of the page's own state until the page has it.
   const stop: StopView = waiting ? { ...fromServer, result: stateOf(waiting) } : fromServer;
   const unsent = !!waiting && !waiting.savedAt;
+  // The server has this door as a Done of this worker's own: its poll can be asked.
+  const serverDone = fromServer.result.outcome === "DONE" && !!fromServer.pollMine;
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<OutcomeKind | null>(stop.result.outcome);
   const [flags, setFlags] = useState<Record<string, boolean>>({});
@@ -179,7 +181,7 @@ export function RecordableStop({
                       <button type="button" className="grid size-11 place-items-center rounded-full border border-border text-fg aria-disabled:opacity-40" onClick={() => count > 0 && setCount(count - 1)} aria-disabled={count <= 0} aria-label="One fewer signature">
                         <Minus aria-hidden className="size-5" />
                       </button>
-                      <input id={`${panelId}-${f.key}`} name={f.key} type="number" inputMode="numeric" min={0} max={f.max} value={count} onChange={(e) => setCount(Math.min(f.max ?? 50, Math.max(0, Number(e.target.value) || 0)))} className="field h-11 w-16 text-center text-lg font-bold" />
+                      <input id={`${panelId}-${f.key}`} name={f.key} type="number" inputMode="numeric" min={0} max={f.max} value={count} onChange={(e) => setCount(Math.min(f.max ?? 50, Math.max(0, Math.trunc(Number(e.target.value)) || 0)))} className="field h-11 w-16 text-center text-lg font-bold" />
                       <button type="button" className="grid size-11 place-items-center rounded-full border border-border text-fg aria-disabled:opacity-40" onClick={() => count < (f.max ?? 50) && setCount(count + 1)} aria-disabled={count >= (f.max ?? 50)} aria-label="One more signature">
                         <Plus aria-hidden className="size-5" />
                       </button>
@@ -206,10 +208,11 @@ export function RecordableStop({
         </form>
         {/* The poll is asked at a Done door that is saved as one (the outcome is the poll's anchor). */}
         {/* A Done still on its way: the server takes a poll only at a door it has as Done. */}
-        {poll.length > 0 && stop.result.outcome === "DONE" && waiting && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">The poll opens here once this door has been sent.</p>}
-        {poll.length > 0 && stop.result.outcome === "DONE" && !waiting && stop.pollMine && <WorkerPollForm key={stop.id} stopId={stop.id} questions={poll} answers={stop.poll ?? []} locked={stop.pollLocked ?? []} />}
+        {poll.length > 0 && stop.result.outcome === "DONE" && !serverDone && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">The poll opens here once this door has been sent.</p>}
+        {/* Kept while a re-saved Done is on its way: the server already has this door as theirs, and what they typed stays. */}
+        {poll.length > 0 && stop.result.outcome === "DONE" && serverDone && <WorkerPollForm key={stop.id} stopId={stop.id} questions={poll} answers={stop.poll ?? []} locked={stop.pollLocked ?? []} />}
         {/* A Done carried over from an earlier holder: the poll is asked by whoever reached the door, so they record it Done themselves first (the server refuses otherwise). */}
-        {poll.length > 0 && stop.result.outcome === "DONE" && !waiting && !stop.pollMine && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This door was recorded as Done by someone else. Save it as Done yourself to ask the poll.</p>}
+        {poll.length > 0 && stop.result.outcome === "DONE" && !waiting && fromServer.result.outcome === "DONE" && !stop.pollMine && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This door was recorded as Done by someone else. Save it as Done yourself to ask the poll.</p>}
         {poll.length > 0 && stop.result.outcome !== "DONE" && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This job has a poll. Save this door as Done to ask it.</p>}
         </>
       )}

@@ -241,7 +241,7 @@ describe.each([
     // (it would cover the layer). Where there is no gradient, the top colour is the page colour.
     // The root paints the foot of the page (an installed iPhone app shows it below a short page); the strip behind the
     // clock is --root-top, painted by html::after. The ground's wash spans the screen and the foot colour runs on.
-    expect(css).toMatch(/\nhtml \{[^}]*?\n  --root-top: var\(--page-top\);\s*--root-foot: color-mix\(in srgb, var\(--page-top\) 8%, var\(--bg\)\);\s*background: var\(--root-foot\);/);
+    expect(css).toMatch(/\nhtml \{[^}]*?\n  --root-top: var\(--page-top\);\s*--root-foot: color-mix\(in srgb, var\(--page-top\) 8%, var\(--bg\)\);[^}]*?background-color: var\(--root-top\);\s*background-image: linear-gradient\(var\(--root-foot\), var\(--root-foot\)\);/);
     expect(css).toMatch(/\nbody::before \{\s*content: "";\s*position: fixed;\s*inset: 0;\s*min-height: calc\(100lvh \+ 6rem\);\s*z-index: -1;\s*pointer-events: none;\s*background: var\(--page-wash\) no-repeat 0 0 \/ 100% 100lvh, var\(--root-foot\);\s*\}/);
     // The top of the screen is solid (Caden, Nov 14): every band that was glass is the page's top colour with no blur
     // and no mask, a blank bar leaves with its row on the way down; a job's page has its strip from the start (below).

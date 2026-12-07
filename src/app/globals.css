@@ -337,7 +337,14 @@ html {
      across the bottom of every short page. The page itself is painted by the fixed layer under the body (below). */
   --root-top: var(--page-top);
   --root-foot: color-mix(in srgb, var(--page-top) 8%, var(--bg));
-  background: var(--root-foot);
+  /* What is painted is still the foot colour, as one flat image. The colour underneath it is the top colour, and is
+     never seen on the page: it is there to be read. An iPhone lays its own soft haze across the top of an installed
+     app, above everything on the page, in the root's background colour (Caden's phone, Dec 3 and 7: a pale band
+     fading out about 85px down, over the logo, the round buttons and the profile name, measured as the foot colour at
+     about 45%; no layer of ours is there, and changing the strip under the clock did nothing). In the top colour that
+     haze is the page's own colour over itself. */
+  background-color: var(--root-top);
+  background-image: linear-gradient(var(--root-foot), var(--root-foot));
   /* More reflective and more see-through (Caden, later on Nov 10): thinner panes, a diagonal
      glint with a bright rim, a richer blur. Icon-only panes go as thin as their icons allow
      (3:1 over the worst thing behind them); panes with text stay denser (AA for muted text). */

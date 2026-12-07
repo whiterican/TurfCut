@@ -291,10 +291,10 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             <TurfWorkbench shiftId={s.id} turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={marks.pins} canDrawDayTurf={!turf} />
           ) : (
             <>
-              <TurfMap turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={toMapPins(marks.pins)} dayTurfLabel={isWorker ? "Your turf today" : "Worker's turf today"} area={sharedArea && { lat: sharedArea.lat, lng: sharedArea.lng, label: "Worker's area (about 1 km)" }} />
+              <TurfMap turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={toMapPins(marks.pins)} dayTurfLabel={isWorker ? "Your turf today" : "Worker's turf today"} area={sharedArea && { lat: sharedArea.lat, lng: sharedArea.lng, label: "Worker's area (about 2 km square)" }} />
               {sharedArea && (
                 <p className="text-muted-sm">
-                  The worker shares their area on this shift: the dotted square, about 1 km across, from their latest signature at <LocalTime iso={sharedArea.at.toISOString()} mode="time" />.
+                  The worker shares their area on this shift: the dotted square, about 2 km across, from their latest signature at <LocalTime iso={sharedArea.at.toISOString()} mode="time" />.
                 </p>
               )}
               {marks.pins.length > 0 && <PinLegend />}

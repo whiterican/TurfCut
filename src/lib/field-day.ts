@@ -95,10 +95,16 @@ export interface ShiftState {
   area: { lat: number; lng: number; at: Date } | null;
 }
 
-/** The grid an area is snapped to: 0.01° (about 1.1 km north–south, less east–west away from the equator). */
-export const AREA_CELL_DEG = 0.01;
+/**
+ * An area's height: 0.02° of latitude, about 2.2 km. Its width is the same distance at its own latitude (wider in
+ * degrees toward the poles), so an area is about 2.2 km square anywhere. Not "precise geolocation" under any US state
+ * law found (the state-by-state check, Dec 2026): over 1,750 ft from its centre to every side and about 4.9 km², where
+ * a 0.01° square (the first version) fell inside the 1,750 ft radius east to west, and inside California's
+ * ~1 km² circle from Fresno north.
+ */
+export const AREA_ROW_DEG = 0.02;
 /** The version of the words a worker agrees to when they turn area sharing on (stored with each LOCATION_SHARING). */
-export const AREA_CONSENT_VERSION = 1;
+export const AREA_CONSENT_VERSION = 2;
 /** How long after a shift's scheduled end a shared area still shows when the worker never checked out. */
 export const AREA_SHOWN_PAST_END_MS = 2 * 3_600_000;
 
@@ -113,16 +119,36 @@ export function visibleArea(st: Pick<ShiftState, "sharingArea" | "area" | "check
 }
 
 /**
- * A position snapped to the centre of its grid cell: all a signature keeps, never the phone's position.
+ * The area a position is in: its row of AREA_ROW_DEG of latitude, then a column as wide as the row is tall at that
+ * latitude (the row cut into a whole number of equal columns, so they tile the whole way round). Worked in whole
+ * micro-degrees, so a position exactly on an edge lands in the area it starts, never the one below by rounding error.
  * Anything that isn't a position on the earth is no area.
  */
-export function snapArea(v: unknown): { lat: number; lng: number } | null {
+export function areaCell(v: unknown): { lat: number; lng: number; south: number; north: number; west: number; east: number } | null {
   if (!v || typeof v !== "object") return null;
   const { lat, lng } = v as Record<string, unknown>;
   if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  // On whole millionths, so an exact cell edge (0.29) lands in its own cell, not the one below by rounding error.
-  const centre = (x: number) => Number(((Math.floor(Math.round(x * 1e6) / (AREA_CELL_DEG * 1e6)) + 0.5) * AREA_CELL_DEG).toFixed(3));
-  return { lat: centre(Math.min(lat, 89.999)), lng: centre(Math.min(lng, 179.999)) };
+  const MICRO = 1e6;
+  const rowMicro = Math.round(AREA_ROW_DEG * MICRO);
+  const rows = Math.round(180 / AREA_ROW_DEG);
+  const row = Math.min(rows - 1, Math.floor((Math.round(lat * MICRO) + 90 * MICRO) / rowMicro));
+  const south = -90 + (row * rowMicro) / MICRO;
+  const north = south + AREA_ROW_DEG;
+  const mid = (south + north) / 2;
+  // As many columns as fit with each at least as wide as the row is tall, at the row's middle.
+  const cols = Math.max(1, Math.floor((360 * Math.cos((mid * Math.PI) / 180)) / AREA_ROW_DEG));
+  const colMicro = (360 * MICRO) / cols;
+  const col = Math.min(cols - 1, Math.floor((Math.round(lng * MICRO) + 180 * MICRO) / colMicro));
+  const west = -180 + (col * colMicro) / MICRO;
+  const east = west + colMicro / MICRO;
+  const round = (x: number) => Math.round(x * MICRO) / MICRO;
+  return { lat: round(mid), lng: round((west + east) / 2), south: round(south), north: round(north), west: round(west), east: round(east) };
+}
+
+/** A position snapped to the centre of its area (areaCell): all a signature keeps, never the phone's position. */
+export function snapArea(v: unknown): { lat: number; lng: number } | null {
+  const c = areaCell(v);
+  return c && { lat: c.lat, lng: c.lng };
 }
 
 export function shiftState(s: ShiftFacts): ShiftState {

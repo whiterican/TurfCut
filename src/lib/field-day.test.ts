@@ -13,6 +13,7 @@ import {
   shiftState,
   shiftStatusLabel,
   snapArea,
+  areaCell,
   visibleArea,
   AREA_CONSENT_VERSION,
   type ShiftState,
@@ -74,17 +75,37 @@ describe("worker actions", () => {
     expect(workerAction(shift(two.events, { workType: "CANVASS" }), undo, at(10)).ok).toBe(false);
   });
 
-  it("snaps a position to its ~1 km grid cell's centre: all a signature keeps", () => {
-    expect(snapArea({ lat: 39.73921, lng: -104.99034 })).toEqual({ lat: 39.735, lng: -104.995 });
-    // Anywhere in the same cell, the same area.
-    expect(snapArea({ lat: 39.7301, lng: -104.9999 })).toEqual(snapArea({ lat: 39.7399, lng: -104.9901 }));
-    // A cell's centre stays itself (the server snaps again what the phone snapped).
-    expect(snapArea(snapArea({ lat: 39.73921, lng: -104.99034 }))).toEqual({ lat: 39.735, lng: -104.995 });
-    expect(snapArea({ lat: 90, lng: 180 })).toEqual({ lat: 89.995, lng: 179.995 });
-    // An exact edge belongs to the cell it starts, not the one below by rounding error; negatives snap the same way.
-    expect(snapArea({ lat: 0.29, lng: -0.29 })).toEqual({ lat: 0.295, lng: -0.285 });
-    expect(snapArea({ lat: -33.86882, lng: 151.20929 })).toEqual({ lat: -33.865, lng: 151.205 });
+  it("snaps a position to the centre of its ~2 km area: all a signature keeps", () => {
+    const a = snapArea({ lat: 39.73921, lng: -104.99034 })!;
+    // Anywhere in the same area, the same area; its centre stays itself (the server snaps again what the phone snapped).
+    const b = areaCell(a)!;
+    expect(snapArea({ lat: b.south + 0.0001, lng: b.west + 0.0001 })).toEqual(a);
+    expect(snapArea({ lat: b.north - 0.0001, lng: b.east - 0.0001 })).toEqual(a);
+    expect(snapArea(a)).toEqual(a);
+    // The position is inside its area, and next door is another area.
+    expect(39.73921).toBeGreaterThanOrEqual(b.south);
+    expect(39.73921).toBeLessThan(b.north);
+    expect(-104.99034).toBeGreaterThanOrEqual(b.west);
+    expect(-104.99034).toBeLessThan(b.east);
+    expect(snapArea({ lat: b.north + 0.0001, lng: a.lng })).not.toEqual(a);
+    expect(snapArea({ lat: 90, lng: 180 })).not.toBeNull();
+    expect(snapArea({ lat: -90, lng: -180 })).not.toBeNull();
     for (const bad of [null, "39,-104", { lat: "39", lng: -104 }, { lat: 91, lng: 0 }, { lat: 0, lng: 181 }, { lat: NaN, lng: 0 }, { lat: 1 }]) expect(snapArea(bad)).toBeNull();
+  });
+
+  it("an area is never 'precise geolocation' anywhere in the US: over 1,750 ft from its centre to every side, and over 1 km² (Dec 7 legal check)", () => {
+    const KM_PER_DEG = 111.32;
+    const RADIUS_KM = 1750 * 0.0003048; // Virginia, Vermont, Oregon: 1,750 ft; California's 1,850 ft circle is ~0.999 km²
+    for (let lat = 18; lat <= 72; lat += 0.5) {
+      for (const lng of [-170, -155.5, -122.4, -104.99, -71.06, -64.9]) {
+        const c = areaCell({ lat, lng })!;
+        const ns = (c.north - c.south) * KM_PER_DEG;
+        // East-west at the cell's narrowest edge (the one nearer the pole).
+        const ew = (c.east - c.west) * KM_PER_DEG * Math.cos((Math.max(Math.abs(c.north), Math.abs(c.south)) * Math.PI) / 180);
+        expect(Math.min(ns, ew) / 2, `${lat},${lng}`).toBeGreaterThan(RADIUS_KM * 1.5);
+        expect(ns * ew, `${lat},${lng}`).toBeGreaterThan(1.0 * 3);
+      }
+    }
   });
 
   it("area sharing is the worker's choice, on shift, one change at a time, each a consent record (Caden, Nov 21)", () => {
@@ -106,14 +127,15 @@ describe("worker actions", () => {
     expect(workerAction(on, { kind: "log", unit: "signatures", count: 1, area: precise }, at(6))).toEqual({ ok: true, event: { type: "SIGNATURE_SUBMITTED", payload: { count: 1 } } });
     const sharing = shift([ev("CHECK_IN", 0), ev("LOCATION_SHARING", 5, { on: true, consent: 1 })]);
     // On: the cell, never the position the phone sent.
-    expect(workerAction(sharing, { kind: "log", unit: "signatures", count: 1, area: precise }, at(6))).toEqual({ ok: true, event: { type: "SIGNATURE_SUBMITTED", payload: { count: 1, area: { lat: 39.735, lng: -104.995 } } } });
+    expect(workerAction(sharing, { kind: "log", unit: "signatures", count: 1, area: precise }, at(6))).toEqual({ ok: true, event: { type: "SIGNATURE_SUBMITTED", payload: { count: 1, area: snapArea(precise) } } });
     expect(workerAction(sharing, { kind: "log", unit: "signatures", count: 1 }, at(6))).toEqual({ ok: true, event: { type: "SIGNATURE_SUBMITTED", payload: { count: 1 } } });
   });
 
   it("the shift shows the latest shared area, and none once sharing is off", () => {
     const tap = (min: number, lat: number) => ev("SIGNATURE_SUBMITTED", min, { count: 1, area: { lat, lng: -104.995 } });
-    const base = [ev("CHECK_IN", 0), ev("LOCATION_SHARING", 5, { on: true, consent: 1 }), tap(10, 39.735), tap(20, 39.745)];
-    expect(shiftState(shift(base))).toMatchObject({ sharingArea: true, area: { lat: 39.745, lng: -104.995, at: at(20) } });
+    const base = [ev("CHECK_IN", 0), ev("LOCATION_SHARING", 5, { on: true, consent: 1 }), tap(10, 39.735), tap(20, 39.765)];
+    // Shown as its area now, whatever grid it was stored on (an area from the first, 1 km version is snapped again when read).
+    expect(shiftState(shift(base))).toMatchObject({ sharingArea: true, area: { ...snapArea({ lat: 39.765, lng: -104.995 }), at: at(20) } });
     const off = [...base, ev("LOCATION_SHARING", 30, { on: false, consent: 1 })];
     expect(shiftState(shift(off))).toMatchObject({ sharingArea: false, area: null });
     // An area on a signature from before sharing was on (or after it went off) isn't shown.

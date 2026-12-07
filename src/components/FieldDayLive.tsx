@@ -311,7 +311,7 @@ export function FieldDayLive({ shift, beforeCheckIn }: { shift: LiveShift; befor
 
   const live = !!st.checkedInAt && !st.checkedOutAt;
   const petition = shift.workType === "PETITION";
-  // Area sharing (F2, opt-in): while it's on, the phone keeps only the grid cell it's in (about 1 km), in memory,
+  // Area sharing (F2, opt-in): while it's on, the phone keeps only the area it's in (about 2 km square), in memory,
   // and each signature takes that cell if it's recent. The position itself is never stored or sent.
   const cell = useRef<{ lat: number; lng: number; at: number } | null>(null);
   const [areaProblem, setAreaProblem] = useState<string | null>(null);
@@ -356,8 +356,9 @@ export function FieldDayLive({ shift, beforeCheckIn }: { shift: LiveShift; befor
         Share my area with my manager
       </label>
       <p id="area-sharing-hint" className="text-hint">
-        {st.sharingArea ? "On for this shift. Each" : "Off. If you turn it on, just for this shift, each"} signature you add notes the area you&apos;re in, a square about 1 km across, never your exact spot. Each one&apos;s area is kept in the
-        shift&apos;s record, and your manager and the campaign&apos;s field staff see the latest while you&apos;re on shift. Turn it off any time.
+        {st.sharingArea ? "On for this shift. Each" : "Off. If you turn it on, just for this shift, each"} signature you add notes the area you&apos;re in: a square about 2 km across,
+        never your exact spot. The campaign that hired you uses it to see where its team is working; its field staff see your latest area while you&apos;re on
+        shift. Each signature&apos;s area is kept with the shift&apos;s record. Turn it off any time: your phone stops noting it at once.
       </p>
       {areaNote && <p className="text-hint">{areaNote}</p>}
     </div>

@@ -1,6 +1,6 @@
 import { TurfMap, type MapPin } from "@/components/TurfMap";
 import { DirectionsLink, StopFace, stopColor, streetOf, type StopView } from "@/components/stops/StopLine";
-import { RecordableStop } from "@/components/stops/RecordableStop";
+import { WorkerStops } from "@/components/stops/WorkerStops";
 import { outcomeLook } from "@/lib/stop-outcomes";
 import type { JobType } from "@/lib/jobs";
 import type { PollQuestionView } from "@/lib/poll";
@@ -14,22 +14,20 @@ export type { StopView };
  * separate piece (WalkbookMap) so a page can lay them side by side on a wide
  * screen.
  */
-export function WalkbookStops({ stops, record }: { stops: StopView[]; record?: { jobType: JobType; poll?: PollQuestionView[] } }) {
+export function WalkbookStops({ stops, record }: { stops: StopView[]; record?: { userId: string; jobType: JobType; poll?: PollQuestionView[] } }) {
+  // The worker's own list records, with or without signal (a client component: it keeps unsent doors on the phone).
+  if (record) return <WorkerStops userId={record.userId} stops={stops} jobType={record.jobType} poll={record.poll} />;
   return (
     <ol className="list-card divide-y divide-border">
-      {stops.map((s) =>
-        record ? (
-          <RecordableStop key={s.id} stop={s} jobType={record.jobType} poll={record.poll} />
-        ) : (
-          <li key={s.id} className="relative">
-            <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(s) }} />
-            <div className="flex min-h-16 items-center gap-3 py-2 pl-4 pr-2">
-              <StopFace stop={s} />
-              <DirectionsLink stop={s} />
-            </div>
-          </li>
-        )
-      )}
+      {stops.map((s) => (
+        <li key={s.id} className="relative">
+          <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(s) }} />
+          <div className="flex min-h-16 items-center gap-3 py-2 pl-4 pr-2">
+            <StopFace stop={s} />
+            <DirectionsLink stop={s} />
+          </div>
+        </li>
+      ))}
     </ol>
   );
 }

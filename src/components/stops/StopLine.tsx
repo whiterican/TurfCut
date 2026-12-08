@@ -34,7 +34,7 @@ export const stopColor = (s: StopView) => (s.result.outcome ? outcomeLook(s.resu
 export const stopInk = (s: StopView) => (s.result.outcome ? outcomeLook(s.result.outcome).ink : UNVISITED_INK);
 
 /** The number badge, address, outcome chip and what was recorded: one stop's face, the same on every screen. */
-export function StopFace({ stop, extra }: { stop: StopView; extra?: string | null }) {
+export function StopFace({ stop, extra, waiting = false }: { stop: StopView; extra?: string | null; waiting?: boolean }) {
   const words = answerWords(stop.result);
   return (
     <>
@@ -47,6 +47,8 @@ export function StopFace({ stop, extra }: { stop: StopView; extra?: string | nul
         <span className="block truncate text-sm text-muted">{placeOf(stop)}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <OutcomeChip kind={stop.result.outcome} />
+          {/* Kept on the phone, not yet with the server: said in words, not by colour. */}
+          {waiting && <span className="rounded-full border border-dashed border-border px-2 py-0.5 text-xs font-semibold text-fg">Waiting to send</span>}
           {(words.length > 0 || extra) && <span className="text-xs text-muted">{[...words, extra].filter(Boolean).join(" · ")}</span>}
         </span>
       </span>

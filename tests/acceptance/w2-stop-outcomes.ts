@@ -7,7 +7,8 @@ import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { assignWalkbook, cutWalkbooks, importAddresses, loadJobWalkbooks, loadWalkbookForStaff } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
-import { recordStopOutcome } from "@/lib/stop-outcomes-data";
+import { readSentOutcome, recordStopOutcome, recordStopOutcomes } from "@/lib/stop-outcomes-data";
+import { HIRED } from "@/lib/walkbook-shared";
 
 const ORG = "00000000-0000-0000-0000-000000000001";
 const OWNER = "00000000-0000-0000-0000-0000000000aa";
@@ -148,6 +149,48 @@ async function makeJob(type: "CANVASS" | "PETITION", title: string) {
   await p.engagement.update({ where: { id: e1 }, data: { status: "CANCELLED" } });
   const cancelled = await recordStopOutcome(actor(1), c2.id, randomUUID(), { outcome: "DONE" });
   check("a worker no longer hired can't record", !cancelled.ok, cancelled);
+
+  // --- Doors a phone saved with no signal, sent together later: every rule of a live tap, one by one, in order ---
+  // A book whose newest assignment is to someone still hired (earlier checks cancelled and handed on others).
+  let anyStop: { id: string; walkbookId: string } | null = null;
+  let heldNow: { engagementId: string | null } = { engagementId: null };
+  for (const wb of await p.walkbook.findMany({ select: { id: true } })) {
+    const newest = await p.walkbookAssignment.findFirst({ where: { walkbookId: wb.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } });
+    if (!newest?.engagementId) continue;
+    const eng = await p.engagement.findUnique({ where: { id: newest.engagementId }, select: { status: true, worker: { select: { closedAt: true } } } });
+    if (!eng || !(HIRED as readonly string[]).includes(eng.status) || eng.worker.closedAt) continue;
+    const st = await p.walkbookStop.findFirst({ where: { walkbookId: wb.id }, select: { id: true, walkbookId: true } });
+    if (st) { anyStop = st; heldNow = newest; break; }
+  }
+  if (anyStop && heldNow.engagementId) {
+    const holder = await p.engagement.findUniqueOrThrow({ where: { id: heldNow.engagementId }, select: { workerId: true, worker: { select: { profileId: true } }, job: { select: { type: true } } } });
+    const who = { workerId: holder.workerId, profileId: holder.worker.profileId! };
+    const other = await p.walkbookStop.findFirstOrThrow({ where: { walkbookId: anyStop.walkbookId, id: { not: anyStop.id } }, select: { id: true } });
+    const before2 = await p.stopOutcome.count();
+    const [a, b2, dup] = [randomUUID(), randomUUID(), randomUUID()];
+    const sig = holder.job.type === "PETITION" ? { signatures: 2 } : {};
+    const batch = [
+      { clientId: a, stopId: anyStop.id, outcome: "NOT_HOME", answers: {} },
+      { clientId: b2, stopId: anyStop.id, outcome: "DONE", answers: sig },
+      { clientId: dup, stopId: other.id, outcome: "REFUSED", answers: {} },
+      { clientId: randomUUID(), stopId: randomUUID(), outcome: "DONE", answers: {} },
+      { clientId: randomUUID(), stopId: other.id, outcome: "SUPPORTER", answers: {} },
+    ];
+    const res = await recordStopOutcomes(who, batch);
+    check("a batch answers each door: saved, saved, saved, gone (not theirs), rejected (not an outcome)", JSON.stringify(res.map((r) => r.status)) === JSON.stringify(["saved", "saved", "saved", "rejected", "rejected"]) && res[3].gone === true && !res[4].gone, res);
+    check("…the three good ones are rows, and nothing else", (await p.stopOutcome.count()) === before2 + 3);
+    const rows = await p.stopOutcome.findMany({ where: { id: { in: [a, b2] } }, select: { id: true, createdAt: true, outcome: true } });
+    const at = (id: string) => rows.find((r) => r.id === id)!.createdAt.getTime();
+    check("two doors for one stop keep the phone's order: the later one is the stop's state now", at(b2) > at(a) && (await p.stopOutcome.findFirstOrThrow({ where: { stopId: anyStop.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] })).id === b2);
+    const again = await recordStopOutcomes(who, batch.slice(0, 3));
+    check("sent again (the answer was lost): each is a duplicate, and no row is added", again.every((r) => r.status === "duplicate") && (await p.stopOutcome.count()) === before2 + 3, again);
+    const notHolder = await p.worker.findFirstOrThrow({ where: { id: { not: holder.workerId } }, select: { id: true, profileId: true } });
+    const stolen = await recordStopOutcomes({ workerId: notHolder.id, profileId: notHolder.profileId! }, [{ clientId: randomUUID(), stopId: anyStop.id, outcome: "DONE", answers: sig }]);
+    check("another worker's phone can't record on this book, with the same answer as a stop that doesn't exist", stolen[0].status === "rejected" && stolen[0].gone === true && stolen[0].reason === res[3].reason && (await p.stopOutcome.count()) === before2 + 3);
+  } else check("a held walkbook exists for the batch checks", false);
+  const mixed = await recordStopOutcomes({ workerId: W[0], profileId: W[0] }, [{ clientId: "bad-1", unreadable: true }]);
+  check("a door the server can't read is that door's refusal, in plain words, not the whole request's", mixed.length === 1 && mixed[0].status === "rejected" && /Record it again/.test(mixed[0].reason ?? ""), mixed);
+  check("a door in a request is only its id, stop, outcome and the three fields: another field in its answers refuses it, and a stray key beside them (a worker id) is not read", readSentOutcome({ clientId: "a", stopId: "b", outcome: "DONE", answers: { talked_to: true } }) !== null && readSentOutcome({ clientId: "a", stopId: "b", outcome: "DONE", answers: { note: "likes X" } }) === null && readSentOutcome({ clientId: "a", stopId: "b", outcome: "DONE", answers: { signatures: "3" } }) === null && readSentOutcome({ clientId: "a", stopId: "b", outcome: "DONE", answers: { signatures: 2.5 } }) === null && JSON.stringify(Object.keys(readSentOutcome({ clientId: "a", stopId: "b", outcome: "DONE", workerId: "x" }) ?? {}).sort()) === JSON.stringify(["answers", "clientId", "outcome", "stopId"]));
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

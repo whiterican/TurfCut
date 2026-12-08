@@ -6,6 +6,7 @@ import { Masthead } from "@/components/Masthead";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { progressOf } from "@/lib/stop-outcomes";
 import { hasMapPoints, WalkbookMap, WalkbookStops } from "@/components/WalkbookStops";
+import { OutboxNotices } from "@/components/stops/OutboxNotices";
 
 /**
  * The walkbooks a worker holds now (W1), on jobs they're hired on: numbered
@@ -13,11 +14,12 @@ import { hasMapPoints, WalkbookMap, WalkbookStops } from "@/components/WalkbookS
  * leaves this page.
  */
 export default async function MyWalkbooksPage() {
-  const { workerId } = await requireWorker();
+  const { workerId, userId } = await requireWorker();
   const books = await loadWorkerWalkbooks(workerId);
 
   return (
     <ReadingPage head={<Masthead title="Walkbooks" />}>
+      <OutboxNotices userId={userId} stopIds={books.flatMap((b) => b.stops.map((s) => s.id))} />
       {books.length === 0 ? (
         <div className="empty-state">
           <p className="empty-state-title">No walkbooks right now</p>
@@ -48,7 +50,7 @@ export default async function MyWalkbooksPage() {
                     </div>
                   )}
                   <div className="lg:order-1">
-                    <WalkbookStops stops={b.stops} record={{ jobType: b.job.type, poll: b.poll }} />
+                    <WalkbookStops stops={b.stops} record={{ userId, jobType: b.job.type, poll: b.poll }} />
                   </div>
                 </div>
               </section>

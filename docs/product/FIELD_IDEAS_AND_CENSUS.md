@@ -1,0 +1,72 @@
+# Field ideas from other canvassing apps, and Census data
+
+Caden, Dec 8 2026: take ideas from TurfBuilder and "Doors", and use Census
+data for walkbooks. This is the plan. Nothing here is built except where it
+says so.
+
+Sources read on Dec 8: the TurfBuilder repository and its issue #190 (open
+source), and the public product pages of GoCanvass, DoorLine, CampaignKnock and
+Motion51. The four product pages are marketing and unverified. **No app called
+"Doors" was found**; Caden to say which app he means (a link or the developer's
+name), and it gets read the same way.
+
+## What the Census can and cannot give
+
+- **Can:** how many housing units and people each census block had in 2020,
+  the blocks' shapes, and a geocoder that turns an address into a map point.
+  All live, free, no key for the two services used here.
+- **Cannot:** addresses or anything about a household. The Census Bureau never
+  publishes them (Title 13). So Census data can size and plan turf, and put
+  points on a map; the list of doors still comes from a file the organization
+  brings.
+- **Will not be used:** Census demographics (age, race, income, language) for
+  choosing doors or people. CLAUDE.md rule 4: no demographic proxies. Housing
+  unit counts only.
+
+## Built in this PR: homes in a drawn turf
+
+On the Field map's Assign turf panel, "Count homes here" asks the Census
+Bureau's TIGERweb service for the 2020 blocks around the drawing and adds up
+the housing units of the blocks whose centre is inside it: "About 1,186 homes
+· 30 walkbooks of 40 · 2020 Census". Only the drawing's bounding box leaves
+Turfcut. `src/lib/census.ts`, `POST /api/field/census-homes`.
+
+## Next with the Census (each needs Caden's yes)
+
+1. **Map points for a file that has none.** Send a file's addresses (street,
+   city, state, ZIP; never names or other columns) to the Census geocoder and
+   store the points, so every walkbook gets a map and a better walking order.
+   The decision: addresses from a voter file leave Turfcut for a U.S.
+   government service.
+2. **Census block on each address.** The geocoder returns the block. Cutting
+   walkbooks block by block keeps a book on one side of a street grid.
+3. **Coverage.** Homes the Census counts in a turf against doors on the
+   job's walkbooks there: "412 of about 1,186 homes are on a walkbook".
+4. **Count while drawing.** The number updates as corners are added, with a
+   time estimate (see DoorLine below).
+
+## Ideas worth taking, in the order I would build them
+
+| # | Idea | Seen in | What it would be here | Needs |
+|---|------|---------|-----------------------|-------|
+| 1 | Door count and time estimate while drawing turf | DoorLine | The Census count above, live, plus "about 3 hours for one person" | nothing new |
+| 2 | A door someone marked goes grey for everyone | Motion51 | Two workers on neighbouring books see each other's finished doors; no double knocks | nothing new |
+| 3 | Briefing card pinned to the top of the route | Motion51 | The job's "what to say" at the top of the worker's walkbook | nothing new |
+| 4 | Tap a house on the map to record it | CampaignKnock | The walkbook map's pins open the same recording panel as the list | nothing new |
+| 5 | Households: one stop, the people who live there | TurfBuilder #190 | Keep every voter at an address, not only the first (today the rest are skipped) | schema change |
+| 6 | Auto-cut turf along streets, then split, merge, trim | GoCanvass | Suggested books from the file's points; staff adjust | map points (Census step 1) |
+| 7 | Flag bad and duplicate addresses before import | GoCanvass | The import preview already lists skipped rows; add "couldn't be placed" from the geocoder | Census step 1 |
+| 8 | Printable walk sheets | TurfBuilder #191, DoorLine | A print view of a walkbook for a paper backup | nothing new |
+| 9 | Join by link or QR code, no app store | GoCanvass, Motion51 | A volunteer link for a job, once volunteers are switched on | volunteers work |
+| 10 | Photograph paper walk sheets and read them in | DoorLine | Not now: it needs an AI reading step and a review queue | new dependency |
+
+## Deliberately not taken
+
+- **Support scores and "supporter / opposed" at the door** (DoorLine,
+  Motion51). Recording a resident's political leaning is a different product
+  from recording whether a door was worked; the poll feature is the place for
+  an organization's own questions.
+- **Leaderboards of canvassers** (DoorLine). CLAUDE.md rule 5: no worker score.
+- **Showing party and vote history at the door** (Motion51). Imported columns
+  never reach a worker's phone.
+- **Limiting volunteers by voter fields** (CampaignKnock): same reason.

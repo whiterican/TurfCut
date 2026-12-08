@@ -6,6 +6,7 @@ import { LocalTime } from "@/components/LocalTime";
 import { TurfMap } from "@/components/TurfMap";
 import { useTurfPick } from "@/components/staff/TurfPick";
 import { MAX_SHIFTS_PER_ASSIGNMENT, saveOutcome, sendTurf } from "@/lib/turf-assign";
+import { CensusHomes } from "@/components/staff/CensusHomes";
 
 export interface AssignableShift {
   id: string;
@@ -187,6 +188,7 @@ export function AssignTurfPanel({ shifts, center, names = {} }: { shifts: Assign
         {/* Keyed by the turf: the map starts over from a newly picked turf, or blank again, instead of keeping the last drawing. */}
         <TurfMap key={turfId ?? "new"} editable allowStaging={false} turf={preset?.turf ?? null} center={startCenter} className="h-80" />
       </form>
+      <CensusHomes form={form} />
       {/* Held still while a save is on its way: ticks made then would be cleared when it lands. */}
       <fieldset className="space-y-3" disabled={pending}>
         <legend className="label">Whose shifts get this turf</legend>

@@ -59,6 +59,8 @@ export const LIMITS = {
   "stop-record": { max: 60, windowMs: 60_000 },
   /** Batches of doors a phone sends per worker per minute (W2: up to 25 doors each, saved while there was no signal). A phone retries; a script floods. */
   "stop-sync": { max: 12, windowMs: 60_000 },
+  /** Counts of homes in a drawn area per organization per minute (each asks the Census Bureau's service). */
+  census: { max: 20, windowMs: 60_000 },
   /** Address files per organization per day (W1): each is up to 2 MB read and stored. */
   "address-file": { max: 40, windowMs: 24 * 60 * 60_000 },
 } as const satisfies Record<string, Limit>;

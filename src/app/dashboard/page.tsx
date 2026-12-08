@@ -23,7 +23,7 @@ import { stripeProvider } from "@/lib/payout-provider";
 import { PayoutSetupCta } from "@/components/PayoutSetupCta";
 import { cookies } from "next/headers";
 import { loadSharing } from "@/lib/sharing-data";
-import { noteDismissedBy, RELATIONSHIP_PHRASE, SHARING_NOTE_COOKIE } from "@/lib/sharing";
+import { noteDismissedBy, SHARING_NOTE_COOKIE } from "@/lib/sharing";
 import { DismissibleNote } from "@/components/DismissibleNote";
 import { loadCredentials } from "@/lib/credentials-data";
 import { credentialName, expiryReminder, expiryState, expiryToday } from "@/lib/credentials";
@@ -227,7 +227,7 @@ async function WorkerHero({ workerId }: { workerId: string }) {
         )}
       </p>
       <h2 className="t-headline text-fg">{next.job.title}</h2>
-      <p className="text-sm text-muted">{payText(next.job.compensationMethod, next.job.payRateCents)} · the organization schedules your shifts; they&apos;ll appear here.</p>
+      <p className="text-sm text-muted">{payText(next.job.compensationMethod, next.job.payRateCents)} · your shifts will appear here.</p>
       <Link transitionTypes={["nav-forward"]} href={`/jobs/${next.job.id}`} className="btn-secondary w-full">View job</Link>
     </section>
   );
@@ -262,10 +262,10 @@ async function SharingNote({ workerId }: { workerId: string }) {
     <DismissibleNote action={dismissSharingNote} title={never ? "You choose who sees what" : "Check who sees what"}>
       <p className="text-muted-sm">
         {never
-          ? `Choose who sees your profile and whether organizations can find you. Until you do, organizations you ${RELATIONSHIP_PHRASE} see it, and nobody can find you.`
-          : "We've updated how we explain who sees what. Your choices are unchanged; please confirm them. If you let organizations find you, they can't until you confirm."}
+          ? "Choose who sees your profile. Until then, only organizations you apply to or work with do."
+          : "The wording changed. Your choices are kept; confirm them. Organizations can't find you until you do."}
       </p>
-      <Link transitionTypes={["nav-forward"]} href="/profile/setup" className="btn-secondary btn-sm">{never ? "Set it up (4 short steps)" : "Check your choices"}</Link>
+      <Link transitionTypes={["nav-forward"]} href="/profile/setup" className="btn-secondary btn-sm">{never ? "Set it up" : "Check your choices"}</Link>
     </DismissibleNote>
   );
 }

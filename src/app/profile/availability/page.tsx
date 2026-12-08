@@ -20,7 +20,7 @@ export default async function AvailabilityPage() {
         <Masthead title="Availability">
           <Link transitionTypes={["nav-back"]} href="/profile" className="btn-ghost"><ChevronLeft aria-hidden className="size-4 shrink-0" />Profile</Link>
         </Masthead>
-        <p className="lead">When you&apos;re usually free to work. It helps schedulers plan; it&apos;s never scored or used to rank you.</p>
+        <p className="lead">When you&apos;re usually free. Never scored or used to rank you.</p>
         <p className="text-hint">
           Who sees it: {audience.label}.{" "}
           <Link href="/profile/sharing" className="link">Change</Link>

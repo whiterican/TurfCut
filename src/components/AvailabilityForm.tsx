@@ -128,7 +128,7 @@ export function AvailabilityForm({ availability }: { availability: Availability 
 
       <fieldset className="card space-y-3" aria-describedby={errId("exceptions")}>
         <legend className="float-left w-full font-semibold text-fg">Dates that are different</legend>
-        <p className="text-muted-sm clear-both">A day you can&apos;t work, or one you&apos;re free that you usually aren&apos;t. Dates drop off once they&apos;re past.</p>
+        <p className="text-muted-sm clear-both">A day you can&apos;t work, or an extra day you can.</p>
         <ul className="space-y-3">
           {rows.map((x, i) => {
             const n = `Date ${i + 1}`;
@@ -160,7 +160,7 @@ export function AvailabilityForm({ availability }: { availability: Availability 
 
       <label className="card block space-y-1.5">
         <span className="font-semibold text-fg">A note for schedulers</span>
-        <span className="text-muted-sm block">Organizations that can see your availability read this. Keep it about scheduling.</span>
+        <span className="text-muted-sm block">Organizations that see your availability read this.</span>
         <textarea
           className="field min-h-24"
           maxLength={NOTE_MAX}

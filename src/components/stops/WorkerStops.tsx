@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { CloudOff, RefreshCw } from "lucide-react";
+import { ArrowDown, CloudOff, RefreshCw } from "lucide-react";
 import { RecordableStop, type SavedDoor } from "@/components/stops/RecordableStop";
-import type { StopView } from "@/components/stops/StopLine";
-import { dismiss, enqueue, entries, flush, outboxMemoryOnly, overlayByStop, prune, subscribe, type OutboxEntry } from "@/lib/stop-outbox";
+import { streetOf, type StopView } from "@/components/stops/StopLine";
+import { OPEN_PIN_EVENT } from "@/lib/map-events";
+import { dismiss, enqueue, entries, flush, nextToDo, outboxMemoryOnly, overlayByStop, prune, subscribe, type OutboxEntry } from "@/lib/stop-outbox";
 import type { JobType } from "@/lib/jobs";
 import type { PollQuestionView } from "@/lib/poll";
 import type { StopState } from "@/lib/stop-outcomes";
@@ -90,8 +91,20 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
     void send();
   };
 
+  // The first door in walking order with nothing recorded, counting what is saved on this phone.
+  const next = nextToDo(stops, overlay);
+
   return (
     <div className="space-y-2">
+      {next && (
+        // The same message a tap on the door's map pin sends: its row opens and comes into view.
+        <button type="button" className="btn-primary w-full justify-between" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: next.id }))}>
+          <span className="min-w-0 truncate">
+            Next door: {next.stopNumber} · {streetOf(next)}
+          </span>
+          <ArrowDown aria-hidden className="btn-icon shrink-0" />
+        </button>
+      )}
       {waitingHere > 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-dashed border-border bg-surface px-3 py-2 text-sm text-fg">
           <span className="flex min-w-0 items-center gap-2">

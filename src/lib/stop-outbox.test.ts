@@ -1,3 +1,4 @@
+import { nextToDo } from "./stop-outbox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxEntry, OutboxResult } from "./stop-outbox";
 
@@ -214,5 +215,16 @@ describe("the phone's list of doors waiting to be sent", () => {
     expect(q.entries(U).map((e) => e.clientId)).toEqual(["c3"]);
     store.set("turfcut-stops:user-1", "{not json");
     expect(q.entries(U)).toEqual([]);
+  });
+});
+
+describe("the next door", () => {
+  const door = (id: string, outcome: string | null) => ({ id, result: { outcome } });
+  it("is the first with nothing recorded, here or on the phone, in the order given", () => {
+    const stops = [door("a", "DONE"), door("b", null), door("c", null)];
+    expect(nextToDo(stops, new Map())?.id).toBe("b");
+    expect(nextToDo(stops, new Map([["b", {}]]))?.id).toBe("c");
+    expect(nextToDo(stops, new Map([["b", {}], ["c", {}]]))).toBeNull();
+    expect(nextToDo([], new Map())).toBeNull();
   });
 });

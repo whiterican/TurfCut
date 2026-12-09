@@ -285,3 +285,11 @@ export function resetOutboxMemory() {
   memoryOnly.clear();
   inFlight.clear();
 }
+
+/**
+ * The next door to knock: the first stop, in the order given (walking order), with no outcome, counting a door
+ * saved on this phone as recorded. Null when every door has one.
+ */
+export function nextToDo<T extends { id: string; result: { outcome: unknown } }>(stops: readonly T[], overlay: ReadonlyMap<string, unknown>): T | null {
+  return stops.find((s) => !s.result.outcome && !overlay.has(s.id)) ?? null;
+}

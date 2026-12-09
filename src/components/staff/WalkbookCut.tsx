@@ -60,10 +60,12 @@ export function WalkbookCut({ jobId, imports }: { jobId: string; imports: Array<
       </p>
       {chosen && points.length > 0 && (
         <div className="space-y-2">
-          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-fg">
-            <input type="checkbox" name="inArea" className="size-5" checked={inArea} onChange={(e) => setInArea(e.target.checked)} />
-            Only doors inside an area I draw
-          </label>
+          {/* A button and a hidden field, not a checkbox: a form that has just been sent resets its checkboxes, and a
+              lost tick here would turn "only this area" into "the whole file". The field follows the state, always. */}
+          <input type="hidden" name="inArea" value={inArea ? "on" : ""} />
+          <button type="button" role="switch" aria-checked={inArea} className="btn-secondary" onClick={() => setInArea((v) => !v)}>
+            {inArea ? "Cut the whole file instead" : "Only doors inside an area I draw"}
+          </button>
           {inArea && (
             <>
               <TurfMap

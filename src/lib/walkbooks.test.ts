@@ -501,3 +501,16 @@ describe("handing out the rest", () => {
     expect(handOutPlan([b(1, "e1"), b(2, null)], [h("e1")])).toEqual([]);
   });
 });
+
+describe("cutting inside a drawn area", () => {
+  it("the choice travels in a hidden field that follows the state, never a checkbox a sent form resets", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/staff/WalkbookCut.tsx", "utf8");
+    expect(src).toMatch(/<input type="hidden" name="inArea" value=\{inArea \? "on" : ""\} \/>/);
+    expect(src).not.toMatch(/type="checkbox"/);
+    const action = readFileSync("src/app/jobs/[jobId]/walkbooks/actions.ts", "utf8");
+    // Ticked with nothing drawn is refused before any cut.
+    expect(action).toMatch(/if \(area === ""\) return \{ ok: false/);
+  });
+});
+

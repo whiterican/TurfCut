@@ -435,6 +435,89 @@ export async function joinWalkbooks(actor: Staff, intoRaw: string, fromRaw: stri
 }
 
 /**
+ * Moves one stop to the end of another walkbook (trimming a book's edge
+ * onto its neighbour). Both must be books of the same job, cut from the
+ * same file, that nobody holds. The stops left behind close the gap and
+ * keep their order; the door's outcomes and poll answers stay with it. A
+ * book's last stop can't be moved this way: that is a join.
+ */
+export async function moveStop(actor: Staff, fromRaw: string, stopIdRaw: unknown, toRaw: string, now = new Date()): Promise<{ ok: true; jobId: string; toNumber: number; toStopNumber: number } | Fail> {
+  const fromId = String(fromRaw ?? "").trim().toLowerCase();
+  const toId = String(toRaw ?? "").trim().toLowerCase();
+  if (!UUID_RE.test(fromId)) return { ok: false, reason: "Walkbook not found." };
+  if (!UUID_RE.test(toId) || toId === fromId) return { ok: false, reason: "Pick the walkbook the stop moves to." };
+  // The stop by its id, never its number: a number names a different door once a move has gone through, and a
+  // press sent twice (or from a page that is out of date) must not move the neighbour.
+  const stopId = String(stopIdRaw ?? "").trim().toLowerCase();
+  if (!UUID_RE.test(stopId)) return { ok: false, reason: "Pick the stop to move." };
+  return db().$transaction(async (tx) => {
+    const heads = await tx.walkbook.findMany({ where: { id: { in: [fromId, toId] }, job: { orgId: actor.orgId } }, select: { id: true, jobId: true, importId: true } });
+    const fromHead = heads.find((h) => h.id === fromId);
+    const toHead = heads.find((h) => h.id === toId);
+    if (!fromHead) return { ok: false as const, reason: "Walkbook not found." };
+    if (!toHead || toHead.jobId !== fromHead.jobId) return { ok: false as const, reason: "Pick the walkbook the stop moves to." };
+    if (toHead.importId !== fromHead.importId) return { ok: false as const, reason: "These walkbooks were cut from different files, so a stop can't move between them." };
+    // The documented order: the file, the job's walkbooks, then each walkbook, lower id first.
+    await lock(tx, `import:${fromHead.importId}`);
+    const file = await tx.addressImport.findUnique({ where: { id: fromHead.importId }, select: { purgedAt: true, deleteAfter: true } });
+    if (!file || file.purgedAt) return { ok: false as const, reason: "These walkbooks' addresses have been deleted, so a stop can't be moved." };
+    if (file.deleteAfter.getTime() <= now.getTime()) return { ok: false as const, reason: "These walkbooks' file is past its 30 days and is being deleted, so a stop can't be moved." };
+    await lock(tx, `walkbooks:${fromHead.jobId}`);
+    for (const id of [fromId, toId].sort()) await lock(tx, `walkbook:${id}`);
+    const read = (id: string) => tx.walkbook.findUniqueOrThrow({ where: { id }, select: { id: true, jobId: true, importId: true, number: true, stops: { orderBy: { stopNumber: "asc" }, select: STOP_SELECT } } });
+    const from = await read(fromId);
+    const to = await read(toId);
+    if (from.jobId !== to.jobId || from.importId !== to.importId) return { ok: false as const, reason: "Pick the walkbook the stop moves to." };
+    if (!to.stops.length) return { ok: false as const, reason: "That walkbook has no stops: they were joined onto another one." };
+    if ([...from.stops, ...to.stops].some((s) => !s.address)) return { ok: false as const, reason: "These walkbooks' addresses have been deleted, so a stop can't be moved." };
+    for (const b of [from, to]) {
+      const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId: b.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } });
+      if (current?.engagementId) return { ok: false as const, reason: `A worker holds Book ${b.number}. Take it back first, then move the stop.` };
+    }
+    const n = from.stops.findIndex((st) => st.id === stopId) + 1;
+    if (n < 1) return { ok: false as const, reason: "That stop isn't in this walkbook any more. Open the walkbook again." };
+    if (from.stops.length < 2) return { ok: false as const, reason: "This is the walkbook's only stop. Join the walkbook onto the other one instead." };
+    if (to.stops.length + 1 > MAX_STOPS_PER_BOOK) return { ok: false as const, reason: `That walkbook is full: a walkbook holds ${MAX_STOPS_PER_BOOK} stops at most.` };
+    // Stops are numbered 1 to n with no gaps; the moves below lean on it.
+    if ([from, to].some((b) => b.stops.some((s, i) => s.stopNumber !== i + 1))) return { ok: false as const, reason: "A walkbook's stops aren't numbered in order. Tell support." };
+    const moving = from.stops[n - 1];
+    const toStopNumber = to.stops.length + 1;
+    const moved = await tx.walkbookStop.updateMany({ where: { id: moving.id, walkbookId: from.id, stopNumber: n }, data: { walkbookId: to.id, stopNumber: toStopNumber } });
+    if (moved.count !== 1) throw new Error(`moveStop: moved ${moved.count} stops, expected 1`);
+    // The stops after it close the gap. Never in one statement: the database checks each row's number as it changes
+    // it, in no promised order, so one step down could meet the number its neighbour has not left yet.
+    const tail = from.stops.length - n;
+    // Stop numbers run 1 to MAX_STOPS_PER_BOOK (a check in the database), so "out of the way" has to fit under it.
+    const room = MAX_STOPS_PER_BOOK - from.stops.length;
+    if (room >= 2 && 2 * Math.ceil(tail / room) < tail) {
+      // A block at a time, lowest first: up past the book's last number, where nothing is, then back down into the
+      // numbers just freed. A book with room for all of them takes one block.
+      for (let first = n + 1; first <= from.stops.length; first += room) {
+        const last = Math.min(first + room - 1, from.stops.length);
+        const up = from.stops.length + 1 - first;
+        const out = await tx.walkbookStop.updateMany({ where: { walkbookId: from.id, stopNumber: { gte: first, lte: last } }, data: { stopNumber: { increment: up } } });
+        const back = await tx.walkbookStop.updateMany({ where: { walkbookId: from.id, stopNumber: { gt: from.stops.length } }, data: { stopNumber: { decrement: up + 1 } } });
+        // Anything else is a surprise: the throw undoes all of it.
+        if (out.count !== last - first + 1 || back.count !== out.count) throw new Error(`moveStop: renumbered ${out.count} then ${back.count} stops, expected ${last - first + 1}`);
+      }
+    } else {
+      // A full book has no such room, and a short tail doesn't need it: one stop at a time, lowest first, each into the number just freed.
+      for (let k = n + 1; k <= from.stops.length; k++) {
+        const one = await tx.walkbookStop.updateMany({ where: { walkbookId: from.id, stopNumber: k }, data: { stopNumber: k - 1 } });
+        if (one.count !== 1) throw new Error(`moveStop: stop ${k} renumbered ${one.count} times`);
+      }
+    }
+    const walk = (stops: typeof from.stops) => stops.flatMap((s) => (s.address ? [{ id: s.id, line1: s.address.line1, unit: s.address.unit, zip: s.address.zip }] : []));
+    await tx.walkbook.update({ where: { id: from.id }, data: { name: bookName(from.number, walk(from.stops.filter((s) => s.id !== moving.id))) }, select: { id: true } });
+    await tx.walkbook.update({ where: { id: to.id }, data: { name: bookName(to.number, walk([...to.stops, moving])) }, select: { id: true } });
+    await tx.auditEvent.create({
+      data: { actorId: actor.profileId, action: "walkbook.stop_moved", entityType: "Walkbook", entityId: from.id, metadata: { jobId: from.jobId, stopId: moving.id, fromNumber: from.number, fromStopNumber: n, toWalkbookId: to.id, toNumber: to.number, toStopNumber }, createdAt: now },
+    });
+    return { ok: true as const, jobId: from.jobId, toNumber: to.number, toStopNumber };
+  }, { timeout: 30_000 });
+}
+
+/**
  * Takes back every book held by someone no longer hired on the job (released, withdrew, or closed their account):
  * they can't see or work it, and until it is taken back nobody else can either. Each is assignWalkbook's own
  * take-back, and only while that same person still holds it; at most HAND_OUT_AT_ONCE a press.
@@ -592,7 +675,7 @@ export async function loadJobWalkbooks(
 }
 
 /** One walkbook for staff: its stops in order and who has held it. */
-export async function loadWalkbookForStaff(orgId: string, walkbookId: string, now = new Date(), opts: { /** Also list the books that could be joined onto this one (the walkbook's own page, for staff who can). */ joinable?: boolean } = {}) {
+export async function loadWalkbookForStaff(orgId: string, walkbookId: string, now = new Date(), opts: { /** Also list the books that could be joined onto this one, or take one of its stops (the walkbook's own page, for staff who can). */ joinable?: boolean } = {}) {
   if (!UUID_RE.test(walkbookId)) return null;
   const wb = await db().walkbook.findFirst({
     where: { id: walkbookId, job: { orgId } },
@@ -628,6 +711,8 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string, no
     // Whether someone holds it now: the newest row names an engagement.
     held,
     joinable: others.filter((o) => !otherHolders.get(o.id)?.engagementId && o._count.stops + wb.stops.length <= MAX_STOPS_PER_BOOK).map((o) => ({ id: o.id, number: o.number, name: o.name, stops: o._count.stops })),
+    // …and the ones a single stop could move to: the same, but only room for one more is needed.
+    movable: others.filter((o) => !otherHolders.get(o.id)?.engagementId && o._count.stops < MAX_STOPS_PER_BOOK).map((o) => ({ id: o.id, number: o.number, name: o.name, stops: o._count.stops })),
   };
 }
 

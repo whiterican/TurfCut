@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, loadJobWalkbooks, loadWalkbookForStaff, moveStop, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows, loadStopHistory } from "@/lib/stop-console-data";
@@ -463,6 +463,81 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const nextBook = nextCut.ok ? await cutWalkbooks(owner, job.id, nextCut.importId, "50") : null;
   const numbers = (await p.walkbook.findMany({ where: { jobId: job.id }, select: { number: true } })).map((b) => b.number);
   check("the retired number is never used again", !!nextBook?.ok && new Set(numbers).size === numbers.length && Math.max(...numbers) > cNumber, numbers);
+
+  // --- Move one stop to another walkbook ---
+  const mvFile = await importAddresses(owner, META, "address,city,state,zip\n" + [1, 2, 3].map((k) => `${k} Near St,Denver,CO,80202`).join("\n") + "\n" + [1, 2].map((k) => `${k} Next St,Denver,CO,80202`).join("\n") + "\n");
+  const mvCut = mvFile.ok ? await cutWalkbooks(owner, job.id, mvFile.importId, "3") : null;
+  const mvBooks = mvFile.ok ? await p.walkbook.findMany({ where: { importId: mvFile.importId }, orderBy: { number: "asc" }, select: { id: true, number: true } }) : [];
+  if (!mvCut?.ok || mvBooks.length !== 2) throw new Error(`the stage for moving a stop isn't set: ${JSON.stringify({ mvCut, mvBooks })}`);
+  const [bx, by] = mvBooks;
+  const xStops = (await loadWalkbookForStaff(ORG, bx.id))!.stops;
+  const yStops = (await loadWalkbookForStaff(ORG, by.id))!.stops;
+  check("the stage is set: a three-stop book and a two-stop book from one file", xStops.length === 3 && yStops.length === 2, { x: xStops.length, y: yStops.length });
+  await assignWalkbook(owner, bx.id, e1);
+  check("the stage is set: an outcome on the door that will move", (await recordStopOutcome(splitWorker, xStops[1].id, randomUUID(), { outcome: "REFUSED" })).ok);
+  const heldMove = await moveStop(owner, bx.id, xStops[1].id, by.id);
+  check("a stop can't leave a walkbook a worker holds", !heldMove.ok && /Take it back/.test(heldMove.reason), heldMove);
+  const intoHeld = await moveStop(owner, by.id, yStops[0].id, bx.id);
+  check("…nor go to one", !intoHeld.ok && /Take it back/.test(intoHeld.reason), intoHeld);
+  await assignWalkbook(owner, bx.id, "");
+  const mvOrg = await moveStop({ profileId: OWNER, orgId: OTHER_ORG }, bx.id, xStops[1].id, by.id);
+  check("another organization can't move a stop", !mvOrg.ok && /not found/.test(mvOrg.reason), mvOrg);
+  check("a stop can't move to its own walkbook, and a bad id is refused", !(await moveStop(owner, bx.id, xStops[1].id, bx.id)).ok && !(await moveStop(owner, bx.id, xStops[1].id, "nope")).ok && !(await moveStop(owner, "nope", xStops[1].id, by.id)).ok);
+  const mvOther = await moveStop(owner, bx.id, xStops[1].id, book1);
+  check("a stop can't move to a walkbook cut from another file", !mvOther.ok && /different files/.test(mvOther.reason), mvOther);
+  // By number, by nothing, by a stop of the other book, by a stop of another job's file: none is a stop of this walkbook.
+  for (const bad of ["2", "", "nope", yStops[0].id, wholeStops[0].id, randomUUID()]) {
+    const r = await moveStop(owner, bx.id, bad, by.id);
+    check(`moving "${String(bad).slice(0, 8)}", which is no stop of this walkbook, is refused`, !r.ok && /Pick the stop|any more/.test(r.reason), r);
+  }
+  const mvLate = await moveStop(owner, bx.id, xStops[1].id, by.id, new Date(Date.now() + 40 * 86_400_000));
+  check("a stop of a file past its 30 days can't be moved", !mvLate.ok && /past its 30 days/.test(mvLate.reason), mvLate);
+  check("none of those refusals changed anything", JSON.stringify((await loadWalkbookForStaff(ORG, bx.id))!.stops.map((x) => [x.id, x.stopNumber])) === JSON.stringify(xStops.map((x) => [x.id, x.stopNumber])) && (await loadWalkbookForStaff(ORG, by.id))!.stops.length === 2 && (await p.auditEvent.count({ where: { action: "walkbook.stop_moved", entityId: { in: [bx.id, by.id] } } })) === 0);
+  await p.walkbook.updateMany({ where: { id: { in: [bx.id, by.id] } }, data: { name: "Book (to be renamed)" } });
+  const mvRows = await historyRows();
+  const mv = await moveStop(owner, bx.id, xStops[1].id, by.id);
+  const xAfter = (await loadWalkbookForStaff(ORG, bx.id))!;
+  const yAfter = (await loadWalkbookForStaff(ORG, by.id))!;
+  check("stop 2 moves to the end of the other book; the stops after it move up one", mv.ok && mv.toStopNumber === 3 && mv.toNumber === by.number && JSON.stringify(xAfter.stops.map((x) => [x.id, x.stopNumber])) === JSON.stringify([[xStops[0].id, 1], [xStops[2].id, 2]]) && JSON.stringify(yAfter.stops.map((x) => [x.id, x.stopNumber])) === JSON.stringify([[yStops[0].id, 1], [yStops[1].id, 2], [xStops[1].id, 3]]), { mv, x: xAfter.stops.map((x) => x.stopNumber), y: yAfter.stops.map((x) => x.stopNumber) });
+  check("its outcome goes with it", yAfter.stops[2].result.outcome === "REFUSED", yAfter.stops[2]);
+  check("both books are named from their own streets again", xAfter.name === `Book ${bx.number} · Near St` && yAfter.name === `Book ${by.number} · Next St to Near St`, [xAfter.name, yAfter.name]);
+  check("no history row was changed or added, and the move is audited once", (await historyRows()) === mvRows && (await p.auditEvent.count({ where: { action: "walkbook.stop_moved", entityId: bx.id } })) === 1);
+  const sentTwice = await moveStop(owner, bx.id, xStops[1].id, by.id);
+  check("the same press sent again moves nothing: the stop is named by itself, not by its number", !sentTwice.ok && /any more/.test(sentTwice.reason) && (await loadWalkbookForStaff(ORG, bx.id))!.stops.length === 2, sentTwice);
+  const twoMoves = await Promise.all([moveStop(owner, bx.id, xStops[0].id, by.id), moveStop(owner, bx.id, xStops[2].id, by.id)]);
+  const lostMove = twoMoves.find((r) => !r.ok);
+  check("two moves at once: one goes through, and a walkbook's only stop stays (that is a join)", twoMoves.filter((r) => r.ok).length === 1 && !!lostMove && !lostMove.ok && /only stop/.test(lostMove.reason) && (await loadWalkbookForStaff(ORG, bx.id))!.stops.map((x) => x.stopNumber).join() === "1" && (await loadWalkbookForStaff(ORG, by.id))!.stops.map((x) => x.stopNumber).join() === "1,2,3,4", twoMoves);
+  check("every door is still in exactly one of the two books", [...(await loadWalkbookForStaff(ORG, bx.id))!.stops, ...(await loadWalkbookForStaff(ORG, by.id))!.stops].map((x) => x.id).sort().join() === [...xStops, ...yStops].map((x) => x.id).sort().join());
+
+  // Renumbering, each way it is done. Six stops, from the middle and from the end.
+  const ids = async (id: string) => (await loadWalkbookForStaff(ORG, id))!.stops.map((x) => x.id);
+  const numbered = async (id: string) => (await loadWalkbookForStaff(ORG, id))!.stops.every((x, k) => x.stopNumber === k + 1);
+  const pair = async (rows: number, per: number, street: string) => {
+    const f = await importAddresses(owner, META, "address,city,state,zip\n" + Array.from({ length: rows }, (_, k) => `${k + 1} ${street},Denver,CO,80202`).join("\n") + "\n");
+    const two = f.ok && (await cutWalkbooks(owner, job.id, f.importId, String(per))).ok ? await p.walkbook.findMany({ where: { importId: f.importId }, orderBy: { number: "asc" }, select: { id: true } }) : [];
+    if (two.length !== 2) throw new Error(`the stage for ${street} isn't set`);
+    return [two[0].id, two[1].id] as const;
+  };
+  const [six, sixTo] = await pair(8, 6, "Six St");
+  const sixBefore = await ids(six);
+  const midMove = await moveStop(owner, six, sixBefore[1], sixTo);
+  check("a stop from the middle of six: the four after it move up one, in order", midMove.ok && JSON.stringify(await ids(six)) === JSON.stringify([sixBefore[0], ...sixBefore.slice(2)]) && (await numbered(six)) && (await numbered(sixTo)) && (await ids(sixTo)).at(-1) === sixBefore[1], midMove);
+  const endMove = await moveStop(owner, six, sixBefore[5], sixTo);
+  check("the last stop moves and nothing else is renumbered", endMove.ok && JSON.stringify(await ids(six)) === JSON.stringify([sixBefore[0], ...sixBefore.slice(2, 5)]) && (await numbered(six)) && (await ids(sixTo)).length === 4, endMove);
+  // A big book has less room above its last number than stops to renumber: they go a block at a time.
+  const [big300, big300To] = await pair(301, 300, "Long St");
+  const bigBefore = await ids(big300);
+  const bigMove = await moveStop(owner, big300, bigBefore[0], big300To);
+  const bigAfter = await ids(big300);
+  check("the first stop of a 300-stop book moves out, and the other 299 keep their order, numbered 1 to 299", bigBefore.length === 300 && bigMove.ok && bigMove.toStopNumber === 2 && JSON.stringify(bigAfter) === JSON.stringify(bigBefore.slice(1)) && (await numbered(big300)), { bigMove, n: bigAfter.length });
+  // A full book has no room at all: one at a time. And nothing more fits in it.
+  const [full, fullTo] = await pair(502, 500, "Full St");
+  const fullBefore = await ids(full);
+  const toFull = await moveStop(owner, fullTo, (await ids(fullTo))[0], full);
+  check("a stop can't move to a walkbook that is full", fullBefore.length === 500 && !toFull.ok && /full/.test(toFull.reason), toFull);
+  const fullMove = await moveStop(owner, full, fullBefore[249], fullTo);
+  check("a stop from the middle of a full book moves out, and the other 499 keep their order, numbered 1 to 499", fullMove.ok && JSON.stringify(await ids(full)) === JSON.stringify([...fullBefore.slice(0, 249), ...fullBefore.slice(250)]) && (await numbered(full)), fullMove);
+  check("…and the page offers that book as somewhere to move a stop, though the two are too big to join", (await loadWalkbookForStaff(ORG, fullTo, new Date(), { joinable: true }))!.movable.some((o) => o.id === full) && !(await loadWalkbookForStaff(ORG, fullTo, new Date(), { joinable: true }))!.joinable.some((o) => o.id === full));
 
   // --- Cut only the doors inside a drawn area ---
   const areaFile = await importAddresses(owner, META, "address,city,state,zip,lat,lng\n1 In St,Denver,CO,80202,39.7500,-104.9900\n2 In St,Denver,CO,80202,39.7502,-104.9902\n9 Out St,Denver,CO,80202,39.9000,-104.5000\n5 Nowhere St,Denver,CO,80202,,\n");

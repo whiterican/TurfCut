@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, moveStop, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { HAND_OUT_AT_ONCE, MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
@@ -101,6 +101,16 @@ export async function joinWalkbooksAction(_prev: ActionState, fd: FormData): Pro
   if (!r.ok) return { ok: false, message: r.reason };
   changed(r.jobId);
   return { ok: true, message: `Joined. Book ${r.fromNumber}'s ${r.moved} ${r.moved === 1 ? "stop is" : "stops are"} now at the end of this walkbook (${r.total} in all).` };
+}
+
+/** One stop to the end of another walkbook. */
+export async function moveStopAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook stop move", () => moveStop(actor, str(fd, "walkbookId"), str(fd, "stopId"), str(fd, "toId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  return { ok: true, message: `Moved. It is now stop ${r.toStopNumber} of Book ${r.toNumber}.` };
 }
 
 /** The unheld books, one each, to the hired workers who hold none, in the order they joined the job. */

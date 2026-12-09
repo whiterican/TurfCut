@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
 import { canUse } from "@/lib/access";
 import { ActionButton } from "@/components/ActionButton";
-import { joinWalkbooksAction, splitWalkbookAction } from "../actions";
+import { joinWalkbooksAction, moveStopAction, splitWalkbookAction } from "../actions";
 import { UUID_RE } from "@/lib/jobs";
 import { loadWalkbookForStaff, purgeExpiredForOrg } from "@/lib/walkbooks-data";
 import { ReadingPage } from "@/components/layout/Page";
@@ -28,6 +28,8 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   const canSplit = canUse(session, "field") && wb.stops.length > 1 && !wb.held && wb.stops.every((s) => !s.purged);
   // The same goes for joining: this book and the one joined onto it are both in nobody's hands.
   const canJoin = canUse(session, "field") && wb.stops.length > 0 && !wb.held && wb.stops.every((s) => !s.purged) && wb.joinable.length > 0;
+
+  const canMove = canUse(session, "field") && wb.stops.length > 1 && !wb.held && wb.stops.every((s) => !s.purged) && wb.movable.length > 0;
 
   return (
     <ReadingPage
@@ -111,6 +113,49 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
               </select>
             </label>
             <p className="text-hint">Only walkbooks from the same file that nobody holds, and only where the two together are 500 stops or fewer.</p>
+          </ActionButton>
+        </section>
+      )}
+
+      {canMove && (
+        <section className="section no-print">
+          <h2 className="section-title">Move one stop</h2>
+          <ActionButton
+            action={moveStopAction}
+            fields={{ walkbookId: wb.id }}
+            label="Move a stop to another walkbook"
+            pendingLabel="Moving…"
+            variant="btn-secondary"
+            confirm={{ text: "The stop goes to the end of the walkbook you pick, and the stops after it here move up one. Its outcomes stay with it. Sheets already printed and files already exported will be out of date, and if the last holder marked this door without signal and never sent it, that mark is lost.", label: "Move" }}
+          >
+            <div className="grid max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="min-w-0 space-y-1.5">
+                <span className="text-sm font-semibold text-fg">Stop</span>
+                {/* The stop itself, not its number: a press sent twice then can't move the door that took its place. */}
+                <select name="stopId" required defaultValue={wb.stops[wb.stops.length - 1].id} className="field">
+                  {wb.stops.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.stopNumber}. {st.line1}
+                      {st.unit ? ` ${st.unit}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-0 space-y-1.5">
+                <span className="text-sm font-semibold text-fg">To walkbook</span>
+                <select name="toId" required defaultValue="" className="field">
+                  <option value="" disabled>
+                    Choose…
+                  </option>
+                  {wb.movable.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} · {o.stops} {o.stops === 1 ? "stop" : "stops"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="text-hint">Only to walkbooks from the same file that nobody holds.</p>
           </ActionButton>
         </section>
       )}

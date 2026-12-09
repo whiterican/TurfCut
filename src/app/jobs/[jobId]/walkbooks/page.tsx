@@ -178,9 +178,13 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       {poll && (
         <section className="section">
           <h2 className="section-title">Poll</h2>
-          <p className="text-muted-sm">
-            Questions workers can ask at a door they mark as Done. Each has fixed answer choices (no free text), and a resident can decline. Answers can be changed afterwards; the earlier answer stays in the history. Staff with full access to the field area can read them, and so can the worker who recorded an answer, while they hold the book.
-          </p>
+          <p className="text-muted-sm">Questions workers can ask at a door they mark as Done.</p>
+          <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">How polls work</summary>
+            <p className="border-t border-border p-3 text-muted-sm">
+              Each question has fixed answer choices (no free text), and a resident can decline. Answers can be changed afterwards; the earlier answer stays in the history. Staff with full access to the field area can read them, and so can the worker who recorded an answer, while they hold the book.
+            </p>
+          </details>
           {pollNoticeStates(data.states).includes("CA") && (
             <p role="note" className="rounded-[var(--radius-inner)] border border-border bg-surface p-3 text-sm text-fg">
               <span className="font-semibold">This job&apos;s walkbooks have California addresses.</span> {CALIFORNIA_POLL_NOTICE}
@@ -200,9 +204,13 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       {canEdit && (
         <section className="section">
           <h2 className="section-title">Import an address file</h2>
-          <p className="text-muted-sm">
-            Bring a file your organization is authorized to use: a voter file, a supporter list, a customer list. Each row&apos;s address, its record ID (so your return file can be matched) and its other columns (except ID numbers, birth dates, and payment and password columns) are stored for {RETENTION_DAYS} days, then deleted. Workers see the addresses of the books they hold; the record ID and the other columns are never shown to workers or used to match or rank anyone. You can delete them sooner.
-          </p>
+          <p className="text-muted-sm">A file your organization is authorized to use. Stored for {RETENTION_DAYS} days, then deleted. Workers see addresses only.</p>
+          <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">What is stored and who sees it</summary>
+            <p className="border-t border-border p-3 text-muted-sm">
+              Bring a file your organization is authorized to use: a voter file, a supporter list, a customer list. Each row&apos;s address, its record ID (so your return file can be matched) and its other columns (except ID numbers, birth dates, and payment and password columns) are stored for {RETENTION_DAYS} days, then deleted. Workers see the addresses of the books they hold; the record ID and the other columns are never shown to workers or used to match or rank anyone. You can delete them sooner.
+            </p>
+          </details>
           <WalkbookImport jobId={job.id} />
         </section>
       )}
@@ -225,7 +233,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     </>
                   ) : (
                     <>
-                      Its addresses, record IDs and other columns are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
+                      Its data is deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner.
                     </>
                   )}
                 </p>
@@ -258,6 +266,16 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     confirm={{ text: "The addresses, record IDs and other columns of this file are deleted for good. Walkbooks already cut keep their stops, outcomes and names, but lose their addresses, and importing the file again won't put them back: it would add its doors as new stops. This can't be undone.", label: "Delete them now" }}
                   />
                 )}
+                <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden" aria-label={`About ${i.fileName}`}>
+                    About this file
+                  </summary>
+                  <div className="space-y-2 border-t border-border p-3">
+                    {!i.purgedAt && (
+                      <p className="text-muted-sm">
+                        Its addresses, record IDs and other columns are deleted on that date, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
+                      </p>
+                    )}
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                   {i.sourceSystem && (
                     <>
@@ -278,6 +296,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     </>
                   )}
                 </dl>
+                  </div>
+                </details>
               </li>
             ))}
           </ul>

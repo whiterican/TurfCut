@@ -156,9 +156,10 @@ export async function cutWalkbooks(
 ): Promise<{ ok: true; books: number; stops: number; repeats: number; left: number; jobId: string } | Fail> {
   if (!UUID_RE.test(jobId)) return { ok: false, reason: "Job not found." };
   let area: TurfPolygon | null = null;
-  if (typeof areaRaw === "string" && areaRaw.trim()) {
+  // Anything given as an area that isn't a drawn shape (empty text included) is refused: only "no area at all" means the whole file.
+  if (areaRaw !== null && areaRaw !== undefined) {
     try {
-      area = readTurf(JSON.parse(areaRaw));
+      area = typeof areaRaw === "string" ? readTurf(JSON.parse(areaRaw)) : null;
     } catch {
       area = null;
     }
@@ -200,7 +201,7 @@ export async function cutWalkbooks(
       await tx.walkbook.createMany({ data: made.map((b) => ({ id: b.id, jobId: job.id, importId: imp.id, number: b.number, name: b.name, createdById: actor.profileId, createdAt: now })) });
       await tx.walkbookStop.createMany({ data: made.flatMap((b) => b.stops.map((s, i) => ({ walkbookId: b.id, addressId: s.id, stopNumber: i + 1 }))) });
       await tx.auditEvent.create({
-        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, stopsPerBook: per.value, firstNumber: books[0].number, ...(area ? { insideDrawnArea: true, leftForLater: left } : {}) }, createdAt: now },
+        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, stopsPerBook: per.value, firstNumber: books[0].number, ...(area ? { insideDrawnArea: true, leftForLater: left, area: JSON.parse(JSON.stringify(area)) as Prisma.InputJsonValue } : {}) }, createdAt: now },
       });
       return { ok: true as const, books: books.length, stops: free.length, repeats, left, jobId: job.id };
     },
@@ -410,7 +411,8 @@ export async function loadJobWalkbooks(
     /** Also list each file's first rows without a map point (the walkbooks page). */
     unplaced?: boolean;
     /** Also give, per file, the map points of its doors still to cut (the page's "inside an area" map): points only, no address. */
-    cutPoints?: boolean;
+    /** The one file whose uncut doors the cut-by-area map dots (the file the organizer switched the map on for). */
+    cutPointsFor?: string | null;
   } = {}
 ) {
   if (!UUID_RE.test(jobId)) return null;
@@ -463,6 +465,9 @@ export async function loadJobWalkbooks(
     ? await db().importedAddress.groupBy({ by: ["importId"], where: { importId: { in: unpurged }, lat: null, state: { notIn: [...NEVER_GEOCODED] } }, _count: { _all: true } })
     : [];
   const noPoint = new Map(noPointRows.map((r) => [r.importId, r._count._all]));
+  // Which files have any map point at all: only those offer the cut-by-area map.
+  const placedRows = unpurged.length ? await db().importedAddress.groupBy({ by: ["importId"], where: { importId: { in: unpurged }, lat: { not: null }, lng: { not: null } } }) : [];
+  const placed = new Set(placedRows.map((r) => r.importId));
   // The first few of them per file, by row of the file, so staff can find the typo in their own copy. Staff only,
   // like every address on this page; the address and its row number, no other column.
   // Only where the page asks, and never for a file past its date (deleted yet or not).
@@ -481,16 +486,13 @@ export async function loadJobWalkbooks(
         ) x ORDER BY x."importId", x."rowNumber"`)
     : [];
   // Dots for the cut-by-area map: where a file's uncut doors are. Latitude and longitude only, capped per file.
-  const toCutFiles = opts.cutPoints ? imports.filter((i) => live.has(i.id) && (leftBy.get(i.id) ?? 0) > 0).map((i) => i.id) : [];
-  const cutPointRows = toCutFiles.length
+  // One file only, the one the organizer switched the map on for: a page load carries no points otherwise.
+  const toCut = opts.cutPointsFor && live.has(opts.cutPointsFor) && (leftBy.get(opts.cutPointsFor) ?? 0) > 0 ? opts.cutPointsFor : null;
+  const cutPointRows = toCut
     ? await db().$queryRaw<Array<{ importId: string; lat: number; lng: number }>>(addressSql`
-        SELECT x."importId", x."lat", x."lng"
-        FROM unnest(${toCutFiles}::uuid[]) AS i(id)
-        CROSS JOIN LATERAL (
-          SELECT a."importId", a."lat", a."lng" FROM "public"."ImportedAddress" a
-          WHERE a."importId" = i.id AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL AND ${notOnJob(job.id)}
-          ORDER BY a."rowNumber" LIMIT ${CUT_POINTS_SHOWN + 1}
-        ) x`)
+        SELECT a."importId", a."lat", a."lng" FROM "public"."ImportedAddress" a
+        WHERE a."importId" = ${toCut}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL AND ${notOnJob(job.id)}
+        ORDER BY a."rowNumber" LIMIT ${CUT_POINTS_SHOWN + 1}`)
     : [];
   const cutPointsBy = new Map<string, Array<{ lat: number; lng: number }>>();
   for (const r of cutPointRows) cutPointsBy.set(r.importId, [...(cutPointsBy.get(r.importId) ?? []), { lat: r.lat, lng: r.lng }]);
@@ -510,7 +512,7 @@ export async function loadJobWalkbooks(
     states: stateRows.map((r) => r.state),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
-    imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: i.purgedAt || live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
+    imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, expired: !i.purgedAt && !live.has(i.id), hasPoints: live.has(i.id) && placed.has(i.id), cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
     books: books.map((b) => {
       const h = held.get(b.id);
       const e = h?.engagementId ? byEng.get(h.engagementId) : undefined;

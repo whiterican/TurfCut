@@ -61,6 +61,7 @@ export function TurfMap({
   className = "h-72",
   center = null,
   label,
+  noun = "turf",
 }: {
   turf?: TurfPolygon | null;
   staging?: Point | null;
@@ -83,10 +84,13 @@ export function TurfMap({
   center?: { lat: number; lng: number } | null;
   /** The map's accessible name when it shows something other than a turf (a walkbook's stops). */
   label?: string;
+  /** What is being drawn, in the controls' words: "turf" unless the map draws something else ("area"). */
+  noun?: string;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
+  const pinLayer = useRef<LayerGroup | null>(null);
   const lib = useRef<typeof import("leaflet") | null>(null);
   const [points, setPoints] = useState<Point[]>(() => fromTurf(turf));
   const [stage, setStage] = useState<Point | null>(staging);
@@ -152,6 +156,7 @@ export function TurfMap({
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(m);
       layer.current = L.layerGroup().addTo(m);
+      pinLayer.current = L.layerGroup().addTo(m);
       const bounds = [...fromTurf(turf), ...fromTurf(dayTurf), ...(staging ? [staging] : []), ...pins, ...(area ? [area] : [])].map((p) => [p.lat, p.lng] as [number, number]);
       if (bounds.length > 1) m.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
       else if (bounds.length === 1) m.setView(bounds[0], 16);
@@ -232,15 +237,25 @@ export function TurfMap({
         .bindTooltip(tip(area.label))
         .addTo(layer.current);
     }
+    // The shapes were just drawn again, which puts them over the pins: lift the pins back so they still take taps.
+    pinLayer.current?.eachLayer((l) => (l as unknown as { bringToFront?: () => void }).bringToFront?.());
+  }, [points, stage, ready, editable, dayTurf, dayTurfLabel, area]);
+
+  // Pins on their own layer: a corner tapped redraws the shape, not hundreds of dots.
+  useEffect(() => {
+    const L = lib.current;
+    if (!ready || !L || !pinLayer.current) return;
+    pinLayer.current.clearLayers();
     for (const pin of pins) {
       // bubblingMouseEvents: tapping a pin shows its label, it doesn't drop another pin.
-      const marker = L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable })
-        .bindTooltip(tip(pin.label))
-        .addTo(layer.current);
+      const marker = L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable });
+      // While drawing, a pin takes no taps, so a label on it could never show.
+      if (!editable) marker.bindTooltip(tip(pin.label));
+      marker.addTo(pinLayer.current);
       // An event, not the address bar's hash: ten pins tapped must not be ten presses of Back.
       if (pin.opens && !editable) marker.on("click", () => window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: pin.id })));
     }
-  }, [points, stage, ready, editable, dayTurf, pins, dayTurfLabel, area]);
+  }, [ready, editable, pins]);
 
   const turfJson = toTurf(points);
 
@@ -279,7 +294,7 @@ export function TurfMap({
               Undo corner
             </button>
             <button type="button" className="btn-ghost btn-sm" disabled={!points.length} onClick={() => setPoints([])}>
-              Clear turf
+              Clear {noun}
             </button>
             {allowStaging && (
               <button type="button" className="btn-ghost btn-sm" disabled={!stage} onClick={() => setStage(null)}>
@@ -297,8 +312,8 @@ export function TurfMap({
             </button>
           </div>
           <p className="text-hint">
-            {mode === "turf" ? "Tap the map to add the turf's corners (3 or more)." : "Tap the map where workers check in."}{" "}
-            {turfJson ? `Turf: ${points.length} corners.` : "No turf drawn."}{" "}
+            {mode === "turf" ? `Tap the map to add the ${noun}'s corners (3 or more).` : "Tap the map where workers check in."}{" "}
+            {turfJson ? `${noun[0].toUpperCase()}${noun.slice(1)}: ${points.length} corners.` : `No ${noun} drawn.`}{" "}
             {allowStaging && (stage ? "Staging point set." : "No staging point — check-in won't compare locations.")}
           </p>
         </>

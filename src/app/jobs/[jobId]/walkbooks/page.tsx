@@ -27,14 +27,16 @@ export const maxDuration = 60;
  */
 const PAGE_SIZE = BOOKS_PER_PAGE;
 
-export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string }> }) {
+export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string; area?: string }> }) {
   const { jobId } = await params;
-  const { page: pageRaw } = await searchParams;
+  const { page: pageRaw, area: areaRaw } = await searchParams;
   if (!UUID_RE.test(jobId)) notFound();
   const session = await requireArea("field", "read");
   // A file past its 30 days goes now, whether or not the daily deletion ran.
   await purgeExpiredForOrg(session.orgId);
-  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true, cutPoints: canUse(session, "field") });
+  // "Only doors inside an area I draw" is switched on for one file at a time; only then, and only for staff who can cut, are its points read.
+  const areaFile = canUse(session, "field") && typeof areaRaw === "string" && UUID_RE.test(areaRaw) ? areaRaw : null;
+  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true, cutPointsFor: areaFile });
   if (!data) notFound();
   const canEdit = canUse(session, "field");
   const { job, books, imports, hired } = data;
@@ -232,7 +234,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       {canEdit && imports.length > 0 && (
         <section className="section">
           <h2 className="section-title">Cut walkbooks</h2>
-          <WalkbookCut jobId={job.id} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
+          <WalkbookCut jobId={job.id} areaFile={areaFile} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, hasPoints: i.hasPoints, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
         </section>
       )}
 
@@ -258,8 +260,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               <li key={i.id} className="card space-y-1">
                 <p className="font-bold text-fg">{i.fileName}</p>
                 <p className="text-muted-sm">
-                  Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} of {i.rowCount.toLocaleString("en-US")} rows kept ·{" "}
-                  {i.unassigned.toLocaleString("en-US")} not yet on this job&apos;s walkbooks
+                  Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} of {i.rowCount.toLocaleString("en-US")} rows kept
+                  {!i.expired && <> · {i.unassigned.toLocaleString("en-US")} not yet on this job&apos;s walkbooks</>}
                 </p>
                 <p className={`text-sm font-semibold ${i.purgedAt ? "text-muted" : "text-fg"}`}>
                   {i.purgedAt ? (

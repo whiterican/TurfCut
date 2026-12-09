@@ -421,11 +421,11 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const areaFile = await importAddresses(owner, META, "address,city,state,zip,lat,lng\n1 In St,Denver,CO,80202,39.7500,-104.9900\n2 In St,Denver,CO,80202,39.7502,-104.9902\n9 Out St,Denver,CO,80202,39.9000,-104.5000\n5 Nowhere St,Denver,CO,80202,,\n");
   if (!areaFile.ok) throw new Error(`the area file didn't import: ${JSON.stringify(areaFile)}`);
   const box = (w: number, s2: number, e: number, n2: number) => JSON.stringify({ type: "Polygon", coordinates: [[[w, s2], [e, s2], [e, n2], [w, n2], [w, s2]]] });
-  const pts = (await loadJobWalkbooks(ORG, job.id, { cutPoints: true }))!.imports.find((i) => i.id === areaFile.importId)!;
-  check("the cut map is given the points of the file's uncut doors and nothing else about them", pts.cutPoints.length === 3 && pts.cutPoints.every((c) => Object.keys(c).sort().join() === "lat,lng") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.cutPoints.length === 0), pts.cutPoints);
-  for (const bad of ["{", "[]", JSON.stringify({ type: "Polygon", coordinates: [[[0, 0], [1, 1]]] }), "missing"]) {
+  const pts = (await loadJobWalkbooks(ORG, job.id, { cutPointsFor: areaFile.importId }))!.imports.find((i) => i.id === areaFile.importId)!;
+  check("the cut map is given the points of the file's uncut doors and nothing else about them", pts.cutPoints.length === 3 && pts.cutPoints.every((c) => Object.keys(c).sort().join() === "lat,lng") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.cutPoints.length === 0) && (await loadJobWalkbooks(ORG, job.id, { cutPointsFor: areaFile.importId }))!.imports.every((i) => i.id === areaFile.importId || i.cutPoints.length === 0), pts.cutPoints);
+  for (const bad of ["{", "[]", JSON.stringify({ type: "Polygon", coordinates: [[[0, 0], [1, 1]]] }), "missing", "", "  ", {}, 7]) {
     const r = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), bad);
-    check(`an area that isn't a drawn shape (${bad.slice(0, 12)}) is refused, never read as "the whole file"`, !r.ok && /Draw it again/.test(r.reason), r);
+    check(`an area that isn't a drawn shape (${JSON.stringify(bad).slice(0, 12)}) is refused, never read as "the whole file"`, !r.ok && /Draw it again/.test(r.reason), r);
   }
   const emptyArea = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), box(-100, 30, -99, 31));
   check("an area with none of the file's doors in it cuts nothing", !emptyArea.ok && /inside that area/.test(emptyArea.reason) && (await p.walkbook.count({ where: { importId: areaFile.importId } })) === 0, emptyArea);

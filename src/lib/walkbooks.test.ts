@@ -507,6 +507,9 @@ describe("cutting inside a drawn area", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("src/components/staff/WalkbookCut.tsx", "utf8");
     expect(src).toMatch(/<input type="hidden" name="inArea" value=\{inArea \? "on" : ""\} \/>/);
+    // The file too: a select is reset the same way, and the cut must go to the file whose dots are on the map.
+    expect(src).toMatch(/<input type="hidden" name="importId" value=\{chosen\?\.id \?\? ""\} \/>/);
+    expect(src).not.toMatch(/<select[^>]*name=/);
     expect(src).not.toMatch(/type="checkbox"/);
     const action = readFileSync("src/app/jobs/[jobId]/walkbooks/actions.ts", "utf8");
     // Ticked with nothing drawn is refused before any cut.

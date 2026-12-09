@@ -662,8 +662,8 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canField, canReadS
                     />
                     {/* Folded: the list is for acting on people; the record behind each one is a tap away, in full. */}
                     <details className="group">
-                      <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-link underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden" aria-label={`History and what ${e.worker.displayName} shared`}>
-                        History and what they shared
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-link underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                        History and what they shared<span className="sr-only">: {e.worker.displayName}</span>
                       </summary>
                       <div className="space-y-3 pt-2">
                         <EngagementHistory events={f.events} />

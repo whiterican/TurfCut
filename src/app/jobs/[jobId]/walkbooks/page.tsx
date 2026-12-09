@@ -267,13 +267,13 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                   />
                 )}
                 <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
-                  <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden" aria-label={`About ${i.fileName}`}>
-                    About this file
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                    About this file<span className="sr-only">: {i.fileName}</span>
                   </summary>
                   <div className="space-y-2 border-t border-border p-3">
                     {!i.purgedAt && (
                       <p className="text-muted-sm">
-                        Its addresses, record IDs and other columns are deleted on that date, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
+                        Its addresses, record IDs and other columns are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
                       </p>
                     )}
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">

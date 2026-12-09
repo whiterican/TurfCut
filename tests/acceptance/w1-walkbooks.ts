@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows, loadStopHistory } from "@/lib/stop-console-data";
@@ -417,6 +417,74 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("two splits at once: one goes through, the other finds nothing left to move", twoAtOnce.filter((r) => r.ok).length === 1 && !!lost && !lost.ok && /Pick a stop/.test(lost.reason) && halfA.map((x) => x.stopNumber).join() === "1,2" && halfC.map((x) => x.stopNumber).join() === "1,2", twoAtOnce);
   check("…and every door is still in exactly one of the three books", JSON.stringify([...halfA, ...halfC, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
 
+  // --- Join one walkbook onto another ---
+  const cId = won?.ok ? won.newId : "";
+  const cNumber = won?.ok ? won.newNumber : 0;
+  // A door of the book to be joined gets an outcome first, from someone who then gives the book back.
+  await assignWalkbook(owner, cId, e1);
+  check("the stage is set: an outcome on a door that will move", (await recordStopOutcome(splitWorker, wholeStops[2].id, randomUUID(), { outcome: "DONE" })).ok);
+  await assignWalkbook(owner, cId, "");
+  // A name that is plainly not its streets, so the check below can tell the join named it again.
+  await p.walkbook.update({ where: { id: whole.id }, data: { name: "Book (to be renamed)" } });
+  const late = await joinWalkbooks(owner, whole.id, cId, new Date(Date.now() + 40 * 86_400_000));
+  check("walkbooks of a file past its 30 days can't be joined", !late.ok && /past its 30 days/.test(late.reason), late);
+  const joinRows = await historyRows();
+  const heldJoin = await joinWalkbooks(owner, whole.id, partB.id);
+  check("a walkbook a worker holds can't be joined onto another", !heldJoin.ok && /Take it back/.test(heldJoin.reason), heldJoin);
+  const ontoHeld = await joinWalkbooks(owner, partB.id, whole.id);
+  check("…nor another onto it", !ontoHeld.ok && /Take it back/.test(ontoHeld.reason), ontoHeld);
+  check("another organization can't join them", !(await joinWalkbooks({ profileId: OWNER, orgId: OTHER_ORG }, whole.id, cId)).ok);
+  check("a walkbook can't be joined onto itself, and a bad id is refused", !(await joinWalkbooks(owner, whole.id, whole.id)).ok && !(await joinWalkbooks(owner, whole.id, "nope")).ok && !(await joinWalkbooks(owner, "nope", cId)).ok);
+  const otherFile = await joinWalkbooks(owner, whole.id, book1);
+  check("walkbooks cut from different files can't be joined", !otherFile.ok && /different files/.test(otherFile.reason), otherFile);
+  check("the page offers only what can be joined: the same file, nobody's", JSON.stringify((await loadWalkbookForStaff(ORG, whole.id, new Date(), { joinable: true }))!.joinable.map((o) => o.id)) === JSON.stringify([cId]) && (await loadWalkbookForStaff(ORG, whole.id))!.joinable.length === 0 && (await loadWalkbookForStaff(ORG, partB.id, new Date(), { joinable: true }))!.joinable.length === 0, (await loadWalkbookForStaff(ORG, whole.id, new Date(), { joinable: true }))!.joinable);
+  check("none of those refusals changed anything", (await loadWalkbookForStaff(ORG, whole.id))!.stops.length === 2 && (await loadWalkbookForStaff(ORG, cId))!.stops.length === 2 && (await p.auditEvent.count({ where: { action: "walkbook.joined", entityId: { in: [whole.id, partB.id, cId] } } })) === 0);
+  const listedBefore = (await loadJobWalkbooks(ORG, job.id))!.books.length;
+  const twoJoins = await Promise.all([joinWalkbooks(owner, whole.id, cId), joinWalkbooks(owner, whole.id, cId)]);
+  const joined = twoJoins.find((r) => r.ok);
+  const lostJoin = twoJoins.find((r) => !r.ok);
+  const afterJoin = (await loadWalkbookForStaff(ORG, whole.id))!;
+  check("two joins at once: one goes through, the other finds no stops left", twoJoins.filter((r) => r.ok).length === 1 && !!lostJoin && !lostJoin.ok && /no stops left/.test(lostJoin.reason), twoJoins);
+  check("its stops are at the end, in their order, numbered on from the last", !!joined?.ok && joined.moved === 2 && joined.total === 4 && afterJoin.stops.map((x) => x.stopNumber).join() === "1,2,3,4" && JSON.stringify(afterJoin.stops.map((x) => x.id)) === JSON.stringify(wholeStops.slice(0, 4).map((x) => x.id)), afterJoin.stops.map((x) => x.stopNumber));
+  check("an outcome stays with its door, and counts in the walkbook it is now in", afterJoin.stops[2].id === wholeStops[2].id && afterJoin.stops[2].result.outcome === "DONE" && (await loadJobWalkbooks(ORG, job.id))!.books.find((b) => b.id === whole.id)?.progress.settled === 1, afterJoin.stops[2]);
+  check("the walkbook is named from all its streets again", afterJoin.name === `Book ${whole.number} · Other Rd to Split St`, afterJoin.name);
+  const emptied = (await loadWalkbookForStaff(ORG, cId))!;
+  check("the emptied book keeps its number, says where its stops went, and names no street", emptied.stops.length === 0 && emptied.name === `Book ${cNumber} · joined onto Book ${whole.number}`, emptied.name);
+  check("…and is no longer in the job's list or the console's", (await loadJobWalkbooks(ORG, job.id))!.books.length === listedBefore - 1 && !(await loadJobWalkbooks(ORG, job.id))!.books.some((b) => b.id === cId) && !(await loadConsole(ORG, job.id, parseConsoleQuery({})))!.books.some((b) => b.id === cId));
+  const giveEmpty = await assignWalkbook(owner, cId, e1);
+  check("a walkbook with no stops can't be handed to anyone", !giveEmpty.ok && /no stops/.test(giveEmpty.reason), giveEmpty);
+  check("no history row was changed or added, and the join is audited once", (await historyRows()) === joinRows && (await p.auditEvent.count({ where: { action: "walkbook.joined", entityId: whole.id } })) === 1);
+  // The joined book goes to someone else: the one who once held the emptied book has no say over a door that moved.
+  await assignWalkbook(owner, whole.id, e0);
+  const pastHolder = await recordStopOutcome(splitWorker, wholeStops[3].id, randomUUID(), { outcome: "DONE" });
+  check("someone who once held the joined book can't record on a door that moved", !pastHolder.ok && (pastHolder as { gone?: boolean }).gone === true, pastHolder);
+  check("…and the holder of the book it moved to can", (await recordStopOutcome({ workerId: W[0], profileId: W[0] }, wholeStops[3].id, randomUUID(), { outcome: "DONE" })).ok);
+  const nextCut = await importAddresses(owner, META, "address,city,state,zip\n1 After St,Denver,CO,80202\n");
+  const nextBook = nextCut.ok ? await cutWalkbooks(owner, job.id, nextCut.importId, "50") : null;
+  const numbers = (await p.walkbook.findMany({ where: { jobId: job.id }, select: { number: true } })).map((b) => b.number);
+  check("the retired number is never used again", !!nextBook?.ok && new Set(numbers).size === numbers.length && Math.max(...numbers) > cNumber, numbers);
+
+  // --- Cut only the doors inside a drawn area ---
+  const areaFile = await importAddresses(owner, META, "address,city,state,zip,lat,lng\n1 In St,Denver,CO,80202,39.7500,-104.9900\n2 In St,Denver,CO,80202,39.7502,-104.9902\n9 Out St,Denver,CO,80202,39.9000,-104.5000\n5 Nowhere St,Denver,CO,80202,,\n");
+  if (!areaFile.ok) throw new Error(`the area file didn't import: ${JSON.stringify(areaFile)}`);
+  const box = (w: number, s2: number, e: number, n2: number) => JSON.stringify({ type: "Polygon", coordinates: [[[w, s2], [e, s2], [e, n2], [w, n2], [w, s2]]] });
+  const pts = (await loadJobWalkbooks(ORG, job.id, { cutPointsFor: areaFile.importId }))!.imports.find((i) => i.id === areaFile.importId)!;
+  check("the cut map is given the points of the file's uncut doors and nothing else about them", pts.cutPoints.length === 3 && pts.cutPoints.every((c) => Object.keys(c).sort().join() === "lat,lng") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.cutPoints.length === 0) && (await loadJobWalkbooks(ORG, job.id, { cutPointsFor: areaFile.importId }))!.imports.every((i) => i.id === areaFile.importId || i.cutPoints.length === 0), pts.cutPoints);
+  for (const bad of ["{", "[]", JSON.stringify({ type: "Polygon", coordinates: [[[0, 0], [1, 1]]] }), "missing", "", "  ", {}, 7]) {
+    const r = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), bad);
+    check(`an area that isn't a drawn shape (${JSON.stringify(bad).slice(0, 12)}) is refused, never read as "the whole file"`, !r.ok && /Draw it again/.test(r.reason), r);
+  }
+  const emptyArea = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), box(-100, 30, -99, 31));
+  check("an area with none of the file's doors in it cuts nothing", !emptyArea.ok && /inside that area/.test(emptyArea.reason) && (await p.walkbook.count({ where: { importId: areaFile.importId } })) === 0, emptyArea);
+  const areaCut = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), box(-104.995, 39.745, -104.985, 39.755));
+  const areaBook = await p.walkbook.findFirst({ where: { importId: areaFile.importId }, select: { id: true } });
+  const areaStops = areaBook ? (await loadWalkbookForStaff(ORG, areaBook.id))!.stops.map((st) => st.line1).sort() : [];
+  check("a drawn area cuts only the doors inside it; the one outside and the one without a point are left", areaCut.ok && areaCut.stops === 2 && areaCut.left === 2 && areaCut.books === 1 && areaStops.join() === "1 In St,2 In St", { areaCut, areaStops });
+  check("…and they are still there for a later cut", (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === areaFile.importId)?.unassigned === 2);
+  const restCut = await cutWalkbooks(owner, job.id, areaFile.importId, "50");
+  check("a cut with no area takes the rest, point or no point", restCut.ok && restCut.stops === 2 && restCut.left === 0, restCut);
+  check("the audit says the cut was by area", ((await p.auditEvent.findFirst({ where: { action: "walkbook.cut", entityId: job.id, metadata: { path: ["importId"], equals: areaFile.importId } }, orderBy: { createdAt: "asc" } }))?.metadata as { insideDrawnArea?: boolean; leftForLater?: number })?.insideDrawnArea === true);
+
   // --- Take back from people who left ---
   const tb = (await loadJobWalkbooks(ORG, job.id))!;
   const e0Books = tb.books.filter((bk) => bk.holder?.engagementId === e0).map((bk) => bk.id);
@@ -468,7 +536,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   await p.addressImport.update({ select: { id: true }, where: { id: live.importId }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) } });
   const stillStored = await p.importedAddress.count({ where: { importId: live.importId } });
   const lateList = (await loadJobWalkbooks(ORG, job.id, { unplaced: true }))!.imports.find((i) => i.id === live.importId);
-  check("staff's not-on-the-map list shows no row of a file past its date", stillStored > 0 && !!lateList && lateList.withoutPoint > 0 && lateList.firstWithoutPoint.length === 0, lateList);
+  check("staff's file list offers nothing of a file past its date to place or cut, and lists no row", stillStored > 0 && !!lateList && lateList.withoutPoint === 0 && lateList.unassigned === 0 && lateList.firstWithoutPoint.length === 0, lateList);
   const lateConsole = (await loadConsole(ORG, job.id, q))!;
   check("the console shows no address of a file past its date", lateConsole.stops.length === consoleBefore.stops.length && lateConsole.stops.every((st) => st.purged && st.line1 === "" && st.lat === null), lateConsole.stops.slice(0, 2));
   check("…nor the inspector", (await loadStopHistory(ORG, stopOne.id, job.id))?.address === null);

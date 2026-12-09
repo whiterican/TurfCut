@@ -165,7 +165,8 @@ export async function loadConsole(orgId: string, jobId: string, q: ConsoleQuery)
         JOIN "public"."Walkbook" ww ON ww."id" = ws."walkbookId" AND ww."jobId" = ${job.id}::uuid
         ORDER BY x."stopId", x."createdAt" DESC, x."id" DESC
       ) o GROUP BY o."engagementId"`,
-    db().walkbook.findMany({ where: { jobId: job.id }, orderBy: { number: "asc" }, select: { id: true, number: true, name: true } }),
+    // Not the books emptied by joining them onto another: there is nothing of theirs to filter by.
+    db().walkbook.findMany({ where: { jobId: job.id, stops: { some: {} } }, orderBy: { number: "asc" }, select: { id: true, number: true, name: true } }),
     db().$queryRaw<Raw[]>(addressSql`${SELECT} ${base} ${filter} ${q.outcome || q.bookId || q.holderId ? Prisma.sql`AND` : Prisma.sql`WHERE`} ia."lat" IS NOT NULL ORDER BY w."number", s."stopNumber" LIMIT ${CONSOLE_MAP_PINS + 1}`),
   ]);
   const total = filtered[0]?.n ?? 0;

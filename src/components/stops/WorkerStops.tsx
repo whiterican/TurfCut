@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, CloudOff, RefreshCw } from "lucide-react";
+import { ArrowDown, Check, CloudOff, RefreshCw } from "lucide-react";
 import { RecordableStop, type SavedDoor } from "@/components/stops/RecordableStop";
 import { streetOf, type StopView } from "@/components/stops/StopLine";
 import { OPEN_PIN_EVENT } from "@/lib/map-events";
@@ -110,6 +110,13 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
           </span>
           <ArrowDown aria-hidden className="btn-icon shrink-0" />
         </button>
+      )}
+      {!next && stops.length > 0 && (
+        // Nothing left to knock: said once, in words, where the Next door button was.
+        <p role="status" className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
+          <Check aria-hidden className="size-4 shrink-0" />
+          Every door in this walkbook has an outcome.
+        </p>
       )}
       {waitingHere > 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-dashed border-border bg-surface px-3 py-2 text-sm text-fg">

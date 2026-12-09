@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
 import { canUse } from "@/lib/access";
 import { ActionButton } from "@/components/ActionButton";
-import { splitWalkbookAction } from "../actions";
+import { joinWalkbooksAction, splitWalkbookAction } from "../actions";
 import { UUID_RE } from "@/lib/jobs";
 import { loadWalkbookForStaff, purgeExpiredForOrg } from "@/lib/walkbooks-data";
 import { ReadingPage } from "@/components/layout/Page";
@@ -22,10 +22,12 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   const session = await requireArea("field", "read");
   // A file past its 30 days is deleted now if it can be; either way its addresses are not shown (loadWalkbookForStaff).
   await purgeExpiredForOrg(session.orgId);
-  const wb = await loadWalkbookForStaff(session.orgId, walkbookId);
+  const wb = await loadWalkbookForStaff(session.orgId, walkbookId, new Date(), { joinable: canUse(session, "field") });
   if (!wb || wb.jobId !== jobId) notFound();
   // Only a book nobody holds can be split: a worker's book never changes under them.
   const canSplit = canUse(session, "field") && wb.stops.length > 1 && !wb.held && wb.stops.every((s) => !s.purged);
+  // The same goes for joining: this book and the one joined onto it are both in nobody's hands.
+  const canJoin = canUse(session, "field") && wb.stops.length > 0 && !wb.held && wb.stops.every((s) => !s.purged) && wb.joinable.length > 0;
 
   return (
     <ReadingPage
@@ -36,7 +38,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
             <ChevronLeft aria-hidden className="size-4 shrink-0" />
             Walkbooks
           </Link>
-          <PrintButton label="Print walkbook" />
+          {wb.stops.length > 0 && <PrintButton label="Print walkbook" />}
         </Masthead>
       }
     >
@@ -44,8 +46,15 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
         <h2 className="section-title">
           {wb.stops.length} {wb.stops.length === 1 ? "stop" : "stops"}
         </h2>
-        <ProgressBar progress={progressOf(wb.stops.map((s) => s.result))} />
-        <OutcomeLegend className="no-print" />
+        {wb.stops.length === 0 ? (
+          // Only a join empties a walkbook; its name says which one took the stops.
+          <p className="text-muted-sm">This walkbook&apos;s stops were joined onto another one. Its number is retired, and who held it stays on record below.</p>
+        ) : (
+          <>
+            <ProgressBar progress={progressOf(wb.stops.map((s) => s.result))} />
+            <OutcomeLegend className="no-print" />
+          </>
+        )}
         <div className={hasMapPoints(wb.stops) ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start" : "max-w-2xl"}>
           {hasMapPoints(wb.stops) && (
             <div className="lg:sticky lg:top-4 lg:order-2">
@@ -53,7 +62,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
             </div>
           )}
           <div className="lg:order-1">
-            <WalkbookStops stops={wb.stops} />
+            {wb.stops.length > 0 && <WalkbookStops stops={wb.stops} />}
           </div>
         </div>
       </section>
@@ -73,6 +82,35 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
               <span className="text-sm font-semibold text-fg">Last stop that stays (1 to {wb.stops.length - 1})</span>
               <input name="after" type="number" inputMode="numeric" min={1} max={wb.stops.length - 1} step={1} required defaultValue={Math.floor(wb.stops.length / 2)} className="field" />
             </label>
+          </ActionButton>
+        </section>
+      )}
+
+      {canJoin && (
+        <section className="section no-print">
+          <h2 className="section-title">Join another onto this one</h2>
+          <ActionButton
+            action={joinWalkbooksAction}
+            fields={{ walkbookId: wb.id }}
+            label="Join a walkbook onto this one"
+            pendingLabel="Joining…"
+            variant="btn-secondary"
+            confirm={{ text: "Its stops go to the end of this walkbook, in the order they have, and its number is retired. Outcomes stay with their doors. Sheets already printed and files already exported will be out of date, and doors its last holder marked without signal and never sent are lost.", label: "Join" }}
+          >
+            <label className="block max-w-md space-y-1.5">
+              <span className="text-sm font-semibold text-fg">Walkbook to join onto this one</span>
+              <select name="fromId" required defaultValue="" className="field">
+                <option value="" disabled>
+                  Choose…
+                </option>
+                {wb.joinable.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name} · {o.stops} {o.stops === 1 ? "stop" : "stops"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-hint">Only walkbooks from the same file that nobody holds, and only where the two together are 500 stops or fewer.</p>
           </ActionButton>
         </section>
       )}

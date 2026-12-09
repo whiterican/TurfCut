@@ -47,23 +47,36 @@ counted and left without a point. `geocodeImport` in `walkbooks-data.ts`.
    walkbooks block by block keeps a book on one side of a street grid.
 2. **Coverage.** Homes the Census counts in a turf against doors on the
    job's walkbooks there: "412 of about 1,186 homes are on a walkbook".
-3. **Count while drawing.** The number updates as corners are added, with a
-   time estimate (see DoorLine below).
+3. **Count while drawing.** Built (Dec 9): once a drawing has sat still for
+   two and a half seconds it is counted without a press, with "about 3 hours
+   for one person" at a stated 20 doors an hour. The pace is a planning figure
+   for sizing turf; it is never measured against a worker.
 
 ## Ideas worth taking, in the order I would build them
 
 | # | Idea | Seen in | What it would be here | Needs |
 |---|------|---------|-----------------------|-------|
-| 1 | Door count and time estimate while drawing turf | DoorLine | The Census count above, live, plus "about 3 hours for one person" | nothing new |
+| 1 | Door count and time estimate while drawing turf | DoorLine | The Census count above, live, plus "about 3 hours for one person" | **built Dec 9** |
 | 2 | A door someone marked goes grey for everyone | Motion51 | Two workers on neighbouring books see each other's finished doors; no double knocks | nothing new |
-| 3 | Briefing card pinned to the top of the route | Motion51 | The job's "what to say" at the top of the worker's walkbook | nothing new |
-| 4 | Tap a house on the map to record it | CampaignKnock | The walkbook map's pins open the same recording panel as the list | nothing new |
+| 3 | Briefing card pinned to the top of the route | Motion51 | The job's "what to say" at the top of the worker's walkbook | **built Dec 9** (the campaign's pinned posts, folded) |
+| 4 | Tap a house on the map to record it | CampaignKnock | The walkbook map's pins open the same recording panel as the list | **built Dec 9** |
 | 5 | Households: one stop, the people who live there | TurfBuilder #190 | Keep every voter at an address, not only the first (today the rest are skipped) | schema change |
 | 6 | Auto-cut turf along streets, then split, merge, trim | GoCanvass | Suggested books from the file's points; staff adjust | map points (Census step 1) |
 | 7 | Flag bad and duplicate addresses before import | GoCanvass | The import preview already lists skipped rows; add "couldn't be placed" from the geocoder | Census step 1 |
-| 8 | Printable walk sheets | TurfBuilder #191, DoorLine | A print view of a walkbook for a paper backup | nothing new |
+| 8 | Printable walk sheets | TurfBuilder #191, DoorLine | A print view of a walkbook for a paper backup | **built Dec 9** (Print walkbook: a tick box per outcome and a ruled line on each door still to do) |
 | 9 | Join by link or QR code, no app store | GoCanvass, Motion51 | A volunteer link for a job, once volunteers are switched on | volunteers work |
 | 10 | Photograph paper walk sheets and read them in | DoorLine | Not now: it needs an AI reading step and a review queue | new dependency |
+
+Notes on the rest (Dec 9):
+
+- **2, a marked door goes grey for everyone.** Already true by construction:
+  a door is on one walkbook of a job and no other (cutting skips a door the
+  job already has, by id or as the same address from another file), and the
+  staff console shows every book's doors in their colours.
+- **5, households.** Not built as written. Its point in TurfBuilder is the
+  list of people at a door, and imported names never reach a worker's phone
+  here. Without names it is only a count. Caden to decide if names at the
+  door are wanted; that would change a standing rule.
 
 ## Deliberately not taken
 

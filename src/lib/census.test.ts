@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { booksFor, boundsOf, CENSUS_BLOCKS_URL, CENSUS_GEOCODER_URL, censusBlocksQuery, countHomes, estimateHomes, geocodeAddresses, geocodeCsv, insideRing, parseCensusBlocks, parseGeocodeBatch, readCountArea } from "./census";
+import { booksFor, boundsOf, CENSUS_BLOCKS_URL, CENSUS_GEOCODER_URL, censusBlocksQuery, countHomes, estimateHomes, geocodeAddresses, geocodeCsv, missingAllowed, settled, walkHours, insideRing, parseCensusBlocks, parseGeocodeBatch, readCountArea } from "./census";
 
 // A square in Denver, [lon, lat].
 const square = { type: "Polygon" as const, coordinates: [[[-104.98, 39.72], [-104.98, 39.74], [-104.96, 39.74], [-104.96, 39.72], [-104.98, 39.72]] as [number, number][]] };
@@ -116,5 +116,37 @@ describe("map points for addresses, from the Census geocoder", () => {
     // A 200 that doesn't answer every row (an error page, an answer cut off) is no answer: those rows are not "not found".
     expect(await geocodeAddresses(rows.slice(0, 2), (async () => new Response("<html>Service unavailable</html>")) as unknown as typeof fetch)).toBeNull();
     expect(await geocodeAddresses(rows.slice(0, 2), (async () => new Response('"0","a","Match","Exact","A","-104.98,39.74","1","R"\n')) as unknown as typeof fetch)).toBeNull();
+  });
+});
+
+describe("a whole answer", () => {
+  it("may miss one line in fifty of a long file, never one of a few, and a cut-off match is not a point", () => {
+    expect([1, 4, 5, 49, 100, 1000].map(missingAllowed)).toEqual([0, 0, 1, 1, 2, 20]);
+    expect(parseGeocodeBatch('"0","a","Match","Exact","A","-104.98,3', 1).size).toBe(0);
+  });
+});
+
+describe("counting without being asked", () => {
+  it("waits for the drawing to sit still, counts each drawing once, and never an empty one", () => {
+    const w = { raw: "", since: 0, asked: "" };
+    expect(settled(w, "", 10_000)).toBe(false);
+    expect(settled(w, "A", 10_000)).toBe(false);
+    expect(settled(w, "A", 11_000)).toBe(false);
+    expect(settled(w, "AB", 12_400)).toBe(false); // a corner moved: the wait starts again
+    expect(settled(w, "AB", 14_000)).toBe(false);
+    expect(settled(w, "AB", 14_900)).toBe(true);
+    expect(settled(w, "AB", 20_000)).toBe(false); // already counted
+    expect(settled(w, "", 21_000)).toBe(false);
+    expect(settled(w, "", 30_000)).toBe(false);
+  });
+});
+
+describe("the time estimate", () => {
+  it("is homes over the stated pace, to the half hour, and nothing for no homes", () => {
+    expect(walkHours(0)).toBe(0);
+    expect(walkHours(3)).toBe(0.5);
+    expect(walkHours(60)).toBe(3);
+    expect(walkHours(1186)).toBe(59.5);
+    expect(walkHours(50, 0)).toBe(0);
   });
 });

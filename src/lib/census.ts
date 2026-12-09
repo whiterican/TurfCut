@@ -157,6 +157,31 @@ export async function countHomes(turf: TurfPolygon, fetcher: typeof fetch = fetc
  * a unit, a record ID or any other column of the file, and never the app's own ids (the row number means nothing
  * outside the request that carries it).
  */
+/**
+ * The pace the time estimate assumes: doors one person reaches in an hour on foot, walking included. A planning
+ * figure for sizing turf, shown beside every estimate; never a target and never measured against a worker (rule 5).
+ */
+export const DOORS_PER_HOUR = 20;
+/** Hours for one person to walk this many homes, to the half hour, never less than half an hour for any homes at all. */
+export const walkHours = (homes: number, perHour = DOORS_PER_HOUR): number => (homes > 0 && perHour > 0 ? Math.max(0.5, Math.round((homes / perHour) * 2) / 2) : 0);
+
+/** How long a drawing must sit still before it is counted without being asked: corners are still being placed until then. */
+export const SETTLE_MS = 2500;
+/**
+ * The drawing as seen on each look: true, once, when a drawing that hasn't been counted has sat unchanged for
+ * SETTLE_MS. `w` is the caller's memory between looks (the drawing, since when, the last one counted).
+ */
+export function settled(w: { raw: string; since: number; asked: string }, raw: string, now: number): boolean {
+  if (raw !== w.raw) {
+    w.raw = raw;
+    w.since = now;
+    return false;
+  }
+  if (!raw || raw === w.asked || now - w.since < SETTLE_MS) return false;
+  w.asked = raw;
+  return true;
+}
+
 export const CENSUS_GEOCODER_URL = "https://geocoding.geo.census.gov/geocoder/locations/addressbatch";
 /** Addresses in one request. The service takes 10,000 but is slow (ten seconds before the first row); this many fits one press of the button. */
 export const GEOCODE_CHUNK = 1000;
@@ -213,7 +238,8 @@ export function parseGeocodeBatch(text: string, count: number): Map<number, Geoc
     if (!line.trim()) continue;
     const c = cells(line);
     const n = Number(c[0]);
-    if (!/^\d+$/.test(c[0] ?? "") || n >= count || c[2] !== "Match") continue;
+    // A matched row has eight cells; fewer is a line cut off part-way (its point may be cut too).
+    if (!/^\d+$/.test(c[0] ?? "") || n >= count || c[2] !== "Match" || c.length < 8) continue;
     const [lonText, latText] = (c[5] ?? "").split(",");
     const lng = Number(lonText);
     const lat = Number(latText);
@@ -222,6 +248,12 @@ export function parseGeocodeBatch(text: string, count: number): Map<number, Geoc
   }
   return out;
 }
+
+/**
+ * Rows a whole answer may leave out: none of a few, one of a short file, one in fifty of a long one. A single line
+ * the service can't read must not hold a thousand others at "didn't answer" for ever; an error page still falls short.
+ */
+export const missingAllowed = (count: number) => (count < 5 ? 0 : Math.max(1, Math.floor(count / 50)));
 
 /** How many of the rows asked about the answer mentions at all (matched or not). */
 export function answeredRows(text: string, count: number): number {
@@ -249,7 +281,7 @@ export async function geocodeAddresses(rows: readonly GeocodeRow[], fetcher: typ
     if (!res.ok) return null;
     const text = await res.text();
     // The service answers every row, placed or not. Fewer means an error page or a cut-off answer, not "couldn't be found".
-    if (answeredRows(text, rows.length) < rows.length) return null;
+    if (answeredRows(text, rows.length) < rows.length - missingAllowed(rows.length)) return null;
     return parseGeocodeBatch(text, rows.length);
   } catch {
     return null;

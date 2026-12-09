@@ -62,12 +62,20 @@ export function RecordableStop({
   const [count, setCount] = useState(0);
   const [savedNote, setSavedNote] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLLIElement>(null);
+  /** The panel is being opened by a tap on the stop's pin, not by the row's own button. */
+  const viaPin = useRef(false);
+  const showRow = () => rowRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   const panelRef = useRef<HTMLFormElement>(null);
   // Keyboard and screen-reader users: into the panel when it opens, back to the stop when it closes.
   useEffect(() => {
-    // The chosen tile if there is one (a reopen keeps the last outcome), else the first. Without a scroll of its own:
-    // a panel opened from the map is already being brought into view.
-    if (open) (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: true });
+    // The chosen tile if there is one (a reopen keeps the last outcome), else the first.
+    if (!open) return;
+    const pinned = viaPin.current;
+    viaPin.current = false;
+    (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: pinned });
+    // Opened from the map: the row and its panel, now that the panel is there, brought to the middle of the screen.
+    if (pinned) showRow();
   }, [open]);
 
   const fields: FieldSpec[] = chosen ? fieldsFor(jobType, chosen) : [];
@@ -105,12 +113,12 @@ export function RecordableStop({
   const toggle = () => (open ? close() : openPanel());
 
   // A tap on this stop's pin on the map: open the panel, as the row's own button would, and bring it into view.
-  const rowRef = useRef<HTMLLIElement>(null);
   const fromPin = useRef<() => void>(() => {});
   useEffect(() => {
     fromPin.current = () => {
-      if (!open) openPanel();
-      rowRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (open) return showRow();
+      viaPin.current = true;
+      openPanel();
     };
   });
   useEffect(() => {

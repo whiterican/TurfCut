@@ -14,11 +14,11 @@ import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction } from "./actions";
 import { CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { loadPollSetup } from "@/lib/poll-data";
+import { PollSetup } from "@/components/staff/PollSetup";
 
 /** Placing a file's addresses waits on the Census Bureau's geocoder (up to 35 seconds for 1,000 addresses). */
 export const maxDuration = 60;
-import { loadPollSetup } from "@/lib/poll-data";
-import { PollSetup } from "@/components/staff/PollSetup";
 
 /**
  * A job's walkbooks (W1): bring an authorized file, cut its addresses into

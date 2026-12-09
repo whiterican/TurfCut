@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
+import { DOORS_PER_HOUR, settled, walkHours } from "@/lib/census";
+
 type Answer = { homes: number; blocks: number; partial: boolean; year: number; books: number; perBook: number };
 
 /** The drawing as the form holds it now ("" until the turf is a valid shape). */
@@ -9,8 +11,9 @@ const drawn = (form: RefObject<HTMLFormElement | null>) => (form.current ? Strin
 
 /**
  * "About how many homes are here?" for a turf being drawn: the Census Bureau's
- * 2020 count of housing units in the blocks inside the drawing, asked for when
- * the button is pressed. A count to size the turf by, not a list of doors: the
+ * 2020 count of housing units in the blocks inside the drawing, with how long
+ * one person would take to walk them. Counted once the drawing has sat still
+ * for a moment, or when the button is pressed. A count to size the turf by, not a list of doors: the
  * Census publishes no addresses. The answer belongs to the drawing it was asked
  * for: once a corner moves, it is no longer shown.
  */
@@ -24,16 +27,23 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
   useEffect(() => () => void seq.current++, []);
   // The drawing is the map's own state; this only needs to know when it stops matching the answer.
   const [current, setCurrent] = useState("");
+  // The drawing last seen, since when, and the last one counted without being asked (once each: a failure waits for the button).
+  const watch = useRef({ raw: "", since: 0, asked: "" });
+  const countRef = useRef<() => void>(() => {});
   useEffect(() => {
-    if (!answer) return;
-    const t = setInterval(() => setCurrent(drawn(form)), 500);
+    const t = setInterval(() => {
+      const raw = drawn(form);
+      setCurrent(raw);
+      if (settled(watch.current, raw, Date.now()) && !inFlight.current) countRef.current();
+    }, 500);
     return () => clearInterval(t);
-  }, [answer, form]);
+  }, [form]);
   const shown = answer && (current === "" || current === answer.of) ? answer.a : null;
 
   async function count() {
     if (inFlight.current) return;
     const raw = drawn(form);
+    watch.current.asked = raw;
     setAnswer(null);
     if (!raw) return setError("Draw the turf first.");
     let polygon: unknown;
@@ -63,6 +73,11 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
     }
   }
 
+  useEffect(() => {
+    countRef.current = () => void count();
+  });
+  const hours = shown && shown.homes > 0 ? walkHours(shown.homes) : 0;
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <button type="button" className="btn-ghost btn-sm" onClick={() => void count()} disabled={busy} aria-busy={busy || undefined}>
@@ -73,8 +88,9 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
           <>
             {shown.partial ? "At least " : "About "}
             <span className="font-semibold tabular-nums">{shown.homes.toLocaleString("en-US")}</span> {shown.homes === 1 ? "home" : "homes"}
+            {hours > 0 && <> · about {hours.toLocaleString("en-US")} {hours === 1 ? "hour" : "hours"} for one person</>}
             {shown.books > 0 && <> · {shown.books.toLocaleString("en-US")} {shown.books === 1 ? "walkbook" : "walkbooks"} of {shown.perBook}</>}
-            <span className="text-muted"> · {shown.year} Census</span>
+            <span className="text-muted"> · {shown.year} Census{hours > 0 && `, ${DOORS_PER_HOUR} doors an hour`}</span>
           </>
         )}
         {error && <span className="text-danger-msg">{error}</span>}

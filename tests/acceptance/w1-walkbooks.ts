@@ -113,6 +113,8 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("a hired worker gets book 1; handing it to them again changes nothing", a1.ok && a1.changed && same.ok && !same.changed, { a1, same });
   check("the worker sees book 1 with its stops, and nothing else", JSON.stringify((await loadWorkerWalkbooks(W[0])).map((b) => [b.number, b.stops.length])) === "[[1,2]]");
   check("the other worker sees nothing", (await loadWorkerWalkbooks(W[1])).length === 0);
+  const told = await p.notification.findMany({ where: { kind: "WALKBOOK_ASSIGNED" }, select: { engagementId: true, recipient: { select: { worker: { select: { id: true } } } } } });
+  check("the worker is told once, about their own engagement; the refused and the unchanged hand-overs told nobody", told.length === 1 && told[0].engagementId === e0 && told[0].recipient.worker?.id === W[0], told);
 
   // Concurrent hand-offs leave one clear holder.
   await Promise.all([assignWalkbook(owner, book2, e0), assignWalkbook(owner, book2, e1)]);
@@ -120,6 +122,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const seen0 = (await loadWorkerWalkbooks(W[0])).some((b) => b.id === book2);
   const seen1 = (await loadWorkerWalkbooks(W[1])).some((b) => b.id === book2);
   check("two hand-offs at once: exactly one worker holds book 2", !!holders2 && seen0 !== seen1, { holders2, seen0, seen1 });
+  check("a second book handed to a worker who hasn't read the first notice adds no second one", (await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: e0 } })) === 1);
 
   // The same race with the id in upper case on one side: the lock is keyed on the id as the database has it.
   await assignWalkbook(owner, book2, "");

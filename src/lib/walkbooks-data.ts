@@ -202,17 +202,28 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
     if (!wb) return { ok: false as const, reason: "Walkbook not found." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true, createdAt: true } });
     if ((current?.engagementId ?? null) === engagementId) return { ok: true as const, jobId: wb.jobId, changed: false };
+    let toTell: string | null = null;
     if (engagementId) {
-      const e = await tx.engagement.findFirst({ where: { id: engagementId, jobId: wb.jobId }, select: { status: true, worker: { select: { closedAt: true } } } });
+      const e = await tx.engagement.findFirst({ where: { id: engagementId, jobId: wb.jobId }, select: { status: true, worker: { select: { closedAt: true, profileId: true } } } });
       if (!e || !(HIRED as readonly string[]).includes(e.status)) return { ok: false as const, reason: "Only workers hired on this job can hold its walkbooks." };
       if (e.worker.closedAt) return { ok: false as const, reason: "This worker has closed their account." };
       // Jurisdiction hard stop: handing out work freezes with scheduling.
       const freeze = canScheduleShift(wb.job.jurisdiction, now);
       if (!freeze.ok) return { ok: false as const, reason: `Handing out work is frozen: ${freeze.reasons.join(" ")}` };
+      // Never a notice to oneself (a staff member who is also the worker).
+      if (e.worker.profileId !== actor.profileId) toTell = e.worker.profileId;
     }
     // History reads newest-first by time: never stamp a row at or before the one it supersedes.
     const at = current && current.createdAt >= now ? new Date(current.createdAt.getTime() + 1) : now;
     await tx.walkbookAssignment.create({ data: { walkbookId, engagementId, actorId: actor.profileId, createdAt: at } });
+    // The worker is told there is a book to walk: which job, never an address (the words are drawn when it is read).
+    // One unread notice per job is enough: twenty books handed over are not twenty lines.
+    // Two books handed to one worker at the same moment each hold their own book's lock; this one makes the
+    // "is there an unread notice" look and the insert one step for that worker's job. Always taken after the book's.
+    if (toTell && engagementId) await lock(tx, `walkbook-notice:${engagementId}`);
+    if (toTell && engagementId && !(await tx.notification.findFirst({ where: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, readAt: null }, select: { id: true } }))) {
+      await tx.notification.create({ data: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, createdAt: at } });
+    }
     await tx.auditEvent.create({
       data: {
         actorId: actor.profileId,
@@ -531,6 +542,7 @@ export async function countDoorsInArea(orgId: string, turf: TurfPolygon): Promis
     WHERE i."orgId" = ${orgId}::uuid
       AND a."lat" BETWEEN ${box.south} AND ${box.north} AND a."lng" BETWEEN ${box.west} AND ${box.east}
       AND EXISTS (SELECT 1 FROM "public"."WalkbookStop" s WHERE s."addressId" = a."id")
+    ORDER BY upper(a."line1"), upper(coalesce(a."unit", '')), a."zip", a."id"
     LIMIT ${MAX_AREA_DOORS + 1}`);
   if (rows.length > MAX_AREA_DOORS) return null;
   return rows.filter((r) => insideRing(r.lng, r.lat, turf.coordinates[0])).length;

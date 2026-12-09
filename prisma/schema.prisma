@@ -1349,6 +1349,7 @@ enum NotificationKind {
   ORG_APPROVED
   ORG_APPROVAL_REVOKED
   ORG_JOBS_FROZEN // M10.3: a jurisdiction rule change or a withdrawn approval froze some of the organization's jobs
+  WALKBOOK_ASSIGNED // W6: to the worker, about their engagement: staff handed them a walkbook on that job
 }
 
 /// C3.5: an in-app notice for one person about one engagement. readAt is the

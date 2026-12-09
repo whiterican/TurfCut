@@ -17,6 +17,8 @@ import {
   validateImportMeta,
   walkOrder,
   handOutPlan,
+  stranded,
+  takeBackWords,
   handOutWords,
   HAND_OUT_AT_ONCE,
   walkOrderByMap,
@@ -455,6 +457,21 @@ describe("walking order with map points", () => {
     const mixed = [at("p5", "5 01st St", 39.74, -104.99), at("q7", "7 1st St", 39.75, -104.95), at("p9", "9 01st St", 39.741, -104.99)];
     const ids = walkOrderByMap(mixed).map((x) => x.id);
     expect(Math.abs(ids.indexOf("p5") - ids.indexOf("p9"))).toBe(1);
+  });
+});
+
+describe("books stuck with someone who left", () => {
+  const b = (n: number, holder: null | boolean) => ({ number: n, holder: holder === null ? null : { engagementId: `e${n}`, stillHired: holder } });
+  it("are the ones whose holder is no longer hired, lowest number first, capped", () => {
+    expect(stranded([b(3, false), b(1, true), b(2, null), b(4, false)]).map((x) => x.number)).toEqual([3, 4]);
+    expect(stranded([b(2, false), b(1, false)], 1).map((x) => x.number)).toEqual([1]);
+    expect(stranded([b(1, true), b(2, null)])).toEqual([]);
+  });
+  it("the take-back says the rule and how many, and to press again at the cap", () => {
+    expect(takeBackWords(1)).toBe("Every walkbook held by someone no longer hired on this job comes back (1 right now), so it can be handed out again. Recorded doors stay.");
+    expect(takeBackWords(7)).toMatch(/\(7 right now\)/);
+    expect(takeBackWords(HAND_OUT_AT_ONCE)).toMatch(/\(the first 50\).*Press again for any left\.$/);
+    expect(takeBackWords(0)).toBe("");
   });
 });
 

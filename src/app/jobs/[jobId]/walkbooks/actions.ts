@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, purgeOwnImport, splitWalkbook } from "@/lib/walkbooks-data";
-import { MAX_FILE_BYTES } from "@/lib/walkbooks";
+import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { HAND_OUT_AT_ONCE, MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
 import type { ActionState } from "@/app/jobs/actions";
@@ -63,6 +63,20 @@ export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Pr
   if (!r.ok) return { ok: false, message: r.reason };
   if (r.changed) changed(r.jobId);
   return { ok: true, message: !r.changed ? "No change." : engagementId ? "Handed over. It's on their phone now." : "Taken back. Nobody holds it now." };
+}
+
+/** Every book held by someone no longer hired on the job comes back, so it can be handed out again. */
+export async function takeBackLeftAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook take-back", () => takeBackFromLeft(actor, str(fd, "jobId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  const n = `${r.taken} ${r.taken === 1 ? "walkbook" : "walkbooks"}`;
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was left as it was" : "were left as they were"}: things changed while this ran.` : "";
+  const more = r.taken + r.skipped >= HAND_OUT_AT_ONCE ? " Press again for any left." : "";
+  if (r.stopped) return { ok: false, message: `${r.taken ? `Took back ${n}, then stopped` : "Nothing taken back"}: ${r.stopped}${meanwhile}` };
+  return { ok: true, message: `${r.taken ? `Took back ${n}.` : "No change."}${meanwhile}${more}` };
 }
 
 /** One walkbook becomes two: the stops after the chosen one move to a new book. Only a book nobody holds. */

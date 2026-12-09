@@ -448,4 +448,9 @@ describe("walking order with map points", () => {
     expect(walkOrderByMap(sparse).map((x) => x.id)).toEqual(["a1", "b1", "z1"]);
     expect(walkOrderByMap([])).toEqual([]);
   });
+  it("keeps one street together when two spellings of another sort as the same", () => {
+    const mixed = [at("p5", "5 01st St", 39.74, -104.99), at("q7", "7 1st St", 39.75, -104.95), at("p9", "9 01st St", 39.741, -104.99)];
+    const ids = walkOrderByMap(mixed).map((x) => x.id);
+    expect(Math.abs(ids.indexOf("p5") - ids.indexOf("p9"))).toBe(1);
+  });
 });

@@ -639,14 +639,14 @@ export function walkOrderByMap<T extends Walkable>(stops: readonly T[]): T[] {
   const has = (s: Walkable) => typeof s.lat === "number" && typeof s.lng === "number" && Number.isFinite(s.lat) && Number.isFinite(s.lng);
   if (!ordered.length || ordered.filter(has).length < ordered.length * MAP_ORDER_SHARE) return ordered;
   // Streets, in walkOrder's order, each with the middle of its points.
-  const streets: Array<{ stops: T[]; lat: number; lng: number; placed: boolean }> = [];
-  let key = "";
+  // Keyed, not "while the street stays the same": two spellings that sort as equal ("01ST ST", "1ST ST") interleave.
+  const byStreet = new Map<string, { stops: T[]; lat: number; lng: number; placed: boolean }>();
   for (const s of ordered) {
     const k = `${s.zip}|${splitHouseNumber(s.line1).street}`;
-    if (k !== key || !streets.length) streets.push({ stops: [], lat: 0, lng: 0, placed: false });
-    key = k;
-    streets[streets.length - 1].stops.push(s);
+    if (!byStreet.has(k)) byStreet.set(k, { stops: [], lat: 0, lng: 0, placed: false });
+    byStreet.get(k)!.stops.push(s);
   }
+  const streets = [...byStreet.values()];
   for (const st of streets) {
     const pts = st.stops.filter(has);
     st.placed = pts.length > 0;

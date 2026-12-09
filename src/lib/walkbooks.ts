@@ -588,6 +588,9 @@ export interface Walkable {
   line1: string;
   unit: string | null;
   zip: string;
+  /** The address's map point, when it has one (from the file, or the Census geocoder). */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 /** A leading house number ("123", "123A", "123-B", "123 1/2", "12-14": 12) and the street after it. */
@@ -617,6 +620,59 @@ export function walkOrder<T extends Walkable>(stops: readonly T[]): T[] {
       return byText(a.s.unit ?? "", b.s.unit ?? "");
     })
     .map((k) => k.s);
+}
+
+/** The share of stops that must have a map point before the map decides which street follows which. */
+export const MAP_ORDER_SHARE = 0.8;
+
+/**
+ * Walking order for stops with map points: each street is walked as walkOrder walks it (odd side up, even side
+ * back), but the street that comes next is the nearest one not yet walked, not the next in the alphabet. So a
+ * book cut from this order holds streets that are beside each other. It starts at the north-west corner. Streets
+ * with no point at all come last, in walkOrder's own order. Below MAP_ORDER_SHARE of stops with points it is
+ * walkOrder unchanged: too few points to trust the map over the street names.
+ *
+ * Only where a door is decides this; nothing about who lives there is read (rule 4).
+ */
+export function walkOrderByMap<T extends Walkable>(stops: readonly T[]): T[] {
+  const ordered = walkOrder(stops);
+  const has = (s: Walkable) => typeof s.lat === "number" && typeof s.lng === "number" && Number.isFinite(s.lat) && Number.isFinite(s.lng);
+  if (!ordered.length || ordered.filter(has).length < ordered.length * MAP_ORDER_SHARE) return ordered;
+  // Streets, in walkOrder's order, each with the middle of its points.
+  // Keyed, not "while the street stays the same": two spellings that sort as equal ("01ST ST", "1ST ST") interleave.
+  const byStreet = new Map<string, { stops: T[]; lat: number; lng: number; placed: boolean }>();
+  for (const s of ordered) {
+    const k = `${s.zip}|${splitHouseNumber(s.line1).street}`;
+    if (!byStreet.has(k)) byStreet.set(k, { stops: [], lat: 0, lng: 0, placed: false });
+    byStreet.get(k)!.stops.push(s);
+  }
+  const streets = [...byStreet.values()];
+  for (const st of streets) {
+    const pts = st.stops.filter(has);
+    st.placed = pts.length > 0;
+    if (st.placed) {
+      st.lat = pts.reduce((n, p) => n + p.lat!, 0) / pts.length;
+      st.lng = pts.reduce((n, p) => n + p.lng!, 0) / pts.length;
+    }
+  }
+  const left = streets.filter((st) => st.placed);
+  const out: T[] = [];
+  if (left.length) {
+    // East-west degrees are shorter than north-south ones away from the equator.
+    const shrink = Math.cos((left.reduce((n, st) => n + st.lat, 0) / left.length) * (Math.PI / 180));
+    const apart = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => (a.lat - b.lat) ** 2 + ((a.lng - b.lng) * shrink) ** 2;
+    // The north-west corner first; then always the nearest street left (the earliest in walkOrder on a tie).
+    let at = left.reduce((best, st) => (st.lat - st.lng * shrink > best.lat - best.lng * shrink ? st : best));
+    for (;;) {
+      left.splice(left.indexOf(at), 1);
+      out.push(...at.stops);
+      if (!left.length) break;
+      const from = at;
+      at = left.reduce((best, st) => (apart(from, st) < apart(from, best) ? st : best));
+    }
+  }
+  for (const st of streets) if (!st.placed) out.push(...st.stops);
+  return out;
 }
 
 export function readStopsPerBook(raw: unknown): { ok: true; value: number } | { ok: false; reason: string } {

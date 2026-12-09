@@ -88,10 +88,11 @@ function FieldToday({ ops, now, needs }: { ops: NonNullable<Awaited<ReturnType<t
               className="self-start rounded-[var(--radius-card)]"
               actions={<Link href="/field" className="btn-secondary">Open Field</Link>}
             >
-              Turf drawn on a shift appears here as its workers check in. Nobody&apos;s position is ever on this map.
+              Turf appears here as workers check in. Never anyone&apos;s position.
             </EmptyState>
           )}
-          <aside className="space-y-4" aria-label={live.zones.length > 0 ? "Field activity key and what needs you" : "What needs you"}>
+          {/* With no map key and only the counts in it, it holds nothing on a narrow screen: no empty landmark there. */}
+          <aside className={`space-y-4 ${live.zones.length === 0 && counts.length > 0 ? "max-xl:hidden" : ""}`} aria-label={live.zones.length > 0 ? "Field activity key and what needs you" : "What needs you"}>
             {/* The key explains the map, so it shows only with one. */}
             {live.zones.length > 0 && (
               <ul className="space-y-1.5 text-sm text-muted" aria-label="Map key">
@@ -100,7 +101,8 @@ function FieldToday({ ops, now, needs }: { ops: NonNullable<Awaited<ReturnType<t
               </ul>
             )}
             {counts.length > 0 ? (
-              <ul className="space-y-2" aria-label="Needs you, by kind">
+              // Beside the map where the grid has two columns (xl). Narrower, the list itself is the next thing down, so the counts would say it twice.
+              <ul className="hidden space-y-2 xl:block" aria-label="Needs you, by kind">
                 {counts.map(({ k, n }) => (
                   <li key={k}>
                     <a href="#needs-you" className="need-tile">

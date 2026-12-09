@@ -16,6 +16,7 @@ import {
   splitHouseNumber,
   validateImportMeta,
   walkOrder,
+  walkOrderByMap,
   CALIFORNIA_POLL_NOTICE,
   POLL_NOTICE_STATES,
   pollNoticeStates,
@@ -424,5 +425,32 @@ describe("the California poll notice", () => {
     expect(CALIFORNIA_POLL_NOTICE).toMatch(/not legal advice/);
     const r = readAddressFile("address,city,state,zip\n1 Main St,Fresno,CA,93701\n2 Oak St,Denver,CO,80203\n");
     expect(r.ok && pollNoticeStates(r.file.states)).toEqual(["CA"]);
+  });
+});
+
+describe("walking order with map points", () => {
+  const at = (id: string, line1: string, lat: number | null, lng: number | null) => ({ id, line1, unit: null, zip: "80203", lat, lng });
+  // Three parallel streets west to east: Ash (west), Zed (middle), Birch (east). The alphabet would walk Ash, Birch, Zed.
+  const grid = [at("a1", "1 Ash St", 39.74, -104.99), at("a3", "3 Ash St", 39.741, -104.99), at("b1", "1 Birch St", 39.74, -104.97), at("b2", "2 Birch St", 39.741, -104.97), at("z1", "1 Zed St", 39.74, -104.98), at("z3", "3 Zed St", 39.741, -104.98)];
+  it("walks the street beside the last one, not the next in the alphabet, each street in its own house order", () => {
+    expect(walkOrderByMap(grid).map((x) => x.id)).toEqual(["a1", "a3", "z1", "z3", "b1", "b2"]);
+    expect(walkOrder(grid).map((x) => x.id)).toEqual(["a1", "a3", "b1", "b2", "z1", "z3"]);
+  });
+  it("is the same whatever order the file was in, and keeps every stop exactly once", () => {
+    const again = walkOrderByMap([...grid].reverse());
+    expect(again.map((x) => x.id)).toEqual(["a1", "a3", "z1", "z3", "b1", "b2"]);
+    expect(new Set(again.map((x) => x.id)).size).toBe(grid.length);
+  });
+  it("puts a street with no point last, and falls back to the street names when too few stops have points", () => {
+    const withBlank = [...grid, at("m1", "1 Maple St", null, null)];
+    expect(walkOrderByMap(withBlank).map((x) => x.id)).toEqual(["a1", "a3", "z1", "z3", "b1", "b2", "m1"]);
+    const sparse = [at("a1", "1 Ash St", 39.74, -104.99), at("b1", "1 Birch St", null, null), at("z1", "1 Zed St", null, null)];
+    expect(walkOrderByMap(sparse).map((x) => x.id)).toEqual(["a1", "b1", "z1"]);
+    expect(walkOrderByMap([])).toEqual([]);
+  });
+  it("keeps one street together when two spellings of another sort as the same", () => {
+    const mixed = [at("p5", "5 01st St", 39.74, -104.99), at("q7", "7 1st St", 39.75, -104.95), at("p9", "9 01st St", 39.741, -104.99)];
+    const ids = walkOrderByMap(mixed).map((x) => x.id);
+    expect(Math.abs(ids.indexOf("p5") - ids.indexOf("p9"))).toBe(1);
   });
 });

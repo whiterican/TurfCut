@@ -468,7 +468,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   await p.addressImport.update({ select: { id: true }, where: { id: live.importId }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) } });
   const stillStored = await p.importedAddress.count({ where: { importId: live.importId } });
   const lateList = (await loadJobWalkbooks(ORG, job.id, { unplaced: true }))!.imports.find((i) => i.id === live.importId);
-  check("staff's not-on-the-map list shows no row of a file past its date", stillStored > 0 && !!lateList && lateList.withoutPoint > 0 && lateList.firstWithoutPoint.length === 0, lateList);
+  check("staff's file list offers nothing of a file past its date to place or cut, and lists no row", stillStored > 0 && !!lateList && lateList.withoutPoint === 0 && lateList.unassigned === 0 && lateList.firstWithoutPoint.length === 0, lateList);
   const lateConsole = (await loadConsole(ORG, job.id, q))!;
   check("the console shows no address of a file past its date", lateConsole.stops.length === consoleBefore.stops.length && lateConsole.stops.every((st) => st.purged && st.line1 === "" && st.lat === null), lateConsole.stops.slice(0, 2));
   check("…nor the inspector", (await loadStopHistory(ORG, stopOne.id, job.id))?.address === null);

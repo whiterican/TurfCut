@@ -333,7 +333,7 @@ export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRa
     const last = await tx.walkbook.aggregate({ where: { jobId: wb.jobId }, _max: { number: true } });
     const newNumber = (last._max.number ?? 0) + 1;
     if (newNumber > MAX_BOOK_NUMBER) return { ok: false as const, reason: "This job can't hold another walkbook." };
-    // Named from the streets still on file; a stop whose address is deleted names nothing.
+    // Each half is named from its own streets (every stop has its address: checked above).
     const named = (number: number, stops: typeof wb.stops) => bookName(number, stops.flatMap((s) => (s.address ? [{ id: s.id, line1: s.address.line1, unit: s.address.unit, zip: s.address.zip }] : [])));
     const newId = randomUUID();
     // The new book carries the old one's date: a split is not a fresh cut, and must not put off the file's deletion.
@@ -464,7 +464,8 @@ export async function loadJobWalkbooks(orgId: string, jobId: string, opts: { /**
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
-    imports: imports.map((i) => ({ ...i, withoutPoint: noPoint.get(i.id) ?? 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
+    // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
+    imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: i.purgedAt || live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
     books: books.map((b) => {
       const h = held.get(b.id);
       const e = h?.engagementId ? byEng.get(h.engagementId) : undefined;

@@ -45,8 +45,9 @@ counted and left without a point. `geocodeImport` in `walkbooks-data.ts`.
 
 1. **Census block on each address.** The geocoder returns the block. Cutting
    walkbooks block by block keeps a book on one side of a street grid.
-2. **Coverage.** Homes the Census counts in a turf against doors on the
-   job's walkbooks there: "412 of about 1,186 homes are on a walkbook".
+2. **Coverage.** Built (Dec 9), without needing the block: beside the home
+   count, "412 on your walkbooks" is the organization's own doors with a map
+   point, on a walkbook, inside the drawing (a door in two files counts once).
 3. **Count while drawing.** Built (Dec 9): once a drawing has sat still for
    two and a half seconds it is counted without a press, with "about 3 hours
    for one person" at a stated 20 doors an hour. The pace is a planning figure
@@ -61,7 +62,7 @@ counted and left without a point. `geocodeImport` in `walkbooks-data.ts`.
 | 3 | Briefing card pinned to the top of the route | Motion51 | The job's "what to say" at the top of the worker's walkbook | **built Dec 9** (the campaign's pinned posts, folded) |
 | 4 | Tap a house on the map to record it | CampaignKnock | The walkbook map's pins open the same recording panel as the list | **built Dec 9** |
 | 5 | Households: one stop, the people who live there | TurfBuilder #190 | Keep every voter at an address, not only the first (today the rest are skipped) | schema change |
-| 6 | Auto-cut turf along streets, then split, merge, trim | GoCanvass | Suggested books from the file's points; staff adjust | map points (Census step 1) |
+| 6 | Auto-cut turf along streets, then split, merge, trim | GoCanvass | Suggested books from the file's points; staff adjust | **partly built Dec 9**: with map points, cutting walks the nearest street next instead of the next in the alphabet. Split, merge and trim are not built |
 | 7 | Flag bad and duplicate addresses before import | GoCanvass | The import preview already lists skipped rows; add "couldn't be placed" from the geocoder | Census step 1 |
 | 8 | Printable walk sheets | TurfBuilder #191, DoorLine | A print view of a walkbook for a paper backup | **built Dec 9** (Print walkbook: a tick box per outcome and a ruled line on each door still to do) |
 | 9 | Join by link or QR code, no app store | GoCanvass, Motion51 | A volunteer link for a job, once volunteers are switched on | volunteers work |
@@ -77,6 +78,10 @@ Notes on the rest (Dec 9):
   list of people at a door, and imported names never reach a worker's phone
   here. Without names it is only a count. Caden to decide if names at the
   door are wanted; that would change a standing rule.
+
+- **Also built Dec 9, not from the list:** a "Next door" button on the
+  worker's walkbook (the first door still to do, then the ones to come back
+  to), and a notice to the worker when staff hand them a walkbook.
 
 ## Deliberately not taken
 

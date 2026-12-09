@@ -63,6 +63,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               Console
             </Link>
           )}
+          {books.length > 0 && (
+            <Link href={`/jobs/${job.id}/walkbooks/print${page > 1 ? `?page=${page}` : ""}`} className="btn-ghost">
+              Print
+            </Link>
+          )}
         </Masthead>
       }
     >

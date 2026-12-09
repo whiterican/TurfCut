@@ -4099,6 +4099,8 @@ body {
   /* A walk sheet runs over pages: the list breaks between doors, never inside one. */
   .list-card.walk-sheet { break-inside: auto; }
   .walk-sheet > li { break-inside: avoid; }
+  /* Printing a job's books together: each book starts its own sheet of paper. */
+  .walk-book + .walk-book { break-before: page; }
 }
 
 /* ---- Page transitions (components/PageTransition.tsx) ------------------ */

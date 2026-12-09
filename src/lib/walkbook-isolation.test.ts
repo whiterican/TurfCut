@@ -57,6 +57,7 @@ const IMPORTERS = [
   /^src\/app\/api\/cron\/purge-imports\/route\.ts$/, // the daily purge
   /^src\/app\/api\/field\/census-homes\/route\.ts$/, // a count of the organization's own doors inside a drawn turf (staff who see the Field map); nothing else is read
   /^src\/app\/jobs\/\[jobId\]\/walkbooks\/\[walkbookId\]\/page\.tsx$/,
+  /^src\/app\/jobs\/\[jobId\]\/walkbooks\/print\/page\.tsx$/, // every walkbook's sheet in one print job: the same staff, the same loader as the page above
   /^src\/app\/jobs\/\[jobId\]\/walkbooks\/console\/(page\.tsx|export\/route\.ts)$/,
 ];
 /** Comments out, so a rule reads code only. */

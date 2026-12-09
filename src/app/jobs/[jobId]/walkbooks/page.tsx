@@ -12,8 +12,8 @@ import { LocalTime } from "@/components/LocalTime";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
-import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction } from "./actions";
-import { CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction } from "./actions";
+import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -25,7 +25,7 @@ export const maxDuration = 60;
  * numbered walkbooks, hand each to a worker hired on the job. Anyone who can
  * see the field sees this page; those who run it make the changes.
  */
-const PAGE_SIZE = 25;
+const PAGE_SIZE = BOOKS_PER_PAGE;
 
 export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string }> }) {
   const { jobId } = await params;
@@ -34,7 +34,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const session = await requireArea("field", "read");
   // A file past its 30 days goes now, whether or not the daily deletion ran.
   await purgeExpiredForOrg(session.orgId);
-  const data = await loadJobWalkbooks(session.orgId, jobId);
+  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true });
   if (!data) notFound();
   const canEdit = canUse(session, "field");
   const { job, books, imports, hired } = data;
@@ -47,6 +47,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const settled = books.reduce((n, b) => n + b.progress.settled, 0);
   const signatures = books.reduce((n, b) => n + b.progress.signatures, 0);
   const handedOut = books.filter((b) => b.holder?.stillHired).length;
+  // What "Hand out the rest" would do right now, so the button can say it before it is pressed.
+  const plan = canEdit ? handOutPlan(books, hired) : [];
   const importLabel = (i: (typeof imports)[number]) => `${i.fileName} (${i.recordSource})`;
 
   return (
@@ -61,6 +63,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           {books.length > 0 && (
             <Link href={`/jobs/${job.id}/walkbooks/console`} className="btn-secondary">
               Console
+            </Link>
+          )}
+          {books.length > 0 && (
+            <Link href={`/jobs/${job.id}/walkbooks/print${page > 1 ? `?page=${page}` : ""}`} className="btn-ghost">
+              Walk sheets
             </Link>
           )}
         </Masthead>
@@ -85,6 +92,19 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           </dl>
         )}
         {books.length > 0 && <OutcomeLegend />}
+        {plan.length > 0 && (
+          <ActionButton
+            action={handOutRestAction}
+            fields={{ jobId: job.id }}
+            label={`Hand out ${plan.length} ${plan.length === 1 ? "walkbook" : "walkbooks"}`}
+            pendingLabel="Handing out…"
+            variant="btn-secondary"
+            confirm={{
+              text: handOutWords(plan),
+              label: "Hand them out",
+            }}
+          />
+        )}
         {books.length === 0 ? (
           <div className="empty-state">
             <p className="empty-state-title">No walkbooks yet</p>
@@ -254,6 +274,26 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     />
                     <p className="text-hint">Sends street, city, state and ZIP to the U.S. Census Bureau. Never names. Up to 1,000 a press.</p>
                   </div>
+                )}
+                {!i.purgedAt && i.firstWithoutPoint.length > 0 && (
+                  <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                      Not on the map yet<span className="sr-only">: {i.fileName}</span>
+                    </summary>
+                    <div className="space-y-2 border-t border-border p-3">
+                      <p className="text-muted-sm">These rows are still in walkbooks. If adding map points leaves one out, look for a typo in its street or ZIP.</p>
+                      <ul className="space-y-1 text-sm text-fg">
+                        {i.firstWithoutPoint.map((a) => (
+                          <li key={a.rowNumber} className="min-w-0 break-words">
+                            <span className="text-hint">Row {a.rowNumber}</span> {a.line1}{a.unit ? `, ${a.unit}` : ""}, {a.city}, {a.state} {a.zip}
+                          </li>
+                        ))}
+                      </ul>
+                      {i.withoutPoint > i.firstWithoutPoint.length && (
+                        <p className="text-hint">And {(i.withoutPoint - i.firstWithoutPoint.length).toLocaleString("en-US")} more.</p>
+                      )}
+                    </div>
+                  </details>
                 )}
                 {canEdit && !i.purgedAt && (
                   <ActionButton

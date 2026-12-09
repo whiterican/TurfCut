@@ -6,7 +6,8 @@
  * row each time it changes hands or is taken back; the newest row is who
  * holds it now.
  *
- * Lock order: the job's walkbooks (cutting), then a walkbook (assigning).
+ * Lock order: the job's walkbooks (cutting), then a walkbook (assigning),
+ * then the engagement it is handed to (`walkbook-worker:`).
  * Locks are keyed on ids as the database returns them (lower case), never
  * as they arrived, so "ABC…" and "abc…" can't take two different locks.
  *
@@ -25,7 +26,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { cutBooks, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { cutBooks, handOutPlan, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -191,7 +192,14 @@ export async function cutWalkbooks(actor: Staff, jobId: string, importId: string
  * Hands a walkbook to a worker hired on its job, or takes it back
  * (engagementId empty). A new row every time; nothing is overwritten.
  */
-export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engagementIdRaw: unknown, now = new Date()): Promise<{ ok: true; jobId: string; changed: boolean } | Fail> {
+export async function assignWalkbook(
+  actor: Staff,
+  walkbookIdRaw: string,
+  engagementIdRaw: unknown,
+  now = new Date(),
+  /** onlyIfFree (the bulk hand-out): never take a book from someone, never give a second book; such a pair is skipped, not refused. */
+  opts: { onlyIfFree?: boolean } = {}
+): Promise<{ ok: true; jobId: string; changed: boolean; skipped?: boolean } | Fail> {
   const walkbookId = String(walkbookIdRaw ?? "").trim().toLowerCase();
   if (!UUID_RE.test(walkbookId)) return { ok: false, reason: "Walkbook not found." };
   const engagementId = String(engagementIdRaw ?? "").trim().toLowerCase() || null;
@@ -202,9 +210,14 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
     if (!wb) return { ok: false as const, reason: "Walkbook not found." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true, createdAt: true } });
     if ((current?.engagementId ?? null) === engagementId) return { ok: true as const, jobId: wb.jobId, changed: false };
+    // Someone handed this book over since the plan was drawn: it stays where it is.
+    if (opts.onlyIfFree && current?.engagementId) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
     let toTell: string | null = null;
     if (engagementId) {
       const e = await tx.engagement.findFirst({ where: { id: engagementId, jobId: wb.jobId }, select: { status: true, worker: { select: { closedAt: true, profileId: true } } } });
+      // In the bulk hand-out a worker who left since the plan was drawn is passed over; the rest still get their books.
+      const left = !e || !(HIRED as readonly string[]).includes(e.status) || !!e.worker.closedAt;
+      if (left && opts.onlyIfFree) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
       if (!e || !(HIRED as readonly string[]).includes(e.status)) return { ok: false as const, reason: "Only workers hired on this job can hold its walkbooks." };
       if (e.worker.closedAt) return { ok: false as const, reason: "This worker has closed their account." };
       // Jurisdiction hard stop: handing out work freezes with scheduling.
@@ -212,15 +225,23 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
       if (!freeze.ok) return { ok: false as const, reason: `Handing out work is frozen: ${freeze.reasons.join(" ")}` };
       // Never a notice to oneself (a staff member who is also the worker).
       if (e.worker.profileId !== actor.profileId) toTell = e.worker.profileId;
+      // One hand-over to a worker's engagement at a time, whichever book it is (always taken after the book's own
+      // lock): the look for a book they already hold, and for an unread notice, are then one step with the insert.
+      await lock(tx, `walkbook-worker:${engagementId}`);
+      if (opts.onlyIfFree) {
+        const has = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT w."id" FROM "public"."Walkbook" w
+          WHERE w."jobId" = ${wb.jobId}::uuid
+            AND (SELECT a."engagementId" FROM "public"."WalkbookAssignment" a WHERE a."walkbookId" = w."id" ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 1) = ${engagementId}::uuid
+          LIMIT 1`;
+        if (has.length) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
+      }
     }
     // History reads newest-first by time: never stamp a row at or before the one it supersedes.
     const at = current && current.createdAt >= now ? new Date(current.createdAt.getTime() + 1) : now;
     await tx.walkbookAssignment.create({ data: { walkbookId, engagementId, actorId: actor.profileId, createdAt: at } });
     // The worker is told there is a book to walk: which job, never an address (the words are drawn when it is read).
     // One unread notice per job is enough: twenty books handed over are not twenty lines.
-    // Two books handed to one worker at the same moment each hold their own book's lock; this one makes the
-    // "is there an unread notice" look and the insert one step for that worker's job. Always taken after the book's.
-    if (toTell && engagementId) await lock(tx, `walkbook-notice:${engagementId}`);
     if (toTell && engagementId && !(await tx.notification.findFirst({ where: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, readAt: null }, select: { id: true } }))) {
       await tx.notification.create({ data: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, createdAt: at } });
     }
@@ -238,13 +259,41 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
   });
 }
 
+/**
+ * Hands out the books nobody holds, one each, to the hired workers who hold none (handOutPlan), at most
+ * HAND_OUT_AT_ONCE a press. Each hand-over is assignWalkbook's own, with its checks, its history row and its
+ * notice, and only if the book is still unheld and the worker still holds none when its turn comes: what another
+ * staff member did meanwhile is left alone and counted as skipped. The first refusal or failure stops the rest and
+ * is returned with how many were given before it, so the page can show what did happen.
+ */
+export async function handOutRest(actor: Staff, jobId: string, now = new Date()): Promise<{ ok: true; given: number; skipped: number; jobId: string; stopped: string | null } | Fail> {
+  const data = await loadJobWalkbooks(actor.orgId, jobId);
+  if (!data) return { ok: false, reason: "Job not found." };
+  const plan = handOutPlan(data.books, data.hired);
+  let given = 0;
+  let skipped = 0;
+  for (const { book, to } of plan) {
+    let r: Awaited<ReturnType<typeof assignWalkbook>>;
+    try {
+      r = await assignWalkbook(actor, book.id, to.engagementId, now, { onlyIfFree: true });
+    } catch (e) {
+      console.error("[walkbook hand-out] stopped part-way", e);
+      return { ok: true, given, skipped, jobId: data.job.id, stopped: "It stopped part-way. Press again for the rest." };
+    }
+    if (!r.ok) return { ok: true, given, skipped, jobId: data.job.id, stopped: r.reason };
+    if (r.changed) given++;
+    else if (r.skipped) skipped++;
+  }
+  return { ok: true, given, skipped, jobId: data.job.id, stopped: null };
+}
+
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
 
 
 /** Everything the job's walkbook page shows staff. */
-export async function loadJobWalkbooks(orgId: string, jobId: string) {
+export async function loadJobWalkbooks(orgId: string, jobId: string, opts: { /** Also list each file's first rows without a map point (the walkbooks page). */ unplaced?: boolean } = {}) {
   if (!UUID_RE.test(jobId)) return null;
   const job = await db().job.findFirst({ where: { id: jobId, orgId }, select: { id: true, title: true, status: true, type: true } });
   if (!job) return null;
@@ -276,7 +325,8 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
     })),
     db().engagement.findMany({
       where: { jobId, status: { in: [...HIRED] }, worker: { closedAt: null } },
-      orderBy: { createdAt: "asc" },
+      // The order they joined the job (applied, were invited, or claimed it); the id settles a tie the same way every time.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, worker: { select: { displayName: true } } },
     }),
     // Which states this job's doors are in (for the notices some states' rules call for). Addresses already deleted say nothing.
@@ -294,6 +344,25 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
     ? await db().importedAddress.groupBy({ by: ["importId"], where: { importId: { in: unpurged }, lat: null, state: { notIn: [...NEVER_GEOCODED] } }, _count: { _all: true } })
     : [];
   const noPoint = new Map(noPointRows.map((r) => [r.importId, r._count._all]));
+  // The first few of them per file, by row of the file, so staff can find the typo in their own copy. Staff only,
+  // like every address on this page; the address and its row number, no other column.
+  // Only where the page asks, and never for a file past its date (deleted yet or not).
+  const live = new Set(imports.filter((i) => !i.purgedAt && i.deleteAfter.getTime() > Date.now()).map((i) => i.id));
+  const noPointFiles = opts.unplaced ? [...noPoint.keys()].filter((id) => live.has(id)) : [];
+  // Each file's first rows come straight off its (importId, rowNumber) index: no sort of the whole file.
+  const firstWithout = noPointFiles.length
+    ? await db().$queryRaw<Array<{ importId: string; rowNumber: number; line1: string; unit: string | null; city: string; state: string; zip: string }>>(addressSql`
+        SELECT x."importId", x."rowNumber", x."line1", x."unit", x."city", x."state", x."zip"
+        FROM unnest(${noPointFiles}::uuid[]) AS i(id)
+        CROSS JOIN LATERAL (
+          SELECT a."importId", a."rowNumber", a."line1", a."unit", a."city", a."state", a."zip"
+          FROM "public"."ImportedAddress" a
+          WHERE a."importId" = i.id AND a."lat" IS NULL AND NOT (a."state" = ANY(${[...NEVER_GEOCODED]}::text[]))
+          ORDER BY a."rowNumber" LIMIT ${UNPLACED_SHOWN}
+        ) x ORDER BY x."importId", x."rowNumber"`)
+    : [];
+  const withoutBy = new Map<string, typeof firstWithout>();
+  for (const r of firstWithout) withoutBy.set(r.importId, [...(withoutBy.get(r.importId) ?? []), r]);
   const progress = await loadJobProgress(job.id, new Map(books.map((b) => [b.id, b._count.stops])));
   const held = await holders(books.map((b) => b.id));
   const engIds = [...new Set([...held.values()].map((h) => h.engagementId).filter((x): x is string => !!x))];
@@ -307,7 +376,7 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
-    imports: imports.map((i) => ({ ...i, withoutPoint: noPoint.get(i.id) ?? 0, unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
+    imports: imports.map((i) => ({ ...i, withoutPoint: noPoint.get(i.id) ?? 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
     books: books.map((b) => {
       const h = held.get(b.id);
       const e = h?.engagementId ? byEng.get(h.engagementId) : undefined;
@@ -325,7 +394,7 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
 }
 
 /** One walkbook for staff: its stops in order and who has held it. */
-export async function loadWalkbookForStaff(orgId: string, walkbookId: string) {
+export async function loadWalkbookForStaff(orgId: string, walkbookId: string, now = new Date()) {
   if (!UUID_RE.test(walkbookId)) return null;
   const wb = await db().walkbook.findFirst({
     where: { id: walkbookId, job: { orgId } },
@@ -335,7 +404,7 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string) {
       name: true,
       jobId: true,
       job: { select: { title: true } },
-      import: { select: { fileName: true, recordSource: true, purpose: true, license: true } },
+      import: { select: { fileName: true, recordSource: true, purpose: true, license: true, deleteAfter: true } },
       stops: { orderBy: { stopNumber: "asc" }, select: STOP_SELECT },
       assignments: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -346,9 +415,11 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string) {
   });
   if (!wb) return null;
   const states = await loadStopStates(wb.stops.map((s) => s.id));
+  const expired = !!wb.import && wb.import.deleteAfter.getTime() <= now.getTime();
   return {
     ...wb,
-    stops: wb.stops.map((s) => ({ id: s.id, stopNumber: s.stopNumber, ...flat(s.address), result: states.get(s.id) ?? UNVISITED })),
+    // A file past its date shows no address even if its deletion hasn't run yet: the 30 days are a promise, not a schedule.
+    stops: wb.stops.map((s) => ({ id: s.id, stopNumber: s.stopNumber, ...flat(expired ? null : s.address), result: states.get(s.id) ?? UNVISITED })),
     history: wb.assignments.map((a) => ({ id: a.id, at: a.createdAt, name: a.engagement?.worker.displayName ?? null })),
   };
 }
@@ -525,6 +596,9 @@ export async function geocodeImport(
   await db().auditEvent.create({ data: { actorId: actor.profileId, action: "address_import.geocoded", entityType: "AddressImport", entityId: own.id, metadata: { asked: batch.length, placed, next, done: left === 0, service: "census-geocoder" } } });
   return { ok: true, placed, unplaced: batch.length - placed, left, skippedStates, next };
 }
+
+/** How many of a file's addresses without a map point the walkbooks page lists. */
+const UNPLACED_SHOWN = 20;
 
 /** The most doors looked at for one area's count: past it, no number is given rather than a wrong one. */
 const MAX_AREA_DOORS = 20_000;

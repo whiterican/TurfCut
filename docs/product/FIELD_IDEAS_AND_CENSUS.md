@@ -81,7 +81,11 @@ Notes on the rest (Dec 9):
 
 - **Also built Dec 9, not from the list:** a "Next door" button on the
   worker's walkbook (the first door still to do, then the ones to come back
-  to), and a notice to the worker when staff hand them a walkbook.
+  to), a notice to the worker when staff hand them a walkbook, every walk
+  sheet of a job printed in one go ("Walk sheets", a walkbook to a sheet),
+  and "Hand out N walkbooks": the books nobody holds, one each, to the hired
+  workers who hold none, in the order they were hired. That order is stated
+  on the button and weighs nothing about a worker.
 
 ## Deliberately not taken
 

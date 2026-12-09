@@ -74,7 +74,7 @@ export async function handOutRestAction(_prev: ActionState, fd: FormData): Promi
   // Always: a press that only skipped or stopped still means the page's plan was out of date.
   changed(r.jobId);
   const n = `${r.given} ${r.given === 1 ? "walkbook" : "walkbooks"}`;
-  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was" : "were"} left as ${r.skipped === 1 ? "it was: it" : "they were: they"} changed while this ran.` : "";
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was" : "were"} left as ${r.skipped === 1 ? "it was" : "they were"}: things changed while this ran.` : "";
   if (r.stopped) return { ok: false, message: `${r.given ? `Handed out ${n}, then stopped` : "Nothing handed out"}: ${r.stopped}${meanwhile}` };
   return { ok: true, message: `${r.given ? `Handed out ${n}. Each is on its worker's phone now.` : "No change."}${meanwhile}` };
 }

@@ -158,7 +158,8 @@ export async function cutWalkbooks(actor: Staff, jobId: string, importId: string
       if (!imp) return { ok: false as const, reason: "Pick a file to cut from." };
       // Cutting and deleting a file's addresses take the same lock, in this order: the file's, then the job's.
       await lock(tx, `import:${imp.id}`);
-      const fresh = await tx.addressImport.findUnique({ where: { id: imp.id }, select: { purgedAt: true } });
+      const fresh = await tx.addressImport.findUnique({ where: { id: imp.id }, select: { purgedAt: true, deleteAfter: true } });
+      if (fresh && !fresh.purgedAt && fresh.deleteAfter.getTime() <= Date.now()) return { ok: false as const, reason: "This file is past its 30 days and is being deleted. Import it again to cut more walkbooks." };
       if (fresh?.purgedAt) return { ok: false as const, reason: "This file's data has been deleted. Its doors already on this job can't be told apart from new ones any more, so don't import it again for this job while its walkbooks are in use." };
       await lock(tx, `walkbooks:${job.id}`);
       // One rule, in SQL, for what is left to cut (and for the count the page shows): not on one of the job's books already, by id or as the same door from another file.
@@ -563,9 +564,11 @@ export async function geocodeImport(
   geocode: (rows: readonly GeocodeRow[]) => Promise<Map<number, GeocodePoint> | null> = geocodeAddresses
 ): Promise<{ ok: true; placed: number; unplaced: number; left: number; skippedStates: number; next: number } | Fail> {
   if (!UUID_RE.test(importId)) return { ok: false, reason: "File not found." };
-  const own = await db().addressImport.findFirst({ where: { id: importId.toLowerCase(), orgId: actor.orgId }, select: { id: true, purgedAt: true } });
+  const own = await db().addressImport.findFirst({ where: { id: importId.toLowerCase(), orgId: actor.orgId }, select: { id: true, purgedAt: true, deleteAfter: true } });
   if (!own) return { ok: false, reason: "File not found." };
   if (own.purgedAt) return { ok: false, reason: "This file's data has been deleted." };
+  // Past its date nothing of it leaves Turfcut, deleted yet or not.
+  if (own.deleteAfter.getTime() <= Date.now()) return { ok: false, reason: "This file is past its 30 days and is being deleted." };
   const missing = { importId: own.id, lat: null };
   // Where the last call stopped, unless it finished the file.
   let after = startAfter ?? 0;

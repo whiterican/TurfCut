@@ -378,6 +378,23 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const lateStops = live ? (await loadWalkbookForStaff(ORG, live.id, new Date(Date.now() + 31 * 86_400_000)))!.stops : [];
   check("a walkbook whose file is past its date shows staff no address, deleted yet or not", shownBefore && lateStops.length > 0 && lateStops.every((st) => st.purged && st.line1 === ""), { shownBefore, late: lateStops.slice(0, 2) });
 
+  // …and the same everywhere else, with the file really past its date and its deletion not yet run.
+  if (live) {
+    await assignWalkbook(owner, live.id, e1);
+    await p.addressImport.update({ select: { id: true }, where: { id: live.importId }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) } });
+    const stillStored = await p.importedAddress.count({ where: { importId: live.importId } });
+    const lateList = (await loadJobWalkbooks(ORG, job.id, { unplaced: true }))!.imports.find((i) => i.id === live.importId);
+    check("staff's not-on-the-map list shows no row of a file past its date", stillStored > 0 && !!lateList && lateList.firstWithoutPoint.length === 0, lateList?.firstWithoutPoint);
+    const lateConsole = (await loadConsole(ORG, job.id, parseConsoleQuery({ book: live.id })))!;
+    check("the console shows no address of a file past its date", lateConsole.stops.length > 0 && lateConsole.stops.every((st) => st.purged && st.line1 === ""), lateConsole.stops.slice(0, 2));
+    const lateEx = await loadExportRows(ORG, job.id, { outcome: null, bookId: live.id, holderId: null });
+    check("…nor the export: no address and no record ID", lateEx.ok && lateEx.rows.length > 0 && lateEx.rows.every((r) => !r.line1 && !r.sourceRecordId), lateEx.ok ? lateEx.rows.slice(0, 2) : lateEx);
+    const lateGeo = await geocodeImport(owner, live.importId, null, async () => { throw new Error("nothing may be sent"); });
+    check("…and none of it is sent for map points", !lateGeo.ok && /past its 30 days/.test(lateGeo.reason), lateGeo);
+    const lateCut = await cutWalkbooks(owner, job.id, live.importId, "5");
+    check("…or cut into new walkbooks", !lateCut.ok && /past its 30 days/.test(lateCut.reason), lateCut);
+  }
+
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });

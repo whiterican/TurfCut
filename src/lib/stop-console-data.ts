@@ -25,6 +25,7 @@ const stopsOf = (jobId: string) => Prisma.sql`
   FROM "public"."WalkbookStop" s
   JOIN "public"."Walkbook" w ON w."id" = s."walkbookId" AND w."jobId" = ${jobId}::uuid
   LEFT JOIN "public"."ImportedAddress" ia ON ia."id" = s."addressId"
+    AND EXISTS (SELECT 1 FROM "public"."AddressImport" f WHERE f."id" = ia."importId" AND f."deleteAfter" > now())
   LEFT JOIN LATERAL (
     SELECT o."id", o."outcome"::text AS outcome, o."createdAt"
     FROM "public"."StopOutcome" o WHERE o."stopId" = s."id"
@@ -208,7 +209,7 @@ export async function loadStopHistory(orgId: string, stopId: string, jobId?: str
       stopNumber: true,
       walkbook: { select: { id: true, number: true, name: true, jobId: true } },
       // Explicit fields: the file's other columns and its record ID are never read for the inspector. Null once the address is deleted.
-      address: { select: { line1: true, unit: true, city: true, state: true, zip: true } },
+      address: { select: { line1: true, unit: true, city: true, state: true, zip: true, import: { select: { deleteAfter: true } } } },
       outcomes: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: HISTORY_SHOWN + 1,
@@ -221,7 +222,8 @@ export async function loadStopHistory(orgId: string, stopId: string, jobId?: str
     id: stop.id,
     stopNumber: stop.stopNumber,
     book: stop.walkbook,
-    address: stop.address,
+    // Gone once deleted, and from the moment its file is past its date, deleted yet or not.
+    address: stop.address && stop.address.import.deleteAfter.getTime() > Date.now() ? { line1: stop.address.line1, unit: stop.address.unit, city: stop.address.city, state: stop.address.state, zip: stop.address.zip } : null,
     historyTruncated: stop.outcomes.length > HISTORY_SHOWN,
     history: stop.outcomes.slice(0, HISTORY_SHOWN).map((o) => ({
       id: o.id,

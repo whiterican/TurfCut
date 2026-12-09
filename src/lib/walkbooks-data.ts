@@ -24,7 +24,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { cutBooks, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrder } from "@/lib/walkbooks";
+import { cutBooks, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -160,14 +160,14 @@ export async function cutWalkbooks(actor: Staff, jobId: string, importId: string
       if (fresh?.purgedAt) return { ok: false as const, reason: "This file's data has been deleted. Its doors already on this job can't be told apart from new ones any more, so don't import it again for this job while its walkbooks are in use." };
       await lock(tx, `walkbooks:${job.id}`);
       // One rule, in SQL, for what is left to cut (and for the count the page shows): not on one of the job's books already, by id or as the same door from another file.
-      const free = await tx.$queryRaw<Array<{ id: string; line1: string; unit: string | null; zip: string }>>(addressSql`
-        SELECT a."id", a."line1", a."unit", a."zip" FROM "public"."ImportedAddress" a
+      const free = await tx.$queryRaw<Array<{ id: string; line1: string; unit: string | null; zip: string; lat: number | null; lng: number | null }>>(addressSql`
+        SELECT a."id", a."line1", a."unit", a."zip", a."lat", a."lng" FROM "public"."ImportedAddress" a
         WHERE a."importId" = ${imp.id}::uuid AND ${notOnJob(job.id)}`);
       const unused = await tx.importedAddress.count({ where: { importId: imp.id, stops: { none: { walkbook: { jobId: job.id } } } } });
       const repeats = unused - free.length;
       if (!free.length) return { ok: false as const, reason: "Every address in this file is already on one of this job's walkbooks." };
       const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
-      const books = cutBooks(walkOrder(free), per.value, (last._max.number ?? 0) + 1);
+      const books = cutBooks(walkOrderByMap(free), per.value, (last._max.number ?? 0) + 1);
       if (books[books.length - 1].number > MAX_BOOK_NUMBER) return { ok: false as const, reason: "That's more walkbooks than one job can hold. Use more stops per walkbook." };
       // Two statements however many books: ids are made here so the stops can name their book.
       const made = books.map((b) => ({ ...b, id: randomUUID() }));

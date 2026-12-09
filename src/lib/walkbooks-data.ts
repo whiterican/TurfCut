@@ -20,7 +20,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { addressSql, withVoterData } from "@/lib/voter-data-guard";
 import { boundsOf, GEOCODE_CHUNK, geocodeAddresses, insideRing, type GeocodePoint, type GeocodeRow } from "@/lib/census";
-import type { TurfPolygon } from "@/lib/field-day";
+import { readTurf, type TurfPolygon } from "@/lib/field-day";
 import { canScheduleShift, UUID_RE } from "@/lib/jobs";
 import { loadJobProgress, loadStopStates } from "@/lib/stop-outcomes-data";
 import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
@@ -145,8 +145,25 @@ const notOnJob = (jobId: string) => Prisma.sql`NOT EXISTS (
  * draft can be readied before it publishes, a closed job keeps working for
  * the people already hired), and only hired workers can be handed one.
  */
-export async function cutWalkbooks(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now = new Date()): Promise<{ ok: true; books: number; stops: number; repeats: number; jobId: string } | Fail> {
+export async function cutWalkbooks(
+  actor: Staff,
+  jobId: string,
+  importId: string,
+  perBookRaw: unknown,
+  now = new Date(),
+  /** A drawn area (the map's GeoJSON, as text): only the file's doors with a map point inside it are cut; the rest stay for a later cut. */
+  areaRaw: unknown = null
+): Promise<{ ok: true; books: number; stops: number; repeats: number; left: number; jobId: string } | Fail> {
   if (!UUID_RE.test(jobId)) return { ok: false, reason: "Job not found." };
+  let area: TurfPolygon | null = null;
+  if (typeof areaRaw === "string" && areaRaw.trim()) {
+    try {
+      area = readTurf(JSON.parse(areaRaw));
+    } catch {
+      area = null;
+    }
+    if (!area) return { ok: false, reason: "That area didn't come through. Draw it again." };
+  }
   if (!UUID_RE.test(importId)) return { ok: false, reason: "Pick a file to cut from." };
   // The lock is keyed on job.id as read back from the database, not on jobId as it arrived.
   const per = readStopsPerBook(perBookRaw);
@@ -164,12 +181,17 @@ export async function cutWalkbooks(actor: Staff, jobId: string, importId: string
       if (fresh?.purgedAt) return { ok: false as const, reason: "This file's data has been deleted. Its doors already on this job can't be told apart from new ones any more, so don't import it again for this job while its walkbooks are in use." };
       await lock(tx, `walkbooks:${job.id}`);
       // One rule, in SQL, for what is left to cut (and for the count the page shows): not on one of the job's books already, by id or as the same door from another file.
-      const free = await tx.$queryRaw<Array<{ id: string; line1: string; unit: string | null; zip: string; lat: number | null; lng: number | null }>>(addressSql`
+      const all = await tx.$queryRaw<Array<{ id: string; line1: string; unit: string | null; zip: string; lat: number | null; lng: number | null }>>(addressSql`
         SELECT a."id", a."line1", a."unit", a."zip", a."lat", a."lng" FROM "public"."ImportedAddress" a
         WHERE a."importId" = ${imp.id}::uuid AND ${notOnJob(job.id)}`);
       const unused = await tx.importedAddress.count({ where: { importId: imp.id, stops: { none: { walkbook: { jobId: job.id } } } } });
-      const repeats = unused - free.length;
-      if (!free.length) return { ok: false as const, reason: "Every address in this file is already on one of this job's walkbooks." };
+      const repeats = unused - all.length;
+      if (!all.length) return { ok: false as const, reason: "Every address in this file is already on one of this job's walkbooks." };
+      // With an area: only doors with a map point inside it. A door without a point can't be said to be inside.
+      const ring = area?.coordinates[0];
+      const free = ring ? all.filter((a) => a.lat !== null && a.lng !== null && insideRing(a.lng, a.lat, ring)) : all;
+      if (!free.length) return { ok: false as const, reason: "No door of this file with a map point is inside that area." };
+      const left = all.length - free.length;
       const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
       const books = cutBooks(walkOrderByMap(free), per.value, (last._max.number ?? 0) + 1);
       if (books[books.length - 1].number > MAX_BOOK_NUMBER) return { ok: false as const, reason: "That's more walkbooks than one job can hold. Use more stops per walkbook." };
@@ -178,9 +200,9 @@ export async function cutWalkbooks(actor: Staff, jobId: string, importId: string
       await tx.walkbook.createMany({ data: made.map((b) => ({ id: b.id, jobId: job.id, importId: imp.id, number: b.number, name: b.name, createdById: actor.profileId, createdAt: now })) });
       await tx.walkbookStop.createMany({ data: made.flatMap((b) => b.stops.map((s, i) => ({ walkbookId: b.id, addressId: s.id, stopNumber: i + 1 }))) });
       await tx.auditEvent.create({
-        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, stopsPerBook: per.value, firstNumber: books[0].number }, createdAt: now },
+        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, stopsPerBook: per.value, firstNumber: books[0].number, ...(area ? { insideDrawnArea: true, leftForLater: left } : {}) }, createdAt: now },
       });
-      return { ok: true as const, books: books.length, stops: free.length, repeats, jobId: job.id };
+      return { ok: true as const, books: books.length, stops: free.length, repeats, left, jobId: job.id };
     },
     { timeout: 30_000 }
   );
@@ -381,7 +403,16 @@ export async function takeBackFromLeft(actor: Staff, jobId: string, now = new Da
 
 
 /** Everything the job's walkbook page shows staff. */
-export async function loadJobWalkbooks(orgId: string, jobId: string, opts: { /** Also list each file's first rows without a map point (the walkbooks page). */ unplaced?: boolean } = {}) {
+export async function loadJobWalkbooks(
+  orgId: string,
+  jobId: string,
+  opts: {
+    /** Also list each file's first rows without a map point (the walkbooks page). */
+    unplaced?: boolean;
+    /** Also give, per file, the map points of its doors still to cut (the page's "inside an area" map): points only, no address. */
+    cutPoints?: boolean;
+  } = {}
+) {
   if (!UUID_RE.test(jobId)) return null;
   const job = await db().job.findFirst({ where: { id: jobId, orgId }, select: { id: true, title: true, status: true, type: true } });
   if (!job) return null;
@@ -449,6 +480,20 @@ export async function loadJobWalkbooks(orgId: string, jobId: string, opts: { /**
           ORDER BY a."rowNumber" LIMIT ${UNPLACED_SHOWN}
         ) x ORDER BY x."importId", x."rowNumber"`)
     : [];
+  // Dots for the cut-by-area map: where a file's uncut doors are. Latitude and longitude only, capped per file.
+  const toCutFiles = opts.cutPoints ? imports.filter((i) => live.has(i.id) && (leftBy.get(i.id) ?? 0) > 0).map((i) => i.id) : [];
+  const cutPointRows = toCutFiles.length
+    ? await db().$queryRaw<Array<{ importId: string; lat: number; lng: number }>>(addressSql`
+        SELECT x."importId", x."lat", x."lng"
+        FROM unnest(${toCutFiles}::uuid[]) AS i(id)
+        CROSS JOIN LATERAL (
+          SELECT a."importId", a."lat", a."lng" FROM "public"."ImportedAddress" a
+          WHERE a."importId" = i.id AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL AND ${notOnJob(job.id)}
+          ORDER BY a."rowNumber" LIMIT ${CUT_POINTS_SHOWN + 1}
+        ) x`)
+    : [];
+  const cutPointsBy = new Map<string, Array<{ lat: number; lng: number }>>();
+  for (const r of cutPointRows) cutPointsBy.set(r.importId, [...(cutPointsBy.get(r.importId) ?? []), { lat: r.lat, lng: r.lng }]);
   const withoutBy = new Map<string, typeof firstWithout>();
   for (const r of firstWithout) withoutBy.set(r.importId, [...(withoutBy.get(r.importId) ?? []), r]);
   const progress = await loadJobProgress(job.id, new Map(books.map((b) => [b.id, b._count.stops])));
@@ -465,7 +510,7 @@ export async function loadJobWalkbooks(orgId: string, jobId: string, opts: { /**
     states: stateRows.map((r) => r.state),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
-    imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: i.purgedAt || live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
+    imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: i.purgedAt || live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
     books: books.map((b) => {
       const h = held.get(b.id);
       const e = h?.engagementId ? byEng.get(h.engagementId) : undefined;
@@ -690,6 +735,8 @@ export async function geocodeImport(
   return { ok: true, placed, unplaced: batch.length - placed, left, skippedStates, next };
 }
 
+/** How many of a file's uncut doors the cut-by-area map dots. */
+const CUT_POINTS_SHOWN = 1500;
 /** How many of a file's addresses without a map point the walkbooks page lists. */
 const UNPLACED_SHOWN = 20;
 

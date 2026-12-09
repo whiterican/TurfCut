@@ -417,6 +417,27 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("two splits at once: one goes through, the other finds nothing left to move", twoAtOnce.filter((r) => r.ok).length === 1 && !!lost && !lost.ok && /Pick a stop/.test(lost.reason) && halfA.map((x) => x.stopNumber).join() === "1,2" && halfC.map((x) => x.stopNumber).join() === "1,2", twoAtOnce);
   check("…and every door is still in exactly one of the three books", JSON.stringify([...halfA, ...halfC, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
 
+  // --- Cut only the doors inside a drawn area ---
+  const areaFile = await importAddresses(owner, META, "address,city,state,zip,lat,lng\n1 In St,Denver,CO,80202,39.7500,-104.9900\n2 In St,Denver,CO,80202,39.7502,-104.9902\n9 Out St,Denver,CO,80202,39.9000,-104.5000\n5 Nowhere St,Denver,CO,80202,,\n");
+  if (!areaFile.ok) throw new Error(`the area file didn't import: ${JSON.stringify(areaFile)}`);
+  const box = (w: number, s2: number, e: number, n2: number) => JSON.stringify({ type: "Polygon", coordinates: [[[w, s2], [e, s2], [e, n2], [w, n2], [w, s2]]] });
+  const pts = (await loadJobWalkbooks(ORG, job.id, { cutPoints: true }))!.imports.find((i) => i.id === areaFile.importId)!;
+  check("the cut map is given the points of the file's uncut doors and nothing else about them", pts.cutPoints.length === 3 && pts.cutPoints.every((c) => Object.keys(c).sort().join() === "lat,lng") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.cutPoints.length === 0), pts.cutPoints);
+  for (const bad of ["{", "[]", JSON.stringify({ type: "Polygon", coordinates: [[[0, 0], [1, 1]]] }), "missing"]) {
+    const r = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), bad);
+    check(`an area that isn't a drawn shape (${bad.slice(0, 12)}) is refused, never read as "the whole file"`, !r.ok && /Draw it again/.test(r.reason), r);
+  }
+  const emptyArea = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), box(-100, 30, -99, 31));
+  check("an area with none of the file's doors in it cuts nothing", !emptyArea.ok && /inside that area/.test(emptyArea.reason) && (await p.walkbook.count({ where: { importId: areaFile.importId } })) === 0, emptyArea);
+  const areaCut = await cutWalkbooks(owner, job.id, areaFile.importId, "50", new Date(), box(-104.995, 39.745, -104.985, 39.755));
+  const areaBook = await p.walkbook.findFirst({ where: { importId: areaFile.importId }, select: { id: true } });
+  const areaStops = areaBook ? (await loadWalkbookForStaff(ORG, areaBook.id))!.stops.map((st) => st.line1).sort() : [];
+  check("a drawn area cuts only the doors inside it; the one outside and the one without a point are left", areaCut.ok && areaCut.stops === 2 && areaCut.left === 2 && areaCut.books === 1 && areaStops.join() === "1 In St,2 In St", { areaCut, areaStops });
+  check("…and they are still there for a later cut", (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === areaFile.importId)?.unassigned === 2);
+  const restCut = await cutWalkbooks(owner, job.id, areaFile.importId, "50");
+  check("a cut with no area takes the rest, point or no point", restCut.ok && restCut.stops === 2 && restCut.left === 0, restCut);
+  check("the audit says the cut was by area", ((await p.auditEvent.findFirst({ where: { action: "walkbook.cut", entityId: job.id, metadata: { path: ["importId"], equals: areaFile.importId } }, orderBy: { createdAt: "asc" } }))?.metadata as { insideDrawnArea?: boolean; leftForLater?: number })?.insideDrawnArea === true);
+
   // --- Take back from people who left ---
   const tb = (await loadJobWalkbooks(ORG, job.id))!;
   const e0Books = tb.books.filter((bk) => bk.holder?.engagementId === e0).map((bk) => bk.id);

@@ -47,12 +47,16 @@ export async function importAddressesAction(_prev: WalkbookFormState, fd: FormDa
 
 export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData): Promise<WalkbookFormState> {
   const actor = await staff();
-  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook")));
+  // "Only doors inside an area I draw": the map's drawing travels as text. Ticked with nothing drawn is a mistake, never a whole-file cut.
+  const area = fd.get("inArea") === "on" ? str(fd, "turfArea") : null;
+  if (area === "") return { ok: false, message: "Draw the area first: tap the map at three or more corners.", errors: {} };
+  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area));
   if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
   changed(r.jobId);
   const repeats = r.repeats ? ` ${r.repeats.toLocaleString("en-US")} ${r.repeats === 1 ? "address was" : "addresses were"} already on this job's walkbooks and left out.` : "";
-  return { ok: true, message: `Cut ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "stop" : "stops"} into ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"}.${repeats}`, errors: {} };
+  const left = r.left ? ` ${r.left.toLocaleString("en-US")} outside the area or without a map point ${r.left === 1 ? "is" : "are"} left for a later cut.` : "";
+  return { ok: true, message: `Cut ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "stop" : "stops"} into ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"}.${repeats}${left}`, errors: {} };
 }
 
 export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Promise<ActionState> {

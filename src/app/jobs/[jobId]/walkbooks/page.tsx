@@ -34,7 +34,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const session = await requireArea("field", "read");
   // A file past its 30 days goes now, whether or not the daily deletion ran.
   await purgeExpiredForOrg(session.orgId);
-  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true });
+  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true, cutPoints: canUse(session, "field") });
   if (!data) notFound();
   const canEdit = canUse(session, "field");
   const { job, books, imports, hired } = data;
@@ -232,7 +232,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       {canEdit && imports.length > 0 && (
         <section className="section">
           <h2 className="section-title">Cut walkbooks</h2>
-          <WalkbookCut jobId={job.id} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned }))} />
+          <WalkbookCut jobId={job.id} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
         </section>
       )}
 

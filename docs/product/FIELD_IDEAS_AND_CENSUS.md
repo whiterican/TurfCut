@@ -87,8 +87,9 @@ Notes on the rest (Dec 9):
   workers who hold none, in the order they were hired. That order is stated
   on the button and weighs nothing about a worker.
 - **A second pass (Dec 9).** Once a walkbook has no blank door and none
-  to come back to, the worker's "Next door" button offers the doors where
-  nobody was home, one after the other, going round. Nothing is re-cut and
+  to come back to, the worker is told every door has an outcome and how
+  many were not home, and a quieter "Try again" button offers those doors
+  one after the other, going round. Nothing is re-cut and
   no door changes book.
 - **Take back from people who left (Dec 9).** One press takes back every
   walkbook held by someone no longer hired on the job, so it can be handed

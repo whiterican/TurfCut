@@ -248,5 +248,11 @@ describe("the next door", () => {
     // Someone answered this time: what the phone saved counts, and the door is no longer offered.
     expect(nextToDo(stops, new Map([...settled, ["a", { outcome: "DONE" }]]))?.stop.id).toBe("c");
     expect(nextToDo(stops, new Map([...settled, ["a", { outcome: "DONE" }], ["c", { outcome: "MOVED_VACANT" }]]))).toBeNull();
+    // Only one such door: it is offered again, even right after itself (there is no other to go on to).
+    const one = [door("x", "NOT_HOME"), door("y", "DONE")];
+    expect(nextToDo(one, new Map(), "x")?.stop.id).toBe("x");
+    // The last come-back was just settled: the second pass goes on from there, to the nearest door after it.
+    expect(nextToDo(stops, settled, "d")?.stop.id).toBe("a");
+    expect(nextToDo([door("a", "NOT_HOME"), door("b", "COME_BACK"), door("c", "NOT_HOME")], new Map([["b", { outcome: "DONE" }]]), "b")?.stop.id).toBe("c");
   });
 });

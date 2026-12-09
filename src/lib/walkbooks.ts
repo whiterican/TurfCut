@@ -538,6 +538,19 @@ export type SourceSystem = (typeof SOURCE_SYSTEMS)[number]["value"];
 /** Arizona law limits voter-list data to political use and bars posting it online (A.R.S. 16-168); an Arizona file needs its own acknowledgement. */
 export const NEEDS_STATE_ACK = ["AZ"] as const;
 
+/**
+ * States whose voter-data rules limit polling that uses the data. California (2 CCR § 19004) bars "any survey of
+ * opinions of voters" outside the purposes § 19003 permits, by any medium, a door included. A file with these
+ * addresses, and a poll on a job whose walkbooks have them, gets a notice (docs/compliance/
+ * VOTER_DATA_AND_POLLING_LEGAL_NOTES.md). A notice, not a block: whether a poll fits a permitted purpose is the
+ * organization's to judge, and this is not legal advice.
+ */
+export const POLL_NOTICE_STATES = ["CA"] as const;
+export const pollNoticeStates = (states: readonly string[]): string[] => states.filter((s) => (POLL_NOTICE_STATES as readonly string[]).includes(s));
+/** The notice's words, the same wherever it shows. */
+export const CALIFORNIA_POLL_NOTICE =
+  "California limits what voter registration data may be used for (Cal. Code Regs. tit. 2, §§ 19003 and 19004): election, scholarly, journalistic, political or governmental purposes. It bars any survey of voters' opinions outside those purposes, at a door as much as by phone. A poll that uses these addresses has to serve one of them. This is a notice, not legal advice.";
+
 export interface ImportMeta {
   fileName: string;
   recordSource: string;

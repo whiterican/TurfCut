@@ -16,6 +16,9 @@ import {
   splitHouseNumber,
   validateImportMeta,
   walkOrder,
+  CALIFORNIA_POLL_NOTICE,
+  POLL_NOTICE_STATES,
+  pollNoticeStates,
 } from "@/lib/walkbooks";
 
 describe("parseCsv", () => {
@@ -406,5 +409,20 @@ describe("final review: headers", () => {
     const r = readAddressFile(`${",".repeat(600)}\n${",".repeat(600)}\n`);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toMatch(/columns/);
+  });
+});
+
+describe("the California poll notice", () => {
+  it("is called for by California addresses and by no other state today", () => {
+    expect(pollNoticeStates(["CO", "CA", "AZ"])).toEqual(["CA"]);
+    expect(pollNoticeStates(["AZ", "NH", "CO"])).toEqual([]);
+    expect(POLL_NOTICE_STATES).toEqual(["CA"]);
+  });
+  it("names the rule, what it bars and that it is not legal advice; a file reports its states for it", () => {
+    expect(CALIFORNIA_POLL_NOTICE).toMatch(/§§ 19003 and 19004/);
+    expect(CALIFORNIA_POLL_NOTICE).toMatch(/survey of voters' opinions/);
+    expect(CALIFORNIA_POLL_NOTICE).toMatch(/not legal advice/);
+    const r = readAddressFile("address,city,state,zip\n1 Main St,Fresno,CA,93701\n2 Oak St,Denver,CO,80203\n");
+    expect(r.ok && pollNoticeStates(r.file.states)).toEqual(["CA"]);
   });
 });

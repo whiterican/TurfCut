@@ -2,7 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { importAddressesAction, type WalkbookFormState } from "@/app/jobs/[jobId]/walkbooks/actions";
-import { MAX_FILE_BYTES, MAX_ROWS, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, SOURCE_SYSTEMS, type AddressFile } from "@/lib/walkbooks";
+import { CALIFORNIA_POLL_NOTICE, MAX_FILE_BYTES, MAX_ROWS, NEEDS_STATE_ACK, pollNoticeStates, readAddressFile, RETENTION_DAYS, SOURCE_SYSTEMS, type AddressFile } from "@/lib/walkbooks";
 import { PendingButton } from "@/components/PendingButton";
 
 const initial: WalkbookFormState = { ok: false, message: "", errors: {} };
@@ -119,6 +119,11 @@ export function WalkbookImport({ jobId }: { jobId: string }) {
               </label>
               {err("ackAZ")}
             </>
+          )}
+          {pollNoticeStates(preview.file.states).includes("CA") && (
+            <p role="note" className="rounded-[var(--radius-inner)] border border-border bg-surface p-3 text-sm text-fg">
+              <span className="font-semibold">This file has California addresses.</span> {CALIFORNIA_POLL_NOTICE}
+            </p>
           )}
           <PendingButton pendingLabel="Importing…" doneLabel="Imported" result={state.message ? state : null}>
             Import {preview.file.rows.length.toLocaleString("en-US")} {preview.file.rows.length === 1 ? "address" : "addresses"}

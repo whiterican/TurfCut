@@ -368,8 +368,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   // --- A file past its date shows no address on a staff walkbook, even before its deletion has run ---
   const live = await p.walkbook.findFirst({ where: { jobId: job.id, import: { purgedAt: null }, stops: { some: { addressId: { not: null } } } }, select: { id: true, importId: true } });
   const shownBefore = live ? (await loadWalkbookForStaff(ORG, live.id))!.stops.some((st) => !st.purged && st.line1) : false;
-  if (live) await p.addressImport.update({ where: { id: live.importId }, data: { deleteAfter: new Date(Date.now() - 60_000) }, select: { id: true } });
-  const lateStops = live ? (await loadWalkbookForStaff(ORG, live.id))!.stops : [];
+  const lateStops = live ? (await loadWalkbookForStaff(ORG, live.id, new Date(Date.now() + 31 * 86_400_000)))!.stops : [];
   check("a walkbook whose file is past its date shows staff no address, deleted yet or not", shownBefore && lateStops.length > 0 && lateStops.every((st) => st.purged && st.line1 === ""), { shownBefore, late: lateStops.slice(0, 2) });
 
   await p.$disconnect();

@@ -384,7 +384,7 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
 }
 
 /** One walkbook for staff: its stops in order and who has held it. */
-export async function loadWalkbookForStaff(orgId: string, walkbookId: string) {
+export async function loadWalkbookForStaff(orgId: string, walkbookId: string, now = new Date()) {
   if (!UUID_RE.test(walkbookId)) return null;
   const wb = await db().walkbook.findFirst({
     where: { id: walkbookId, job: { orgId } },
@@ -405,7 +405,7 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string) {
   });
   if (!wb) return null;
   const states = await loadStopStates(wb.stops.map((s) => s.id));
-  const expired = !!wb.import && wb.import.deleteAfter.getTime() <= Date.now();
+  const expired = !!wb.import && wb.import.deleteAfter.getTime() <= now.getTime();
   return {
     ...wb,
     // A file past its date shows no address even if its deletion hasn't run yet: the 30 days are a promise, not a schedule.

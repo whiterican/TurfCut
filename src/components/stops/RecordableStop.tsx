@@ -68,6 +68,18 @@ export function RecordableStop({
     if (open) (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus();
   }, [open]);
 
+  // A tap on this stop's pin on the map (the page's hash becomes this stop): open the panel and bring it into view.
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash !== `#stop-${fromServer.id}`) return;
+      setOpen(true);
+      rowRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [fromServer.id]);
+
   const fields: FieldSpec[] = chosen ? fieldsFor(jobType, chosen) : [];
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,7 +117,7 @@ export function RecordableStop({
   const panelId = `rec-${stop.id}`;
 
   return (
-    <li className="relative">
+    <li ref={rowRef} id={`stop-${fromServer.id}`} className="relative scroll-mt-24">
       <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(stop) }} />
       <span role="status" className="sr-only">{savedNote ? (unsent ? `Stop ${stop.stopNumber} saved on this phone. It will be sent when there is signal.` : `Stop ${stop.stopNumber} saved.`) : ""}</span>
       <div className="flex min-h-16 items-center gap-1 py-2 pl-3 pr-2">

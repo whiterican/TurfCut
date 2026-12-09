@@ -12,6 +12,8 @@ export interface MapPin {
   lng: number;
   color: string;
   label: string;
+  /** An element on the page this pin stands for: tapping the pin goes to it (a walkbook's stop opens its panel). */
+  target?: string;
 }
 
 /** Map colours follow the theme tokens (accent fill, link-coloured outline), read when drawing. */
@@ -231,9 +233,14 @@ export function TurfMap({
     }
     for (const pin of pins) {
       // bubblingMouseEvents: tapping a pin shows its label, it doesn't drop another pin.
-      L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable })
+      const marker = L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable })
         .bindTooltip(tip(pin.label))
         .addTo(layer.current);
+      // The page listens for the hash (a stop opens itself); set again even when it is already this one.
+      if (pin.target && !editable) marker.on("click", () => {
+        if (window.location.hash === `#${pin.target}`) window.dispatchEvent(new HashChangeEvent("hashchange"));
+        else window.location.hash = pin.target!;
+      });
     }
   }, [points, stage, ready, editable, dayTurf, pins, dayTurfLabel, area]);
 

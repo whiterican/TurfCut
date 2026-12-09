@@ -61,6 +61,8 @@ export const LIMITS = {
   "stop-sync": { max: 12, windowMs: 60_000 },
   /** Counts of homes in a drawn area per organization per minute (each asks the Census Bureau's service). */
   census: { max: 20, windowMs: 60_000 },
+  /** Requests to place a file's addresses on the map per organization per hour (each sends up to 1,000 addresses to the Census geocoder). */
+  "census-geocode": { max: 40, windowMs: 60 * 60_000 },
   /** Address files per organization per day (W1): each is up to 2 MB read and stored. */
   "address-file": { max: 40, windowMs: 24 * 60 * 60_000 },
 } as const satisfies Record<string, Limit>;

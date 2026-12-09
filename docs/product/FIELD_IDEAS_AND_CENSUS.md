@@ -14,7 +14,7 @@ name), and it gets read the same way.
 
 - **Can:** how many housing units and people each census block had in 2020,
   the blocks' shapes, and a geocoder that turns an address into a map point.
-  All live, free, no key for the two services used here.
+  All live and free, with no key for the block counts or the geocoder.
 - **Cannot:** addresses or anything about a household. The Census Bureau never
   publishes them (Title 13). So Census data can size and plan turf, and put
   points on a map; the list of doors still comes from a file the organization
@@ -28,21 +28,26 @@ name), and it gets read the same way.
 On the Field map's Assign turf panel, "Count homes here" asks the Census
 Bureau's TIGERweb service for the 2020 blocks around the drawing and adds up
 the housing units of the blocks whose centre is inside it: "About 1,186 homes
-· 30 walkbooks of 40 · 2020 Census". Only the drawing's bounding box leaves
-Turfcut. `src/lib/census.ts`, `POST /api/field/census-homes`.
+· 20 walkbooks of 60 · 2020 Census" (60 is the cut form's default size).
+Only the corners of a box around the drawing leave Turfcut. `src/lib/census.ts`, `POST /api/field/census-homes`.
 
-## Next with the Census (each needs Caden's yes)
+## Built next: map points for a file that has none
 
-1. **Map points for a file that has none.** Send a file's addresses (street,
-   city, state, ZIP; never names or other columns) to the Census geocoder and
-   store the points, so every walkbook gets a map and a better walking order.
-   The decision: addresses from a voter file leave Turfcut for a U.S.
-   government service.
-2. **Census block on each address.** The geocoder returns the block. Cutting
+Caden said yes on Dec 8. On a file's card, "Add map points" sends the
+addresses that have no point to the Census Bureau's batch geocoder, up to 1,000
+a press, and stores the points it finds. What is sent: a row number, street,
+city, state and ZIP. Never a name, a unit, a record ID, another column or an
+app id. **Arizona addresses are never sent** (A.R.S. 16-168 F bars providing
+voter-list data over the internet). Addresses the service can't find are
+counted and left without a point. `geocodeImport` in `walkbooks-data.ts`.
+
+## Next with the Census
+
+1. **Census block on each address.** The geocoder returns the block. Cutting
    walkbooks block by block keeps a book on one side of a street grid.
-3. **Coverage.** Homes the Census counts in a turf against doors on the
+2. **Coverage.** Homes the Census counts in a turf against doors on the
    job's walkbooks there: "412 of about 1,186 homes are on a walkbook".
-4. **Count while drawing.** The number updates as corners are added, with a
+3. **Count while drawing.** The number updates as corners are added, with a
    time estimate (see DoorLine below).
 
 ## Ideas worth taking, in the order I would build them

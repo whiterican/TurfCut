@@ -10,8 +10,8 @@ import { readTurf, type TurfPolygon } from "@/lib/field-day";
  * list of doors: that still comes from a file the organization brings.
  *
  * The service is TIGERweb's "2020 Census Blocks" layer (no key). Only the
- * area's bounding box is sent: no address, no person, nothing of the app's own
- * data. A block counts when its centre point is inside the drawn area, so a
+ * corners of a box around the drawing are sent: no address, no person. A
+ * block counts when its centre point is inside the drawn area, so a
  * block cut by the line is counted whole or not at all: an estimate, said as one.
  */
 export const CENSUS_BLOCKS_URL = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Tracts_Blocks/MapServer/2/query";
@@ -19,19 +19,19 @@ export const CENSUS_BLOCKS_URL = "https://tigerweb.geo.census.gov/arcgis/rest/se
 export const CENSUS_YEAR = 2020;
 /** A drawn area wider or taller than this (in degrees: about 14 miles north to south) is not a turf; asking would be thousands of blocks. */
 export const CENSUS_MAX_SPAN = 0.2;
-/** Blocks asked for at once; the service says when there were more. */
+/** Blocks asked for at once; the service says when there were more, and the next page is asked for. */
 const PAGE = 2000;
+/** Pages asked for at most: past this the answer is said to be partial. */
+const MAX_PAGES = 5;
 
 export interface CensusBlock {
   geoid: string;
   homes: number;
-  people: number;
   lat: number;
   lon: number;
 }
 export interface HomesEstimate {
   homes: number;
-  people: number;
   /** Blocks whose centre is inside the area. */
   blocks: number;
   /** The service held some blocks back: the true number is higher. */
@@ -57,14 +57,18 @@ export function readCountArea(v: unknown): { ok: true; turf: TurfPolygon; box: B
   return { ok: true, turf, box };
 }
 
-export function censusBlocksQuery(box: Box): string {
+export function censusBlocksQuery(box: Box, offset = 0): string {
   const q = new URLSearchParams({
     geometry: [box.west, box.south, box.east, box.north].map((n) => n.toFixed(6)).join(","),
     geometryType: "esriGeometryEnvelope",
     inSR: "4326",
     spatialRel: "esriSpatialRelIntersects",
-    outFields: "GEOID,HU100,POP100,CENTLAT,CENTLON",
+    // Housing units and the block's centre: nothing about the people who live there (rule 4).
+    outFields: "GEOID,HU100,CENTLAT,CENTLON",
     returnGeometry: "false",
+    // A fixed order, so pages don't overlap or skip.
+    orderByFields: "GEOID",
+    resultOffset: String(offset),
     resultRecordCount: String(PAGE),
     f: "json",
   });
@@ -79,12 +83,13 @@ export function parseCensusBlocks(body: unknown): { blocks: CensusBlock[]; more:
   for (const f of b.features) {
     const a = (f as { attributes?: Record<string, unknown> } | null)?.attributes;
     if (!a) continue;
-    const homes = Number(a.HU100);
-    const people = Number(a.POP100);
-    const lat = Number(a.CENTLAT);
-    const lon = Number(a.CENTLON);
-    if (typeof a.GEOID !== "string" || !Number.isInteger(homes) || homes < 0 || !Number.isInteger(people) || people < 0 || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    blocks.push({ geoid: a.GEOID, homes, people, lat, lon });
+    // A missing value is not a zero: Number(null) and Number("") are both 0.
+    const num = (v: unknown) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN);
+    const homes = num(a.HU100);
+    const lat = num(a.CENTLAT);
+    const lon = num(a.CENTLON);
+    if (typeof a.GEOID !== "string" || !Number.isInteger(homes) || homes < 0 || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    blocks.push({ geoid: a.GEOID, homes, lat, lon });
   }
   return { blocks, more: b.exceededTransferLimit === true };
 }
@@ -104,14 +109,12 @@ export function insideRing(lon: number, lat: number, ring: ReadonlyArray<readonl
 export function estimateHomes(turf: TurfPolygon, blocks: readonly CensusBlock[], more = false): HomesEstimate {
   const seen = new Set<string>();
   let homes = 0;
-  let people = 0;
   for (const b of blocks) {
     if (seen.has(b.geoid) || !insideRing(b.lon, b.lat, turf.coordinates[0])) continue;
     seen.add(b.geoid);
     homes += b.homes;
-    people += b.people;
   }
-  return { homes, people, blocks: seen.size, partial: more, year: CENSUS_YEAR };
+  return { homes, blocks: seen.size, partial: more, year: CENSUS_YEAR };
 }
 
 /** How many walkbooks that many homes is worth, at a given size of book. */
@@ -121,14 +124,120 @@ export const booksFor = (homes: number, perBook: number): number => (homes > 0 &
  * Asks the Census Bureau for the blocks around a drawn area and adds up the ones inside it. `null` when the service
  * didn't answer in time or answered something unreadable: the caller says so; nothing is guessed.
  */
-export async function countHomes(turf: TurfPolygon, fetcher: typeof fetch = fetch, timeoutMs = 10_000): Promise<HomesEstimate | null> {
+export async function countHomes(turf: TurfPolygon, fetcher: typeof fetch = fetch, timeoutMs = 12_000): Promise<HomesEstimate | null> {
+  const ctrl = new AbortController();
+  // One clock for all the pages.
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const box = boundsOf(turf);
+    const blocks: CensusBlock[] = [];
+    let more = false;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const res = await fetcher(censusBlocksQuery(box, page * PAGE), { signal: ctrl.signal, headers: { accept: "application/json" }, cache: "no-store" });
+      if (!res.ok) return null;
+      const parsed = parseCensusBlocks(await res.json().catch(() => null));
+      if (!parsed) return null;
+      blocks.push(...parsed.blocks);
+      more = parsed.more;
+      if (!more) break;
+    }
+    return estimateHomes(turf, blocks, more);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---- Map points for addresses: the Census geocoder -------------------------------------------- */
+
+/**
+ * The Census Bureau's batch geocoder: a CSV of addresses in, the same rows back with a map point where it found
+ * the address. What is sent is a row number, the street line, city, state and ZIP, and nothing else: never a name,
+ * a unit, a record ID or any other column of the file, and never the app's own ids (the row number means nothing
+ * outside the request that carries it).
+ */
+export const CENSUS_GEOCODER_URL = "https://geocoding.geo.census.gov/geocoder/locations/addressbatch";
+/** Addresses in one request. The service takes 10,000 but is slow (ten seconds before the first row); this many fits one press of the button. */
+export const GEOCODE_CHUNK = 1000;
+
+export interface GeocodeRow {
+  line1: string;
+  city: string;
+  state: string;
+  zip: string;
+}
+export interface GeocodePoint {
+  lat: number;
+  lng: number;
+}
+
+const csvCell = (v: string) => `"${v.replace(/[\r\n]+/g, " ").replace(/"/g, '""')}"`;
+
+/** The request's file: one line per address, numbered from 0 in the order given. No header line (the service would read it as an address). */
+export function geocodeCsv(rows: readonly GeocodeRow[]): string {
+  return rows.map((r, i) => [String(i), csvCell(r.line1), csvCell(r.city), csvCell(r.state), csvCell(r.zip)].join(",")).join("\n") + "\n";
+}
+
+/** One CSV line into its cells (quoted cells may hold commas and doubled quotes). */
+function cells(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quoted) {
+      if (c === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cur += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+/**
+ * Reads the service's answer: row number -> point, for rows it matched. A row it couldn't place ("No_Match"), was
+ * unsure of ("Tie"), or answered with anything that isn't a point in the United States' range, is simply absent.
+ * Row numbers outside 0..count-1 are ignored, so an answer can never write to a row that wasn't asked about.
+ */
+export function parseGeocodeBatch(text: string, count: number): Map<number, GeocodePoint> {
+  const out = new Map<number, GeocodePoint>();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const c = cells(line);
+    const n = Number(c[0]);
+    if (!/^\d+$/.test(c[0] ?? "") || n >= count || c[2] !== "Match") continue;
+    const [lonText, latText] = (c[5] ?? "").split(",");
+    const lng = Number(lonText);
+    const lat = Number(latText);
+    if (!lonText || !latText || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -15 || lat > 72 || lng < -180 || lng > 180) continue;
+    out.set(n, { lat, lng });
+  }
+  return out;
+}
+
+/**
+ * Asks the geocoder to place up to GEOCODE_CHUNK addresses. `null` when the service didn't answer in time or
+ * answered an error: nothing is guessed, and the caller tries those addresses again later.
+ */
+export async function geocodeAddresses(rows: readonly GeocodeRow[], fetcher: typeof fetch = fetch, timeoutMs = 50_000): Promise<Map<number, GeocodePoint> | null> {
+  if (!rows.length) return new Map();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetcher(censusBlocksQuery(boundsOf(turf)), { signal: ctrl.signal, headers: { accept: "application/json" }, cache: "no-store" });
+    const form = new FormData();
+    form.set("addressFile", new Blob([geocodeCsv(rows)], { type: "text/csv" }), "addresses.csv");
+    form.set("benchmark", "Public_AR_Current");
+    const res = await fetcher(CENSUS_GEOCODER_URL, { method: "POST", body: form, signal: ctrl.signal, cache: "no-store" });
     if (!res.ok) return null;
-    const parsed = parseCensusBlocks(await res.json().catch(() => null));
-    return parsed ? estimateHomes(turf, parsed.blocks, parsed.more) : null;
+    return parseGeocodeBatch(await res.text(), rows.length);
   } catch {
     return null;
   } finally {

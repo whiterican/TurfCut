@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, importAddresses, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, geocodeImport, importAddresses, purgeOwnImport } from "@/lib/walkbooks-data";
 import { MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
@@ -75,4 +75,23 @@ export async function deleteFileDataAction(_prev: ActionState, fd: FormData): Pr
   if (UUID_RE.test(jobId)) revalidatePath(`/jobs/${jobId}/walkbooks`, "layout");
   revalidatePath("/walkbooks");
   return { ok: true, message: r.already ? "Already deleted." : `Deleted ${r.addresses.toLocaleString("en-US")} ${r.addresses === 1 ? "address" : "addresses"} and everything stored with them.` };
+}
+
+/**
+ * Map points for a file's addresses that have none, from the Census Bureau's geocoder: up to 1,000 a press, in file
+ * order. Street, city, state and ZIP are sent; never a name or another column, and never an Arizona address.
+ */
+export async function geocodeFileAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const verdict = await check("census-geocode", actor.orgId);
+  if (verdict !== "ok") return { ok: false, message: verdict === "limited" ? "That's a lot of requests this hour. Try again later." : TRY_AGAIN };
+  const r = await orTryAgain("file geocode", () => geocodeImport(actor, str(fd, "importId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  const jobId = str(fd, "jobId").toLowerCase();
+  if (UUID_RE.test(jobId)) revalidatePath(`/jobs/${jobId}/walkbooks`, "layout");
+  revalidatePath("/walkbooks");
+  const n = (x: number) => x.toLocaleString("en-US");
+  if (r.placed === 0 && r.unplaced === 0) return { ok: true, message: r.skippedStates ? "Nothing to place: the rest are Arizona addresses, which aren't sent." : "Every address already has a map point." };
+  return { ok: true, message: `Placed ${n(r.placed)}${r.unplaced ? `; ${n(r.unplaced)} couldn't be found` : ""}.${r.left ? ` ${n(r.left)} more to go: press again.` : ""}` };
 }

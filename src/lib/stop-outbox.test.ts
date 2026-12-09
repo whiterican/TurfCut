@@ -222,19 +222,31 @@ describe("the next door", () => {
   const door = (id: string, outcome: string | null) => ({ id, result: { outcome } });
   it("is the first with nothing recorded, here or on the phone, in the order given", () => {
     const stops = [door("a", "DONE"), door("b", null), door("c", null)];
-    expect(nextToDo(stops, new Map())).toEqual({ stop: stops[1], again: false });
+    expect(nextToDo(stops, new Map())).toEqual({ stop: stops[1], again: false, why: "new" });
     expect(nextToDo(stops, new Map([["b", { outcome: "NOT_HOME" }]]))?.stop.id).toBe("c");
     expect(nextToDo(stops, new Map([["b", { outcome: "DONE" }], ["c", { outcome: "REFUSED" }]]))).toBeNull();
     expect(nextToDo([], new Map())).toBeNull();
   });
   it("once none are blank, is the first to come back to, by what the phone last saved", () => {
     const stops = [door("a", "COME_BACK"), door("b", "COME_BACK"), door("c", "DONE")];
-    expect(nextToDo(stops, new Map())).toEqual({ stop: stops[0], again: true });
+    expect(nextToDo(stops, new Map())).toEqual({ stop: stops[0], again: true, why: "back" });
     expect(nextToDo(stops, new Map([["a", { outcome: "DONE" }]]))?.stop.id).toBe("b");
-    expect(nextToDo(stops, new Map([["c", { outcome: "COME_BACK" }], ["a", { outcome: "DONE" }], ["b", { outcome: "DONE" }]]))).toEqual({ stop: stops[2], again: true });
+    expect(nextToDo(stops, new Map([["c", { outcome: "COME_BACK" }], ["a", { outcome: "DONE" }], ["b", { outcome: "DONE" }]]))).toEqual({ stop: stops[2], again: true, why: "back" });
     // A door still not answering doesn't hide the ones after it: the next press goes on from the last one offered, round to the start.
     expect(nextToDo(stops, new Map(), "a")?.stop.id).toBe("b");
     expect(nextToDo(stops, new Map(), "b")?.stop.id).toBe("a");
     expect(nextToDo(stops, new Map(), "gone")?.stop.id).toBe("a");
+  });
+  it("once nothing is blank or to come back to, offers the doors where nobody was home, going round: the second pass", () => {
+    const stops = [door("a", "NOT_HOME"), door("b", "DONE"), door("c", "NOT_HOME"), door("d", "COME_BACK")];
+    // A come-back goes first.
+    expect(nextToDo(stops, new Map())?.why).toBe("back");
+    const settled = new Map([["d", { outcome: "REFUSED" }]]);
+    expect(nextToDo(stops, settled)).toEqual({ stop: stops[0], again: true, why: "notHome" });
+    expect(nextToDo(stops, settled, "a")?.stop.id).toBe("c");
+    expect(nextToDo(stops, settled, "c")?.stop.id).toBe("a");
+    // Someone answered this time: what the phone saved counts, and the door is no longer offered.
+    expect(nextToDo(stops, new Map([...settled, ["a", { outcome: "DONE" }]]))?.stop.id).toBe("c");
+    expect(nextToDo(stops, new Map([...settled, ["a", { outcome: "DONE" }], ["c", { outcome: "MOVED_VACANT" }]]))).toBeNull();
   });
 });

@@ -91,7 +91,8 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
     void send();
   };
 
-  // The first door in walking order with nothing recorded, counting what is saved on this phone; then the ones to come back to.
+  // The first door in walking order with nothing recorded, counting what is saved on this phone; then the ones to come
+  // back to; then, for a second pass, the ones where nobody was home.
   const [lastBack, setLastBack] = useState<string | null>(null);
   const next = nextToDo(stops, overlay, lastBack);
 
@@ -101,12 +102,12 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
         // The same message a tap on the door's map pin sends: its row opens and comes into view.
         <button type="button" className="btn-primary w-full justify-between" onClick={() => {
             window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: next.stop.id }));
-            // The next press offers the come-back after this one, not this one again.
+            // The next press offers the one after this, not this one again.
             if (next.again) setLastBack(next.stop.id);
           }}
         >
           <span className="min-w-0 truncate">
-            {next.again ? "Come back to" : "Next door"}: {next.stop.purged ? `stop ${next.stop.stopNumber}` : `${next.stop.stopNumber} · ${streetOf(next.stop)}`}
+            {next.why === "back" ? "Come back to" : next.why === "notHome" ? "Not home earlier" : "Next door"}: {next.stop.purged ? `stop ${next.stop.stopNumber}` : `${next.stop.stopNumber} · ${streetOf(next.stop)}`}
           </span>
           <ArrowDown aria-hidden className="btn-icon shrink-0" />
         </button>
@@ -115,7 +116,7 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
         // Nothing left to knock: said once, in words, where the Next door button was.
         <p role="status" className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
           <Check aria-hidden className="size-4 shrink-0" />
-          Every door in this walkbook has an outcome.
+          Every door in this walkbook has an outcome, and none is waiting for another try.
         </p>
       )}
       {waitingHere > 0 && (

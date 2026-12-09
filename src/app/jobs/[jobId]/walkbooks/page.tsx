@@ -204,9 +204,9 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
         )}
         {pages > 1 && (
           <nav aria-label="Walkbook pages" className="flex items-center justify-between gap-3">
-            {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}`} className="btn-secondary">Earlier books</Link> : <span />}
+            {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}${areaFile ? `&area=${areaFile}` : ""}`} className="btn-secondary">Earlier books</Link> : <span />}
             <span className="text-muted-sm">Books {(page - 1) * PAGE_SIZE + 1}–{Math.min(books.length, page * PAGE_SIZE)} of {books.length.toLocaleString("en-US")}</span>
-            {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}`} className="btn-secondary">Later books</Link> : <span />}
+            {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}${areaFile ? `&area=${areaFile}` : ""}`} className="btn-secondary">Later books</Link> : <span />}
           </nav>
         )}
         {canEdit && books.length > 0 && hired.length === 0 && <p className="text-hint">Hire someone on this job first: only hired workers can hold its walkbooks.</p>}

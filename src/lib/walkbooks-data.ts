@@ -26,7 +26,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { cutBooks, handOutPlan, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { bookName, cutBooks, handOutPlan, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -159,7 +159,7 @@ export async function cutWalkbooks(actor: Staff, jobId: string, importId: string
       // Cutting and deleting a file's addresses take the same lock, in this order: the file's, then the job's.
       await lock(tx, `import:${imp.id}`);
       const fresh = await tx.addressImport.findUnique({ where: { id: imp.id }, select: { purgedAt: true, deleteAfter: true } });
-      if (fresh && !fresh.purgedAt && fresh.deleteAfter.getTime() <= Date.now()) return { ok: false as const, reason: "This file is past its 30 days and is being deleted. Import it again to cut more walkbooks." };
+      if (fresh && !fresh.purgedAt && fresh.deleteAfter.getTime() <= now.getTime()) return { ok: false as const, reason: "This file is past its 30 days and is being deleted." };
       if (fresh?.purgedAt) return { ok: false as const, reason: "This file's data has been deleted. Its doors already on this job can't be told apart from new ones any more, so don't import it again for this job while its walkbooks are in use." };
       await lock(tx, `walkbooks:${job.id}`);
       // One rule, in SQL, for what is left to cut (and for the count the page shows): not on one of the job's books already, by id or as the same door from another file.
@@ -286,6 +286,50 @@ export async function handOutRest(actor: Staff, jobId: string, now = new Date())
     else if (r.skipped) skipped++;
   }
   return { ok: true, given, skipped, jobId: data.job.id, stopped: null };
+}
+
+/**
+ * Splits a walkbook in two after one of its stops: the stops after it move to a new book with the job's next
+ * number, numbered from 1, and both books are named again from their own streets. Only a book nobody holds: a
+ * worker's book never changes under them (take it back first). The stops keep their ids, so every outcome and poll
+ * answer stays with its door; nothing in the history tables is touched.
+ */
+export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRaw: unknown, now = new Date()): Promise<{ ok: true; jobId: string; newId: string; newNumber: number; moved: number } | Fail> {
+  const walkbookId = String(walkbookIdRaw ?? "").trim().toLowerCase();
+  if (!UUID_RE.test(walkbookId)) return { ok: false, reason: "Walkbook not found." };
+  const afterText = String(afterRaw ?? "").trim();
+  const after = /^\d{1,6}$/.test(afterText) ? Number(afterText) : NaN;
+  if (!Number.isInteger(after) || after < 1) return { ok: false, reason: "Pick the last stop that stays in this walkbook." };
+  return db().$transaction(async (tx) => {
+    const head = await tx.walkbook.findFirst({ where: { id: walkbookId, job: { orgId: actor.orgId } }, select: { id: true, jobId: true } });
+    if (!head) return { ok: false as const, reason: "Walkbook not found." };
+    // The job's walkbooks (for the next number), then this walkbook: the documented order.
+    await lock(tx, `walkbooks:${head.jobId}`);
+    await lock(tx, `walkbook:${head.id}`);
+    const wb = await tx.walkbook.findUniqueOrThrow({ where: { id: head.id }, select: { id: true, jobId: true, importId: true, number: true, stops: { orderBy: { stopNumber: "asc" }, select: STOP_SELECT } } });
+    const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId: wb.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } });
+    if (current?.engagementId) return { ok: false as const, reason: "A worker holds this walkbook. Take it back first, then split it." };
+    if (wb.stops.length < 2) return { ok: false as const, reason: "A walkbook with one stop can't be split." };
+    if (after >= wb.stops.length) return { ok: false as const, reason: `Pick a stop from 1 to ${wb.stops.length - 1}: at least one stop has to move.` };
+    // Stops are numbered 1 to n with no gaps (cutting numbers them so and nothing removes one); the move below leans on it.
+    if (wb.stops.some((s, i) => s.stopNumber !== i + 1)) return { ok: false as const, reason: "This walkbook's stops aren't numbered in order. Tell support." };
+    const stay = wb.stops.slice(0, after);
+    const move = wb.stops.slice(after);
+    const last = await tx.walkbook.aggregate({ where: { jobId: wb.jobId }, _max: { number: true } });
+    const newNumber = (last._max.number ?? 0) + 1;
+    if (newNumber > MAX_BOOK_NUMBER) return { ok: false as const, reason: "This job can't hold another walkbook." };
+    // Named from the streets still on file; a stop whose address is deleted names nothing.
+    const named = (number: number, stops: typeof wb.stops) => bookName(number, stops.flatMap((s) => (s.address ? [{ id: s.id, line1: s.address.line1, unit: s.address.unit, zip: s.address.zip }] : [])));
+    const newId = randomUUID();
+    await tx.walkbook.create({ data: { id: newId, jobId: wb.jobId, importId: wb.importId, number: newNumber, name: named(newNumber, move), createdById: actor.profileId, createdAt: now } });
+    // One statement: every stop after the cut moves to the new book and counts from 1 there.
+    await tx.walkbookStop.updateMany({ where: { walkbookId: wb.id, stopNumber: { gt: after } }, data: { walkbookId: newId, stopNumber: { decrement: after } } });
+    await tx.walkbook.update({ where: { id: wb.id }, data: { name: named(wb.number, stay) }, select: { id: true } });
+    await tx.auditEvent.create({
+      data: { actorId: actor.profileId, action: "walkbook.split", entityType: "Walkbook", entityId: wb.id, metadata: { jobId: wb.jobId, afterStop: after, newWalkbookId: newId, newNumber, moved: move.length, stayed: stay.length }, createdAt: now },
+    });
+    return { ok: true as const, jobId: wb.jobId, newId, newNumber, moved: move.length };
+  }, { timeout: 30_000 });
 }
 
 // ---------------------------------------------------------------------------

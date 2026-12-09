@@ -202,17 +202,22 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
     if (!wb) return { ok: false as const, reason: "Walkbook not found." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true, createdAt: true } });
     if ((current?.engagementId ?? null) === engagementId) return { ok: true as const, jobId: wb.jobId, changed: false };
+    let toTell: string | null = null;
     if (engagementId) {
-      const e = await tx.engagement.findFirst({ where: { id: engagementId, jobId: wb.jobId }, select: { status: true, worker: { select: { closedAt: true } } } });
+      const e = await tx.engagement.findFirst({ where: { id: engagementId, jobId: wb.jobId }, select: { status: true, worker: { select: { closedAt: true, profileId: true } } } });
       if (!e || !(HIRED as readonly string[]).includes(e.status)) return { ok: false as const, reason: "Only workers hired on this job can hold its walkbooks." };
       if (e.worker.closedAt) return { ok: false as const, reason: "This worker has closed their account." };
       // Jurisdiction hard stop: handing out work freezes with scheduling.
       const freeze = canScheduleShift(wb.job.jurisdiction, now);
       if (!freeze.ok) return { ok: false as const, reason: `Handing out work is frozen: ${freeze.reasons.join(" ")}` };
+      // Never a notice to oneself (a staff member who is also the worker).
+      if (e.worker.profileId !== actor.profileId) toTell = e.worker.profileId;
     }
     // History reads newest-first by time: never stamp a row at or before the one it supersedes.
     const at = current && current.createdAt >= now ? new Date(current.createdAt.getTime() + 1) : now;
     await tx.walkbookAssignment.create({ data: { walkbookId, engagementId, actorId: actor.profileId, createdAt: at } });
+    // The worker is told there is a book to walk: which job, never an address (the words are drawn when it is read).
+    if (toTell && engagementId) await tx.notification.create({ data: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, createdAt: at } });
     await tx.auditEvent.create({
       data: {
         actorId: actor.profileId,

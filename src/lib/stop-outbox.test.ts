@@ -232,5 +232,9 @@ describe("the next door", () => {
     expect(nextToDo(stops, new Map())).toEqual({ stop: stops[0], again: true });
     expect(nextToDo(stops, new Map([["a", { outcome: "DONE" }]]))?.stop.id).toBe("b");
     expect(nextToDo(stops, new Map([["c", { outcome: "COME_BACK" }], ["a", { outcome: "DONE" }], ["b", { outcome: "DONE" }]]))).toEqual({ stop: stops[2], again: true });
+    // A door still not answering doesn't hide the ones after it: the next press goes on from the last one offered, round to the start.
+    expect(nextToDo(stops, new Map(), "a")?.stop.id).toBe("b");
+    expect(nextToDo(stops, new Map(), "b")?.stop.id).toBe("a");
+    expect(nextToDo(stops, new Map(), "gone")?.stop.id).toBe("a");
   });
 });

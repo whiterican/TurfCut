@@ -31,13 +31,18 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { polygon?: unknown } | null;
   const area = readCountArea(body?.polygon);
   if (!area.ok) return Response.json({ error: area.reason }, { status: 400 });
-  const est = await countHomes(area.turf);
-  if (!est) return Response.json({ error: "The Census Bureau's service didn't answer. Try again in a moment." }, { status: 502 });
-  // The organization's own doors there, beside the Census figure. Not having it never costs the count.
-  const doors = await countDoorsInArea(auth.session.orgId, area.turf).catch((e) => {
-    console.error("[turfcut] census homes: counting the organization's doors failed", (e as { code?: string })?.code ?? "unknown");
+  // The organization's own doors there, beside the Census figure, asked for at the same time. Not having it (an
+  // error, or five seconds gone) never costs the count.
+  const doorsAsked = Promise.race([
+    countDoorsInArea(auth.session.orgId, area.turf),
+    new Promise<null>((done) => setTimeout(() => done(null), 5_000)),
+  ]).catch((e) => {
+    console.error("[turfcut] census homes: counting the organization's doors failed", (e as { name?: string })?.name ?? "Error", (e as { code?: string })?.code ?? "");
     return null;
   });
+  const est = await countHomes(area.turf);
+  if (!est) return Response.json({ error: "The Census Bureau's service didn't answer. Try again in a moment." }, { status: 502 });
+  const doors = await doorsAsked;
   // A partial count is a floor, not a size: no walkbook number is worked out from it.
   return Response.json({ ...est, doors, books: est.partial ? 0 : booksFor(est.homes, DEFAULT_STOPS_PER_BOOK), perBook: DEFAULT_STOPS_PER_BOOK }, { headers: { "Cache-Control": "no-store" } });
 }

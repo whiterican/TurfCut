@@ -309,6 +309,11 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const geoCut = await cutWalkbooks(owner, job.id, geoId, "50");
   const inArea = await countDoorsInArea(ORG, around);
   check("a placed door counts once it is on a walkbook, not before", beforeCut === 0 && geoCut.ok && inArea === 2, { beforeCut, inArea });
+  // The same two doors again from a second file, on another job's walkbook: still two doors.
+  const twin = await importAddresses(owner, META, "address,unit,city,state,zip,lat,lng\n10 Spruce St,Apt 2,Denver,CO,80203,40,-104.98\n12 spruce st,,Denver,CO,80203,40,-104.98\n");
+  const otherJobId = (await p.job.findFirst({ where: { orgId: ORG, id: { not: job.id } }, select: { id: true } }))?.id;
+  const twinCut = twin.ok && otherJobId ? await cutWalkbooks(owner, otherJobId, twin.importId, "50") : null;
+  check("a door in two files, on two jobs' walkbooks, counts once", !!twinCut?.ok && (await countDoorsInArea(ORG, around)) === 2, twinCut);
   check("a drawing somewhere else counts none, and another organization counts none of these", (await countDoorsInArea(ORG, { type: "Polygon", coordinates: [[[-90, 30], [-90, 30.1], [-89.9, 30.1], [-89.9, 30], [-90, 30]]] })) === 0 && (await countDoorsInArea(OTHER_ORG, around)) === 0);
   // --- The states a job's doors are in, for the notices some states' rules call for (California and polls) ---
   const caFile = await importAddresses(owner, META, "address,city,state,zip\n1 Fulton St,Fresno,CA,93701\n2 Fulton St,Fresno,CA,93701\n");

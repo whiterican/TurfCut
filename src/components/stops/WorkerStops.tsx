@@ -92,13 +92,19 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
   };
 
   // The first door in walking order with nothing recorded, counting what is saved on this phone; then the ones to come back to.
-  const next = nextToDo(stops, overlay);
+  const [lastBack, setLastBack] = useState<string | null>(null);
+  const next = nextToDo(stops, overlay, lastBack);
 
   return (
     <div className="space-y-2">
       {next && (
         // The same message a tap on the door's map pin sends: its row opens and comes into view.
-        <button type="button" className="btn-primary w-full justify-between" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: next.stop.id }))}>
+        <button type="button" className="btn-primary w-full justify-between" onClick={() => {
+            window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: next.stop.id }));
+            // The next press offers the come-back after this one, not this one again.
+            if (next.again) setLastBack(next.stop.id);
+          }}
+        >
           <span className="min-w-0 truncate">
             {next.again ? "Come back to" : "Next door"}: {next.stop.purged ? `stop ${next.stop.stopNumber}` : `${next.stop.stopNumber} · ${streetOf(next.stop)}`}
           </span>

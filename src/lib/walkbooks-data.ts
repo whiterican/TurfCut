@@ -520,13 +520,13 @@ const MAX_AREA_DOORS = 20_000;
 
 /**
  * How many of an organization's doors that have a map point and are on one of its walkbooks lie inside a drawn
- * area: the other half of "about 1,186 homes here, 412 on your walkbooks". A count and nothing else: only the two
+ * area (a door that is in two files counts once): the other half of "about 1,186 homes here, 412 on your walkbooks". A count and nothing else: only the two
  * coordinates are read, and only this organization's. Null when there are too many to count in one go.
  */
 export async function countDoorsInArea(orgId: string, turf: TurfPolygon): Promise<number | null> {
   const box = boundsOf(turf);
   const rows = await db().$queryRaw<Array<{ lat: number; lng: number }>>(addressSql`
-    SELECT a."lat", a."lng" FROM "public"."ImportedAddress" a
+    SELECT DISTINCT ON (upper(a."line1"), upper(coalesce(a."unit", '')), a."zip") a."lat", a."lng" FROM "public"."ImportedAddress" a
     JOIN "public"."AddressImport" i ON i."id" = a."importId"
     WHERE i."orgId" = ${orgId}::uuid
       AND a."lat" BETWEEN ${box.south} AND ${box.north} AND a."lng" BETWEEN ${box.west} AND ${box.east}

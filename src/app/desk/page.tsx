@@ -88,7 +88,7 @@ function FieldToday({ ops, now, needs }: { ops: NonNullable<Awaited<ReturnType<t
               className="self-start rounded-[var(--radius-card)]"
               actions={<Link href="/field" className="btn-secondary">Open Field</Link>}
             >
-              Turf drawn on a shift appears here as its workers check in. Nobody&apos;s position is ever on this map.
+              Turf appears here as workers check in. Never anyone&apos;s position.
             </EmptyState>
           )}
           <aside className="space-y-4" aria-label={live.zones.length > 0 ? "Field activity key and what needs you" : "What needs you"}>
@@ -100,7 +100,8 @@ function FieldToday({ ops, now, needs }: { ops: NonNullable<Awaited<ReturnType<t
               </ul>
             )}
             {counts.length > 0 ? (
-              <ul className="space-y-2" aria-label="Needs you, by kind">
+              // Beside the map on a wide screen. On a phone the list itself is the next thing down, so the counts would say it twice.
+              <ul className="hidden space-y-2 md:block" aria-label="Needs you, by kind">
                 {counts.map(({ k, n }) => (
                   <li key={k}>
                     <a href="#needs-you" className="need-tile">

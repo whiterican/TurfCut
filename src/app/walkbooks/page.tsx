@@ -32,7 +32,6 @@ export default async function MyWalkbooksPage() {
         </div>
       ) : (
         <>
-          <OutcomeLegend />
           {books.map((b) => {
             const progress = progressOf(b.stops.map((s) => s.result));
             return (
@@ -53,6 +52,8 @@ export default async function MyWalkbooksPage() {
                   {hasMapPoints(b.stops) && (
                     <div className="lg:sticky lg:top-4 lg:order-2">
                       <WalkbookMap stops={b.stops} className="h-56 lg:h-96" openOnTap />
+                      {/* The key is for the pins: in the list every stop says its outcome in words. */}
+                      <OutcomeLegend className="mt-2" />
                     </div>
                   )}
                   <div className="lg:order-1">

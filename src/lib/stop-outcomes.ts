@@ -171,8 +171,11 @@ export function progressFromRecorded(total: number, recorded: readonly StopState
  * A book's progress in a sentence: how many doors are settled, then what staff and the worker may still act on.
  * Not-home doors are settled (someone knocked) and named, because they are the ones a second pass is for.
  */
-export const progressWords = (p: Progress) =>
-  `${p.settled} of ${p.total} settled${p.byKind.COME_BACK ? ` · ${p.byKind.COME_BACK} to come back to` : ""}${p.byKind.NOT_HOME ? ` · ${p.byKind.NOT_HOME} not home` : ""}${p.byKind.DO_NOT_KNOCK ? ` · ${p.byKind.DO_NOT_KNOCK} don't knock` : ""}`;
+export function progressWords(p: Progress): string {
+  // In brackets: counts that are part of "settled". After the dot: doors that are not settled yet.
+  const within = [p.byKind.NOT_HOME ? `${p.byKind.NOT_HOME} not home` : "", p.byKind.DO_NOT_KNOCK ? `${p.byKind.DO_NOT_KNOCK} don't knock` : ""].filter(Boolean).join(", ");
+  return `${p.settled} of ${p.total} settled${within ? ` (${within})` : ""}${p.byKind.COME_BACK ? ` · ${p.byKind.COME_BACK} to come back to` : ""}`;
+}
 
 /** "12 of 40 settled" as a whole percent; 0 for an empty book. */
 export const settledPercent = (p: Progress) => (p.total ? Math.round((p.settled / p.total) * 100) : 0);

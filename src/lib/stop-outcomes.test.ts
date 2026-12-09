@@ -94,7 +94,7 @@ describe("state and progress", () => {
   it("says progress in a sentence, naming the doors still worth a visit", () => {
     const st = (outcome: "COME_BACK" | "DONE" | "NOT_HOME" | "DO_NOT_KNOCK") => ({ outcome, answers: {} });
     expect(progressWords(progressOf([UNVISITED, st("DONE")]))).toBe("1 of 2 settled");
-    expect(progressWords(progressOf([st("COME_BACK"), st("NOT_HOME"), st("NOT_HOME"), st("DO_NOT_KNOCK"), st("DONE")]))).toBe("4 of 5 settled · 1 to come back to · 2 not home · 1 don't knock");
+    expect(progressWords(progressOf([st("COME_BACK"), st("NOT_HOME"), st("NOT_HOME"), st("DO_NOT_KNOCK"), st("DONE")]))).toBe("4 of 5 settled (2 not home, 1 don't knock) · 1 to come back to");
     expect(progressWords(progressOf([]))).toBe("0 of 0 settled");
   });
 });

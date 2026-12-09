@@ -106,7 +106,7 @@ export async function joinWalkbooksAction(_prev: ActionState, fd: FormData): Pro
 /** One stop to the end of another walkbook. */
 export async function moveStopAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const actor = await staff();
-  const r = await orTryAgain("walkbook stop move", () => moveStop(actor, str(fd, "walkbookId"), str(fd, "stopNumber"), str(fd, "toId")));
+  const r = await orTryAgain("walkbook stop move", () => moveStop(actor, str(fd, "walkbookId"), str(fd, "stopId"), str(fd, "toId")));
   if (!r) return { ok: false, message: TRY_AGAIN };
   if (!r.ok) return { ok: false, message: r.reason };
   changed(r.jobId);

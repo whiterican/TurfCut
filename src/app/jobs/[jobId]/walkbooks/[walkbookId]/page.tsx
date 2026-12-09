@@ -29,6 +29,8 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   // The same goes for joining: this book and the one joined onto it are both in nobody's hands.
   const canJoin = canUse(session, "field") && wb.stops.length > 0 && !wb.held && wb.stops.every((s) => !s.purged) && wb.joinable.length > 0;
 
+  const canMove = canUse(session, "field") && wb.stops.length > 1 && !wb.held && wb.stops.every((s) => !s.purged) && wb.movable.length > 0;
+
   return (
     <ReadingPage
       org
@@ -115,7 +117,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
         </section>
       )}
 
-      {canJoin && wb.stops.length > 1 && (
+      {canMove && (
         <section className="section no-print">
           <h2 className="section-title">Move one stop</h2>
           <ActionButton
@@ -124,12 +126,20 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
             label="Move a stop to another walkbook"
             pendingLabel="Moving…"
             variant="btn-secondary"
-            confirm={{ text: "The stop goes to the end of the walkbook you pick, and the stops after it here move up one. Its outcomes stay with it. Sheets already printed and files already exported will be out of date.", label: "Move" }}
+            confirm={{ text: "The stop goes to the end of the walkbook you pick, and the stops after it here move up one. Its outcomes stay with it. Sheets already printed and files already exported will be out of date, and if the last holder marked this door without signal and never sent it, that mark is lost.", label: "Move" }}
           >
-            <div className="grid max-w-md grid-cols-1 gap-3 sm:grid-cols-[1fr_2fr]">
+            <div className="grid max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="min-w-0 space-y-1.5">
-                <span className="text-sm font-semibold text-fg">Stop (1 to {wb.stops.length})</span>
-                <input name="stopNumber" type="number" inputMode="numeric" min={1} max={wb.stops.length} step={1} required defaultValue={wb.stops.length} className="field" />
+                <span className="text-sm font-semibold text-fg">Stop</span>
+                {/* The stop itself, not its number: a press sent twice then can't move the door that took its place. */}
+                <select name="stopId" required defaultValue={wb.stops[wb.stops.length - 1].id} className="field">
+                  {wb.stops.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.stopNumber}. {st.line1}
+                      {st.unit ? ` ${st.unit}` : ""}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="min-w-0 space-y-1.5">
                 <span className="text-sm font-semibold text-fg">To walkbook</span>
@@ -137,7 +147,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
                   <option value="" disabled>
                     Choose…
                   </option>
-                  {wb.joinable.map((o) => (
+                  {wb.movable.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.name} · {o.stops} {o.stops === 1 ? "stop" : "stops"}
                     </option>
@@ -145,6 +155,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
                 </select>
               </label>
             </div>
+            <p className="text-hint">Only to walkbooks from the same file that nobody holds.</p>
           </ActionButton>
         </section>
       )}

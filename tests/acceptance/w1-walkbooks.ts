@@ -122,6 +122,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const seen0 = (await loadWorkerWalkbooks(W[0])).some((b) => b.id === book2);
   const seen1 = (await loadWorkerWalkbooks(W[1])).some((b) => b.id === book2);
   check("two hand-offs at once: exactly one worker holds book 2", !!holders2 && seen0 !== seen1, { holders2, seen0, seen1 });
+  check("a second book handed to a worker who hasn't read the first notice adds no second one", (await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: e0 } })) === 1);
 
   // The same race with the id in upper case on one side: the lock is keyed on the id as the database has it.
   await assignWalkbook(owner, book2, "");

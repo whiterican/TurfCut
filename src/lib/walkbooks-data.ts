@@ -217,7 +217,10 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
     const at = current && current.createdAt >= now ? new Date(current.createdAt.getTime() + 1) : now;
     await tx.walkbookAssignment.create({ data: { walkbookId, engagementId, actorId: actor.profileId, createdAt: at } });
     // The worker is told there is a book to walk: which job, never an address (the words are drawn when it is read).
-    if (toTell && engagementId) await tx.notification.create({ data: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, createdAt: at } });
+    // One unread notice per job is enough: twenty books handed over are not twenty lines.
+    if (toTell && engagementId && !(await tx.notification.findFirst({ where: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, readAt: null }, select: { id: true } }))) {
+      await tx.notification.create({ data: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, createdAt: at } });
+    }
     await tx.auditEvent.create({
       data: {
         actorId: actor.profileId,
@@ -536,6 +539,7 @@ export async function countDoorsInArea(orgId: string, turf: TurfPolygon): Promis
     WHERE i."orgId" = ${orgId}::uuid
       AND a."lat" BETWEEN ${box.south} AND ${box.north} AND a."lng" BETWEEN ${box.west} AND ${box.east}
       AND EXISTS (SELECT 1 FROM "public"."WalkbookStop" s WHERE s."addressId" = a."id")
+    ORDER BY upper(a."line1"), upper(coalesce(a."unit", '')), a."zip", a."id"
     LIMIT ${MAX_AREA_DOORS + 1}`);
   if (rows.length > MAX_AREA_DOORS) return null;
   return rows.filter((r) => insideRing(r.lng, r.lat, turf.coordinates[0])).length;

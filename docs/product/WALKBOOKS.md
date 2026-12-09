@@ -14,6 +14,8 @@ databases):
 1. `prisma/w1-walkbooks.sql`
 2. `prisma/w2-stop-outcomes.sql`
 3. `prisma/w5-polls.sql`
+4. `prisma/w6-walkbook-notice.sql` (a notice type; run it before the code
+   that hands out walkbooks deploys, or hand-overs fail until it is run)
 
 `w1-walkbooks.sql` already includes the keep-every-column and purge changes and
 also upgrades a database that ran its first version. Add `CRON_SECRET` to the

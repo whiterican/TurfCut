@@ -55,6 +55,7 @@ const IMPORTERS = [
   ...DROPPED_ONLY,
   /^src\/app\/jobs\/\[jobId\]\/walkbooks\/actions\.ts$/, // the import form's action
   /^src\/app\/api\/cron\/purge-imports\/route\.ts$/, // the daily purge
+  /^src\/app\/api\/field\/census-homes\/route\.ts$/, // a count of the organization's own doors inside a drawn turf (staff who see the Field map); nothing else is read
   /^src\/app\/jobs\/\[jobId\]\/walkbooks\/\[walkbookId\]\/page\.tsx$/,
   /^src\/app\/jobs\/\[jobId\]\/walkbooks\/console\/(page\.tsx|export\/route\.ts)$/,
 ];
@@ -163,7 +164,7 @@ describe("imported columns stay where they are meant to", () => {
       expect(body(wd, "importAddressesInScope")).toMatch(/sourceData/);
     });
     it("walkbooks-data: the import tables are touched only by import, cut, the file list, the staff walkbook, the purge, and the one SQL fragment that skips repeats", () => {
-      const fns = ["importAddressesInScope", "cutWalkbooks", "loadJobWalkbooks", "loadWalkbookForStaff", "purgeImportInScope", "deleteImportRows", "refreshStatisticsInScope", "purgeOwnImport", "geocodeImport", "purgeExpiredForOrg", "purgeDueImports", "failedCount"];
+      const fns = ["importAddressesInScope", "cutWalkbooks", "loadJobWalkbooks", "loadWalkbookForStaff", "purgeImportInScope", "deleteImportRows", "refreshStatisticsInScope", "purgeOwnImport", "geocodeImport", "countDoorsInArea", "purgeExpiredForOrg", "purgeDueImports", "failedCount"];
       const rest = outside(wd.replace(/\/\*[\s\S]*?\*\//g, ""), TABLES, fns);
       // Only notOnJob's join (a plain equality on addressId) is left outside those functions.
       const notOnJob = wd.slice(wd.indexOf("const notOnJob"), wd.indexOf("`;", wd.indexOf("const notOnJob")));

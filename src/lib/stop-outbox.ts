@@ -285,3 +285,18 @@ export function resetOutboxMemory() {
   memoryOnly.clear();
   inFlight.clear();
 }
+
+/**
+ * The next door to knock: the first stop, in the order given (walking order), with no outcome, counting what is
+ * saved on this phone as the door's outcome. Once none are blank, a door marked Come back (`again`): the first one
+ * after `afterId` (the last one offered), going round, so a door still not answering doesn't hide the ones after it.
+ * Null when neither is left.
+ */
+export function nextToDo<T extends { id: string; result: { outcome: unknown } }>(stops: readonly T[], overlay: ReadonlyMap<string, { outcome: unknown }>, afterId: string | null = null): { stop: T; again: boolean } | null {
+  const now = (s: T) => (overlay.has(s.id) ? overlay.get(s.id)!.outcome : s.result.outcome);
+  const blank = stops.find((s) => !now(s));
+  if (blank) return { stop: blank, again: false };
+  const from = afterId ? stops.findIndex((s) => s.id === afterId) + 1 : 0;
+  const back = [...stops.slice(from), ...stops.slice(0, from)].find((s) => now(s) === "COME_BACK");
+  return back ? { stop: back, again: true } : null;
+}

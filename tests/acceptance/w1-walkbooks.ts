@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, cutWalkbooks, geocodeImport, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows } from "@/lib/stop-console-data";
@@ -303,6 +303,18 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("the service not answering changes nothing and says so", !down.ok && /didn't answer/.test(down.reason));
   check("another organization can't place this file's addresses", !(await geocodeImport({ profileId: OWNER, orgId: OTHER_ORG }, geoId, null, fake)).ok);
   check("each press is audited with counts only", (await p.auditEvent.count({ where: { action: "address_import.geocoded", entityId: geoId } })) === 2);
+  // --- The organization's own doors inside a drawn area: a count, of doors with a point that are on a walkbook ---
+  const around = { type: "Polygon" as const, coordinates: [[[-105, 39.9], [-105, 40.1], [-104.9, 40.1], [-104.9, 39.9], [-105, 39.9]] as [number, number][]] };
+  const beforeCut = await countDoorsInArea(ORG, around);
+  const geoCut = await cutWalkbooks(owner, job.id, geoId, "50");
+  const inArea = await countDoorsInArea(ORG, around);
+  check("a placed door counts once it is on a walkbook, not before", beforeCut === 0 && geoCut.ok && inArea === 2, { beforeCut, inArea });
+  // The same two doors again from a second file, on another job's walkbook: still two doors.
+  const twin = await importAddresses(owner, META, "address,unit,city,state,zip,lat,lng\n10 Spruce St,Apt 2,Denver,CO,80203,40,-104.98\n12 spruce st,,Denver,CO,80203,40,-104.98\n");
+  const otherJobId = (await p.job.findFirst({ where: { orgId: ORG, id: { not: job.id } }, select: { id: true } }))?.id;
+  const twinCut = twin.ok && otherJobId ? await cutWalkbooks(owner, otherJobId, twin.importId, "50") : null;
+  check("a door in two files, on two jobs' walkbooks, counts once", !!twinCut?.ok && (await countDoorsInArea(ORG, around)) === 2, twinCut);
+  check("a drawing somewhere else counts none, and another organization counts none of these", (await countDoorsInArea(ORG, { type: "Polygon", coordinates: [[[-90, 30], [-90, 30.1], [-89.9, 30.1], [-89.9, 30], [-90, 30]]] })) === 0 && (await countDoorsInArea(OTHER_ORG, around)) === 0);
   // --- The states a job's doors are in, for the notices some states' rules call for (California and polls) ---
   const caFile = await importAddresses(owner, META, "address,city,state,zip\n1 Fulton St,Fresno,CA,93701\n2 Fulton St,Fresno,CA,93701\n");
   const beforeStates = (await loadJobWalkbooks(ORG, job.id))!.states;

@@ -113,5 +113,8 @@ describe("map points for addresses, from the Census geocoder", () => {
     expect(await geocodeAddresses(rows, (async () => new Response("busy", { status: 500 })) as unknown as typeof fetch)).toBeNull();
     expect(await geocodeAddresses(rows, (async () => { throw new Error("offline"); }) as unknown as typeof fetch)).toBeNull();
     expect((await geocodeAddresses([], ok))?.size).toBe(0);
+    // A 200 that doesn't answer every row (an error page, an answer cut off) is no answer: those rows are not "not found".
+    expect(await geocodeAddresses(rows.slice(0, 2), (async () => new Response("<html>Service unavailable</html>")) as unknown as typeof fetch)).toBeNull();
+    expect(await geocodeAddresses(rows.slice(0, 2), (async () => new Response('"0","a","Match","Exact","A","-104.98,39.74","1","R"\n')) as unknown as typeof fetch)).toBeNull();
   });
 });

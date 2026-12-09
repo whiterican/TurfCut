@@ -41,7 +41,7 @@ export const hasMapPoints = (stops: StopView[]) => stops.some((s) => s.lat !== n
 export function WalkbookMap({ stops, className = "h-64", openOnTap = false }: { stops: StopView[]; className?: string; /** The worker's own book: tapping a pin opens that stop's panel in the list. */ openOnTap?: boolean }) {
   const pins: MapPin[] = stops
     .filter((s) => s.lat !== null && s.lng !== null)
-    .map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { target: `stop-${s.id}` } : {}) }));
+    .map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { opens: true } : {}) }));
   if (!pins.length) return null;
   return (
     <div className="no-print space-y-2">

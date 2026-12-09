@@ -223,11 +223,21 @@ export function parseGeocodeBatch(text: string, count: number): Map<number, Geoc
   return out;
 }
 
+/** How many of the rows asked about the answer mentions at all (matched or not). */
+export function answeredRows(text: string, count: number): number {
+  const seen = new Set<number>();
+  for (const line of text.split(/\r?\n/)) {
+    const first = cells(line)[0] ?? "";
+    if (/^\d+$/.test(first) && Number(first) < count) seen.add(Number(first));
+  }
+  return seen.size;
+}
+
 /**
  * Asks the geocoder to place up to GEOCODE_CHUNK addresses. `null` when the service didn't answer in time or
  * answered an error: nothing is guessed, and the caller tries those addresses again later.
  */
-export async function geocodeAddresses(rows: readonly GeocodeRow[], fetcher: typeof fetch = fetch, timeoutMs = 50_000): Promise<Map<number, GeocodePoint> | null> {
+export async function geocodeAddresses(rows: readonly GeocodeRow[], fetcher: typeof fetch = fetch, timeoutMs = 35_000): Promise<Map<number, GeocodePoint> | null> {
   if (!rows.length) return new Map();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -237,7 +247,10 @@ export async function geocodeAddresses(rows: readonly GeocodeRow[], fetcher: typ
     form.set("benchmark", "Public_AR_Current");
     const res = await fetcher(CENSUS_GEOCODER_URL, { method: "POST", body: form, signal: ctrl.signal, cache: "no-store" });
     if (!res.ok) return null;
-    return parseGeocodeBatch(await res.text(), rows.length);
+    const text = await res.text();
+    // The service answers every row, placed or not. Fewer means an error page or a cut-off answer, not "couldn't be found".
+    if (answeredRows(text, rows.length) < rows.length) return null;
+    return parseGeocodeBatch(text, rows.length);
   } catch {
     return null;
   } finally {

@@ -498,11 +498,11 @@ export async function geocodeImport(
   if (!points) return { ok: false, reason: "The Census Bureau's service didn't answer. Nothing was changed; try again in a moment." };
   let placed = 0;
   // Each point goes to the row it was asked for, and only while that row still has none (a second press can't overwrite).
-  for (const [i, pt] of points) {
-    const row = batch[i];
-    if (!row) continue;
-    const r = await db().importedAddress.updateMany({ where: { id: row.id, importId: own.id, lat: null }, data: { lat: pt.lat, lng: pt.lng } });
-    placed += r.count;
+  // A few at a time: a thousand one after another would outlast the request once the service has taken its half minute.
+  const found = [...points].filter(([i]) => batch[i]);
+  for (let at = 0; at < found.length; at += 20) {
+    const done = await Promise.all(found.slice(at, at + 20).map(([i, pt]) => db().importedAddress.updateMany({ where: { id: batch[i].id, importId: own.id, lat: null }, data: { lat: pt.lat, lng: pt.lng } })));
+    placed += done.reduce((n, r) => n + r.count, 0);
   }
   const next = batch[batch.length - 1].rowNumber;
   const left = await db().importedAddress.count({ where: { ...missing, state: { notIn: [...NEVER_GEOCODED] }, rowNumber: { gt: next } } });

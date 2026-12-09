@@ -1,5 +1,6 @@
 "use client";
 
+import { OPEN_PIN_EVENT } from "@/lib/map-events";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, CloudOff, Minus, Plus } from "lucide-react";
 import { newId } from "@/lib/client-id";
@@ -64,21 +65,10 @@ export function RecordableStop({
   const panelRef = useRef<HTMLFormElement>(null);
   // Keyboard and screen-reader users: into the panel when it opens, back to the stop when it closes.
   useEffect(() => {
-    // The chosen tile if there is one (a reopen keeps the last outcome), else the first.
-    if (open) (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus();
+    // The chosen tile if there is one (a reopen keeps the last outcome), else the first. Without a scroll of its own:
+    // a panel opened from the map is already being brought into view.
+    if (open) (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: true });
   }, [open]);
-
-  // A tap on this stop's pin on the map (the page's hash becomes this stop): open the panel and bring it into view.
-  const rowRef = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    const onHash = () => {
-      if (window.location.hash !== `#stop-${fromServer.id}`) return;
-      setOpen(true);
-      rowRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, [fromServer.id]);
 
   const fields: FieldSpec[] = chosen ? fieldsFor(jobType, chosen) : [];
   const submit = (e: React.FormEvent) => {
@@ -104,20 +94,36 @@ export function RecordableStop({
     setOpen(false);
     requestAnimationFrame(() => toggleRef.current?.focus());
   };
-  const toggle = () => {
-    if (!open) {
-      setSavedNote(false);
-      setChosen(stop.result.outcome);
-      setFlags({ talked_to: stop.result.answers.talked_to === true, left_literature: stop.result.answers.left_literature === true });
-      setCount(typeof stop.result.answers.signatures === "number" ? stop.result.answers.signatures : 0);
-    }
-    if (open) close();
-    else setOpen(true);
+  /** Opens the panel showing what this door holds now (never what an earlier visit to the panel left in it). */
+  const openPanel = () => {
+    setSavedNote(false);
+    setChosen(stop.result.outcome);
+    setFlags({ talked_to: stop.result.answers.talked_to === true, left_literature: stop.result.answers.left_literature === true });
+    setCount(typeof stop.result.answers.signatures === "number" ? stop.result.answers.signatures : 0);
+    setOpen(true);
   };
+  const toggle = () => (open ? close() : openPanel());
+
+  // A tap on this stop's pin on the map: open the panel, as the row's own button would, and bring it into view.
+  const rowRef = useRef<HTMLLIElement>(null);
+  const fromPin = useRef<() => void>(() => {});
+  useEffect(() => {
+    fromPin.current = () => {
+      if (!open) openPanel();
+      rowRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    };
+  });
+  useEffect(() => {
+    const onPin = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === fromServer.id) fromPin.current();
+    };
+    window.addEventListener(OPEN_PIN_EVENT, onPin);
+    return () => window.removeEventListener(OPEN_PIN_EVENT, onPin);
+  }, [fromServer.id]);
   const panelId = `rec-${stop.id}`;
 
   return (
-    <li ref={rowRef} id={`stop-${fromServer.id}`} className="relative scroll-mt-24">
+    <li ref={rowRef} className="relative">
       <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(stop) }} />
       <span role="status" className="sr-only">{savedNote ? (unsent ? `Stop ${stop.stopNumber} saved on this phone. It will be sent when there is signal.` : `Stop ${stop.stopNumber} saved.`) : ""}</span>
       <div className="flex min-h-16 items-center gap-1 py-2 pl-3 pr-2">

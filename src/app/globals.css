@@ -4080,7 +4080,9 @@ body {
     --card-bg: var(--surface);
   }
   .tpl-head:has(> .no-print) { display: none; }
-  .site-header, .tabbar, .phone-top, .org-rail, .no-print, nextjs-portal { display: none !important; }
+  .site-header, .tabbar, .phone-top, .no-print, nextjs-portal { display: none !important; }
+  /* Nor the organization's side menu: paper is for the page. */
+  .org-rail { display: none !important; }
   html, body { background: white; color: black; }
   body::before { display: none; }
   /* Nor the bar's fade: a sheet of paper is narrower than a tablet, so the phone rule would print it. */

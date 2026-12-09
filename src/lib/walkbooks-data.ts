@@ -218,6 +218,9 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
     await tx.walkbookAssignment.create({ data: { walkbookId, engagementId, actorId: actor.profileId, createdAt: at } });
     // The worker is told there is a book to walk: which job, never an address (the words are drawn when it is read).
     // One unread notice per job is enough: twenty books handed over are not twenty lines.
+    // Two books handed to one worker at the same moment each hold their own book's lock; this one makes the
+    // "is there an unread notice" look and the insert one step for that worker's job. Always taken after the book's.
+    if (toTell && engagementId) await lock(tx, `walkbook-notice:${engagementId}`);
     if (toTell && engagementId && !(await tx.notification.findFirst({ where: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, readAt: null }, select: { id: true } }))) {
       await tx.notification.create({ data: { recipientId: toTell, kind: "WALKBOOK_ASSIGNED", engagementId, createdAt: at } });
     }

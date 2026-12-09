@@ -13,7 +13,7 @@ import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction, takeBackLeftAction } from "./actions";
-import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, stranded, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { BOOKS_PER_PAGE, HAND_OUT_AT_ONCE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, stranded, takeBackWords, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -98,11 +98,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           <ActionButton
             action={takeBackLeftAction}
             fields={{ jobId: job.id }}
-            label={`Take back ${stuck.length} from people who left`}
+            label={`Take back ${stuck.length >= HAND_OUT_AT_ONCE ? `the first ${HAND_OUT_AT_ONCE}` : stuck.length} from people who left`}
             pendingLabel="Taking back…"
             variant="btn-secondary"
             confirm={{
-              text: `${stuck.length === 1 ? `Book ${stuck[0].number} is` : `Books ${stuck.length <= 12 ? stuck.map((b) => b.number).join(", ") : `${stuck[0].number} to ${stuck[stuck.length - 1].number} (${stuck.length} of them)`} are`} held by ${stuck.length === 1 ? "someone" : "people"} no longer hired on this job. Taken back, ${stuck.length === 1 ? "it" : "they"} can be handed out again. Their recorded doors stay.`,
+              text: takeBackWords(stuck.length),
               label: "Take back",
             }}
           />

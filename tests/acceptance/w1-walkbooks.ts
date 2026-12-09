@@ -421,20 +421,31 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const tb = (await loadJobWalkbooks(ORG, job.id))!;
   const e0Books = tb.books.filter((bk) => bk.holder?.engagementId === e0).map((bk) => bk.id);
   const e1Books = tb.books.filter((bk) => bk.holder?.engagementId === e1).map((bk) => bk.id);
-  check("the stage is set: both workers hold books", e0Books.length > 0 && e1Books.length > 0, { e0Books, e1Books });
+  check("the stage is set: one worker holds two books or more, the other at least one", e0Books.length >= 2 && e1Books.length > 0, { e0Books, e1Books });
   const nobodyLeft = await takeBackFromLeft(owner, job.id);
-  check("with everyone still hired it takes nothing back", nobodyLeft.ok && nobodyLeft.taken === 0);
+  check("with everyone still hired it takes nothing back", nobodyLeft.ok && nobodyLeft.taken === 0 && nobodyLeft.skipped === 0 && nobodyLeft.stopped === null, nobodyLeft);
+  // Under the lock it looks again: a holder who is hired keeps the book even if the page thought they had left.
+  const hiredHolder = await assignWalkbook(owner, e0Books[0], "", new Date(), { onlyFrom: e0 });
+  check("a take-back from someone who turns out to be hired is passed over", hiredHolder.ok && !hiredHolder.changed && hiredHolder.skipped === true && (await loadJobWalkbooks(ORG, job.id))!.books.find((bk) => bk.id === e0Books[0])?.holder?.engagementId === e0, hiredHolder);
   await p.engagement.update({ where: { id: e0 }, data: { status: "CANCELLED" } });
   check("another organization can't take this job's books back", !(await takeBackFromLeft({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
   // A book handed on to a hired worker since the page was drawn is not taken from them.
-  const handedOn = await assignWalkbook(owner, e0Books[0], "", new Date(), { onlyFrom: e1 });
-  check("a take-back meant for one holder leaves a book someone else holds", handedOn.ok && !handedOn.changed && handedOn.skipped === true, handedOn);
-  const leftBack = await takeBackFromLeft(owner, job.id);
+  await assignWalkbook(owner, e0Books[0], e1);
+  const rowsOf = async () => [await p.walkbookAssignment.count({ where: { walkbookId: { in: e0Books }, engagementId: null } }), await p.auditEvent.count({ where: { action: "walkbook.returned", entityId: { in: e0Books } } }), await p.notification.count()];
+  const tbBefore = await rowsOf();
+  const handedOn = await assignWalkbook(owner, e0Books[0], "", new Date(), { onlyFrom: e0 });
+  check("a book handed on meanwhile stays with its new holder, and nothing is written", handedOn.ok && !handedOn.changed && handedOn.skipped === true && (await loadJobWalkbooks(ORG, job.id))!.books.find((bk) => bk.id === e0Books[0])?.holder?.engagementId === e1 && JSON.stringify(await rowsOf()) === JSON.stringify(tbBefore), handedOn);
+  const bothBack = await Promise.all([takeBackFromLeft(owner, job.id), takeBackFromLeft(owner, job.id)]);
   const afterBack = (await loadJobWalkbooks(ORG, job.id))!;
-  check("every book of the worker who left comes back, and only theirs", leftBack.ok && leftBack.taken === e0Books.length && leftBack.stopped === null && e0Books.every((id) => afterBack.books.find((bk) => bk.id === id)?.holder === null) && e1Books.every((id) => afterBack.books.find((bk) => bk.id === id)?.holder?.engagementId === e1), leftBack);
-  check("each take-back is in the book's history and the audit log", (await p.auditEvent.count({ where: { action: "walkbook.returned", entityId: { in: e0Books } } })) >= e0Books.length);
-  const backAgain = await takeBackFromLeft(owner, job.id);
-  check("pressing again changes nothing", backAgain.ok && backAgain.taken === 0 && backAgain.skipped === 0);
+  const tbAfter = await rowsOf();
+  const leftCount = e0Books.length - 1;
+  check("two presses at once: every book of the worker who left comes back once, and only theirs", bothBack.every((r) => r.ok && r.stopped === null) && bothBack.reduce((n, r) => n + (r.ok ? r.taken : 0), 0) === leftCount && e0Books.slice(1).every((id) => afterBack.books.find((bk) => bk.id === id)?.holder === null) && [e0Books[0], ...e1Books].every((id) => afterBack.books.find((bk) => bk.id === id)?.holder?.engagementId === e1), bothBack);
+  check("each take-back is one new history row and one audit row naming who had it; nobody is sent a notice", tbAfter[0] === tbBefore[0] + leftCount && tbAfter[1] === tbBefore[1] + leftCount && tbAfter[2] === tbBefore[2] && (await p.auditEvent.count({ where: { action: "walkbook.returned", entityId: { in: e0Books.slice(1) }, metadata: { path: ["previousEngagementId"], equals: e0 } } })) >= leftCount, { tbBefore, tbAfter });
+  // A holder who closed their account has left too.
+  await p.worker.update({ where: { id: W[1] }, data: { closedAt: new Date() } });
+  const closedBack = await takeBackFromLeft(owner, job.id);
+  await p.worker.update({ where: { id: W[1] }, data: { closedAt: null } });
+  check("a holder who closed their account counts as having left", closedBack.ok && closedBack.taken === e1Books.length + 1, closedBack);
   await p.engagement.update({ where: { id: e0 }, data: { status: "ACTIVE" } });
 
   // --- A file past its date shows no address, even before its deletion has run ---

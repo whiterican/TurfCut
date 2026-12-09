@@ -211,8 +211,14 @@ export async function assignWalkbook(
     const wb = await tx.walkbook.findFirst({ where: { id: walkbookId, job: { orgId: actor.orgId } }, include: { job: { include: { jurisdiction: true } } } });
     if (!wb) return { ok: false as const, reason: "Walkbook not found." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true, createdAt: true } });
+    if (opts.onlyFrom !== undefined) {
+      // The bulk take-back: only while that same person still holds it, and only if they are still not hired
+      // (looked at again here, under the book's lock, not trusted from the page).
+      if (current?.engagementId !== opts.onlyFrom) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
+      const holder = await tx.engagement.findUnique({ where: { id: opts.onlyFrom }, select: { status: true, worker: { select: { closedAt: true } } } });
+      if (holder && (HIRED as readonly string[]).includes(holder.status) && !holder.worker.closedAt) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
+    }
     if ((current?.engagementId ?? null) === engagementId) return { ok: true as const, jobId: wb.jobId, changed: false };
-    if (opts.onlyFrom && current?.engagementId !== opts.onlyFrom) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
     // Someone handed this book over since the plan was drawn: it stays where it is.
     if (opts.onlyIfFree && current?.engagementId) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
     let toTell: string | null = null;

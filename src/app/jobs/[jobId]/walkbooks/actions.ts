@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
 import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
-import { MAX_FILE_BYTES } from "@/lib/walkbooks";
+import { HAND_OUT_AT_ONCE, MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
 import type { ActionState } from "@/app/jobs/actions";
@@ -73,9 +73,10 @@ export async function takeBackLeftAction(_prev: ActionState, fd: FormData): Prom
   if (!r.ok) return { ok: false, message: r.reason };
   changed(r.jobId);
   const n = `${r.taken} ${r.taken === 1 ? "walkbook" : "walkbooks"}`;
-  const meanwhile = r.skipped ? ` ${r.skipped} left as ${r.skipped === 1 ? "it was" : "they were"}: things changed while this ran.` : "";
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was left as it was" : "were left as they were"}: things changed while this ran.` : "";
+  const more = r.taken + r.skipped >= HAND_OUT_AT_ONCE ? " Press again for any left." : "";
   if (r.stopped) return { ok: false, message: `${r.taken ? `Took back ${n}, then stopped` : "Nothing taken back"}: ${r.stopped}${meanwhile}` };
-  return { ok: true, message: `${r.taken ? `Took back ${n}.` : "No change."}${meanwhile}` };
+  return { ok: true, message: `${r.taken ? `Took back ${n}.` : "No change."}${meanwhile}${more}` };
 }
 
 /** One walkbook becomes two: the stops after the chosen one move to a new book. Only a book nobody holds. */

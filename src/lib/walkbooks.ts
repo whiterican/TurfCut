@@ -723,6 +723,14 @@ export function stranded<B extends { number: number; holder: { engagementId: str
   return books.filter((b) => b.holder && !b.holder.stillHired).sort((a, b) => a.number - b.number).slice(0, max);
 }
 
+/** What "Take back" says before it runs. It names the rule, not book numbers: the press takes whatever is stranded then. */
+export function takeBackWords(count: number): string {
+  if (count <= 0) return "";
+  const capped = count >= HAND_OUT_AT_ONCE;
+  const n = capped ? `the first ${HAND_OUT_AT_ONCE}` : count === 1 ? "1 right now" : `${count} right now`;
+  return `Every walkbook held by someone no longer hired on this job comes back (${n}), so it can be handed out again. Recorded doors stay.${capped ? " Press again for any left." : ""}`;
+}
+
 /** What the button's second step says before anything is handed over: exactly which books, to whom, in what order. */
 export function handOutWords(plan: ReadonlyArray<{ book: { number: number }; to: { name: string } }>): string {
   if (plan.length === 0) return "";

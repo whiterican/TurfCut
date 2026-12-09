@@ -13,7 +13,7 @@ import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction } from "./actions";
-import { CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -25,7 +25,7 @@ export const maxDuration = 60;
  * numbered walkbooks, hand each to a worker hired on the job. Anyone who can
  * see the field sees this page; those who run it make the changes.
  */
-const PAGE_SIZE = 25;
+const PAGE_SIZE = BOOKS_PER_PAGE;
 
 export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string }> }) {
   const { jobId } = await params;
@@ -65,7 +65,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           )}
           {books.length > 0 && (
             <Link href={`/jobs/${job.id}/walkbooks/print${page > 1 ? `?page=${page}` : ""}`} className="btn-ghost">
-              Print
+              Walk sheets
             </Link>
           )}
         </Masthead>

@@ -34,6 +34,8 @@ export const MAX_VALUE_CHARS = 500;
 export const MAX_SOURCE_DATA_BYTES = 15_000;
 /** Days until a file's names and addresses are deleted. */
 export const RETENTION_DAYS = 30;
+/** Books on one page of a job's walkbooks list, and on one page of its walk sheets: the two page numbers mean the same books. */
+export const BOOKS_PER_PAGE = 25;
 
 // ---------------------------------------------------------------------------
 // CSV

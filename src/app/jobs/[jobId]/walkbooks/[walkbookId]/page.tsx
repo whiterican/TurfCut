@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
 import { UUID_RE } from "@/lib/jobs";
-import { loadWalkbookForStaff } from "@/lib/walkbooks-data";
+import { loadWalkbookForStaff, purgeExpiredForOrg } from "@/lib/walkbooks-data";
 import { ReadingPage } from "@/components/layout/Page";
 import { Masthead } from "@/components/Masthead";
 import { LocalTime } from "@/components/LocalTime";
@@ -17,6 +17,8 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   const { jobId, walkbookId } = await params;
   if (!UUID_RE.test(jobId) || !UUID_RE.test(walkbookId)) notFound();
   const session = await requireArea("field", "read");
+  // A file past its 30 days goes now, whether or not the daily deletion ran: a bookmarked walkbook is no way around it.
+  await purgeExpiredForOrg(session.orgId);
   const wb = await loadWalkbookForStaff(session.orgId, walkbookId);
   if (!wb || wb.jobId !== jobId) notFound();
 

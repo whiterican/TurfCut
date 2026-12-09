@@ -100,7 +100,10 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
             pendingLabel="Handing out…"
             variant="btn-secondary"
             confirm={{
-              text: `${plan.length === 1 ? `Book ${plan[0].book.number} goes` : `Books ${plan.map((p) => p.book.number).join(", ")} go, one each,`} to ${plan.length === 1 ? plan[0].to.name : `the ${plan.length} hired workers who hold none`}, in the order they were hired${plan.length <= 6 && plan.length > 1 ? `: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}` : ""}. You can take any of them back.`,
+              text:
+                plan.length === 1
+                  ? `Book ${plan[0].book.number} goes to ${plan[0].to.name}. You can take it back.`
+                  : `Books ${plan.map((p) => p.book.number).join(", ")} go, one each, to the ${plan.length} hired workers who hold none, in the order they were hired${plan.length <= 6 ? `: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}` : ""}. You can take any of them back.`,
               label: "Hand them out",
             }}
           />

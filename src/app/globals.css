@@ -4081,6 +4081,8 @@ body {
   }
   .tpl-head:has(> .no-print) { display: none; }
   .site-header, .tabbar, .phone-top, .no-print, nextjs-portal { display: none !important; }
+  /* Nor the organization's side menu: paper is for the page. */
+  .org-rail { display: none !important; }
   html, body { background: white; color: black; }
   body::before { display: none; }
   /* Nor the bar's fade: a sheet of paper is narrower than a tablet, so the phone rule would print it. */
@@ -4094,6 +4096,9 @@ body {
   .data-table-wrap { max-height: none; overflow: visible; box-shadow: none; }
   .data-table thead th { position: static; }
   .data-table tr { break-inside: avoid; }
+  /* A walk sheet runs over pages: the list breaks between doors, never inside one. */
+  .list-card.walk-sheet { break-inside: auto; }
+  .walk-sheet > li { break-inside: avoid; }
 }
 
 /* ---- Page transitions (components/PageTransition.tsx) ------------------ */

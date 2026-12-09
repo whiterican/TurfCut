@@ -1688,7 +1688,7 @@ model ImportedAddress {
   city           String
   state          String // two letters
   zip            String // five digits
-  lat            Float? // only when the file supplied it; there is no geocoder
+  lat            Float? // from the file, or from the Census geocoder when staff ask for map points (never for Arizona)
   lng            Float?
   /// The source system's own id for the row (Ecanvasser Contact ID, VanID), so a return file can be matched.
   sourceRecordId String?

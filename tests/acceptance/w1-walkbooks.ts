@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, cutWalkbooks, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, geocodeImport, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows } from "@/lib/stop-console-data";
@@ -283,6 +283,26 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("past its date it is deleted when its own staff open the walkbooks, audited as expired with no user", lazyRun === 1 && (await p.importedAddress.count({ where: { importId: lazy } })) === 0 && (lazyAudit?.metadata as { reason?: string })?.reason === "expired" && lazyAudit?.actorId === null, { lazyRun });
   check("…and once only", (await purgeExpiredForOrg(ORG)) === 0);
 
+  // --- Map points from the Census geocoder: only street, city, state and ZIP are sent; a point goes to the row asked about ---
+  const geoFile = await importAddresses(owner, { ...META, ackAZ: "on" }, "VANID,First,address,unit,city,state,zip\nG1,Pat,10 Spruce St,Apt 2,Denver,CO,80203\nG2,Lee,12 Spruce St,,Denver,CO,80203\nG3,Sam,14 Spruce St,,Denver,CO,80203\nG4,Ari,1 Saguaro Rd,,Phoenix,AZ,85001\n");
+  const geoId = geoFile.ok ? geoFile.importId : "";
+  const sentRows: unknown[] = [];
+  // A stand-in for the service: places the first address asked about, can't find the rest.
+  const fake = async (rows: readonly { line1: string; city: string; state: string; zip: string }[]) => (sentRows.push(...rows), new Map(rows.length ? [[0, { lat: 40, lng: -104.98 }]] : []));
+  const before3 = (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === geoId)?.withoutPoint;
+  check("a file with no points says how many it lacks, Arizona's aside (they are never sent)", geoFile.ok && before3 === 3, before3);
+  const g1 = await geocodeImport(owner, geoId, null, fake);
+  check("one press: the service's one find is stored, the others are counted as not found", g1.ok && g1.placed === 1 && g1.unplaced === 2 && g1.left === 0 && g1.skippedStates === 1, g1);
+  check("what was sent is street, city, state and ZIP only: no name, unit, record ID or app id, and no Arizona address", JSON.stringify(sentRows) === JSON.stringify([{ line1: "10 Spruce St", city: "Denver", state: "CO", zip: "80203" }, { line1: "12 Spruce St", city: "Denver", state: "CO", zip: "80203" }, { line1: "14 Spruce St", city: "Denver", state: "CO", zip: "80203" }]), sentRows);
+  const placedRow = await p.importedAddress.findFirstOrThrow({ where: { importId: geoId, line1: "10 Spruce St" }, select: { lat: true, lng: true } });
+  const azRow = await p.importedAddress.findFirstOrThrow({ where: { importId: geoId, state: "AZ" }, select: { lat: true } });
+  check("the point is on the row it was asked for; the Arizona row has none", placedRow.lat !== null && placedRow.lng === -104.98 && azRow.lat === null);
+  const g2 = await geocodeImport(owner, geoId, null, fake);
+  check("pressing again after a finished pass asks only about the ones still without a point, and never moves a point already set", g2.ok && g2.placed === 1 && sentRows.length === 5 && (await p.importedAddress.findFirstOrThrow({ where: { importId: geoId, line1: "10 Spruce St" }, select: { lat: true } })).lat === placedRow.lat, { g2, n: sentRows.length });
+  const down = await geocodeImport(owner, geoId, null, async () => null);
+  check("the service not answering changes nothing and says so", !down.ok && /didn't answer/.test(down.reason));
+  check("another organization can't place this file's addresses", !(await geocodeImport({ profileId: OWNER, orgId: OTHER_ORG }, geoId, null, fake)).ok);
+  check("each press is audited with counts only", (await p.auditEvent.count({ where: { action: "address_import.geocoded", entityId: geoId } })) === 2);
   // --- The states a job's doors are in, for the notices some states' rules call for (California and polls) ---
   const caFile = await importAddresses(owner, META, "address,city,state,zip\n1 Fulton St,Fresno,CA,93701\n2 Fulton St,Fresno,CA,93701\n");
   const beforeStates = (await loadJobWalkbooks(ORG, job.id))!.states;

@@ -12,10 +12,13 @@ import { LocalTime } from "@/components/LocalTime";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
-import { assignWalkbookAction, deleteFileDataAction } from "./actions";
+import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction } from "./actions";
 import { CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
+
+/** Placing a file's addresses waits on the Census Bureau's geocoder (up to 35 seconds for 1,000 addresses). */
+export const maxDuration = 60;
 
 /**
  * A job's walkbooks (W1): bring an authorized file, cut its addresses into
@@ -230,6 +233,19 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                   <p role="alert" className="text-danger-msg">
                     This file&apos;s deletion date has passed and it hasn&apos;t been deleted yet. {canEdit ? "Delete it now" : "Ask someone who runs the field to delete it"}, and tell support: the daily deletion may not be running.
                   </p>
+                )}
+                {canEdit && !i.purgedAt && i.withoutPoint > 0 && (
+                  <div className="space-y-1">
+                    <ActionButton
+                      action={geocodeFileAction}
+                      fields={{ importId: i.id, jobId: job.id }}
+                      label={`Add map points (${i.withoutPoint.toLocaleString("en-US")} without)`}
+                      pendingLabel="Asking the Census Bureau…"
+                      variant="btn-secondary"
+                      ariaLabel={`Add map points to the addresses of ${i.fileName}`}
+                    />
+                    <p className="text-hint">Sends street, city, state and ZIP to the U.S. Census Bureau. Never names. Up to 1,000 a press.</p>
+                  </div>
                 )}
                 {canEdit && !i.purgedAt && (
                   <ActionButton

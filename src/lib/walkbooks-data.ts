@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { addressSql, withVoterData } from "@/lib/voter-data-guard";
+import { GEOCODE_CHUNK, geocodeAddresses, type GeocodePoint, type GeocodeRow } from "@/lib/census";
 import { canScheduleShift, UUID_RE } from "@/lib/jobs";
 import { loadJobProgress, loadStopStates } from "@/lib/stop-outcomes-data";
 import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
@@ -276,6 +277,11 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
         GROUP BY a."importId"`)
     : [];
   const leftBy = new Map(left.map((r) => [r.importId, r.n]));
+  const unpurged = imports.filter((i) => !i.purgedAt).map((i) => i.id);
+  const noPointRows = unpurged.length
+    ? await db().importedAddress.groupBy({ by: ["importId"], where: { importId: { in: unpurged }, lat: null, state: { notIn: [...NEVER_GEOCODED] } }, _count: { _all: true } })
+    : [];
+  const noPoint = new Map(noPointRows.map((r) => [r.importId, r._count._all]));
   const progress = await loadJobProgress(job.id, new Map(books.map((b) => [b.id, b._count.stops])));
   const held = await holders(books.map((b) => b.id));
   const engIds = [...new Set([...held.values()].map((h) => h.engagementId).filter((x): x is string => !!x))];
@@ -288,7 +294,8 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
     hired: hired.map((e) => ({ engagementId: e.id, name: e.worker.displayName })),
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
-    imports: imports.map((i) => ({ ...i, unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
+    // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
+    imports: imports.map((i) => ({ ...i, withoutPoint: noPoint.get(i.id) ?? 0, unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
     books: books.map((b) => {
       const h = held.get(b.id);
       const e = h?.engagementId ? byEng.get(h.engagementId) : undefined;
@@ -452,6 +459,59 @@ export async function purgeOwnImport(actor: Staff, importId: string, now = new D
   const own = await db().addressImport.findFirst({ where: { id: importId.toLowerCase(), orgId: actor.orgId }, select: { id: true } });
   if (!own) return { ok: false, reason: "File not found." };
   return purgeImport(own.id, "requested", actor.profileId, now);
+}
+
+/** States whose voter-list law bars sending the data over the internet (Arizona, A.R.S. 16-168 F): their addresses are never sent to the geocoder. */
+const NEVER_GEOCODED: readonly string[] = NEEDS_STATE_ACK;
+
+/**
+ * Map points for a file's addresses that have none, from the Census Bureau's geocoder (Caden, Dec 8 2026). Up to
+ * GEOCODE_CHUNK addresses a call, in file order; the page asks again for the rest. What leaves Turfcut is the
+ * street line, city, state and ZIP of each address: never a name, a unit, a record ID or another column, and
+ * never an Arizona address. An address the service can't place is left without a point. Each call carries on
+ * after the last row the call before it asked about (kept in that call's audit event), so a file whose first
+ * addresses can't be placed still gets through to the rest; once a pass reaches the end, the next press starts
+ * over and asks again about the ones still without a point.
+ */
+export async function geocodeImport(
+  actor: Staff,
+  importId: string,
+  startAfter: number | null = null,
+  geocode: (rows: readonly GeocodeRow[]) => Promise<Map<number, GeocodePoint> | null> = geocodeAddresses
+): Promise<{ ok: true; placed: number; unplaced: number; left: number; skippedStates: number; next: number } | Fail> {
+  if (!UUID_RE.test(importId)) return { ok: false, reason: "File not found." };
+  const own = await db().addressImport.findFirst({ where: { id: importId.toLowerCase(), orgId: actor.orgId }, select: { id: true, purgedAt: true } });
+  if (!own) return { ok: false, reason: "File not found." };
+  if (own.purgedAt) return { ok: false, reason: "This file's data has been deleted." };
+  const missing = { importId: own.id, lat: null };
+  // Where the last call stopped, unless it finished the file.
+  let after = startAfter ?? 0;
+  if (startAfter === null) {
+    const last = await db().auditEvent.findFirst({ where: { action: "address_import.geocoded", entityId: own.id }, orderBy: { createdAt: "desc" }, select: { metadata: true } });
+    const m = (last?.metadata ?? {}) as { next?: unknown; done?: unknown };
+    if (typeof m.next === "number" && Number.isInteger(m.next) && m.next > 0 && m.done !== true) after = m.next;
+  }
+  const [skippedStates, batch] = await Promise.all([
+    db().importedAddress.count({ where: { ...missing, state: { in: [...NEVER_GEOCODED] } } }),
+    // In file order, from where the last call stopped, so addresses the service couldn't place aren't asked about again in the same run.
+    db().importedAddress.findMany({ where: { ...missing, state: { notIn: [...NEVER_GEOCODED] }, rowNumber: { gt: after } }, orderBy: { rowNumber: "asc" }, take: GEOCODE_CHUNK, select: { id: true, rowNumber: true, line1: true, city: true, state: true, zip: true } }),
+  ]);
+  if (!batch.length) return { ok: true, placed: 0, unplaced: 0, left: 0, skippedStates, next: after };
+  const points = await geocode(batch.map((b) => ({ line1: b.line1, city: b.city, state: b.state, zip: b.zip })));
+  if (!points) return { ok: false, reason: "The Census Bureau's service didn't answer. Nothing was changed; try again in a moment." };
+  let placed = 0;
+  // One statement however many points: each goes to the row it was asked for, and only while that row still has none.
+  const found = [...points].filter(([i]) => batch[i]);
+  if (found.length) {
+    placed = await db().$executeRaw(addressSql`
+      UPDATE "public"."ImportedAddress" a SET "lat" = v.lat, "lng" = v.lng
+      FROM unnest(${found.map(([i]) => batch[i].id)}::uuid[], ${found.map(([, pt]) => pt.lat)}::float8[], ${found.map(([, pt]) => pt.lng)}::float8[]) AS v(id, lat, lng)
+      WHERE a."id" = v.id AND a."importId" = ${own.id}::uuid AND a."lat" IS NULL`);
+  }
+  const next = batch[batch.length - 1].rowNumber;
+  const left = await db().importedAddress.count({ where: { ...missing, state: { notIn: [...NEVER_GEOCODED] }, rowNumber: { gt: next } } });
+  await db().auditEvent.create({ data: { actorId: actor.profileId, action: "address_import.geocoded", entityType: "AddressImport", entityId: own.id, metadata: { asked: batch.length, placed, next, done: left === 0, service: "census-geocoder" } } });
+  return { ok: true, placed, unplaced: batch.length - placed, left, skippedStates, next };
 }
 
 /**

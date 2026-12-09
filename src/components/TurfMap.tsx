@@ -1,5 +1,6 @@
 "use client";
 
+import { OPEN_PIN_EVENT } from "@/lib/map-events";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import type { LatLngExpression, LayerGroup, Map as LeafletMap } from "leaflet";
@@ -12,6 +13,8 @@ export interface MapPin {
   lng: number;
   color: string;
   label: string;
+  /** Tapping the pin tells the page (an OPEN_PIN_EVENT on the window, with the pin's id): a walkbook's stop opens its panel. */
+  opens?: boolean;
 }
 
 /** Map colours follow the theme tokens (accent fill, link-coloured outline), read when drawing. */
@@ -231,9 +234,11 @@ export function TurfMap({
     }
     for (const pin of pins) {
       // bubblingMouseEvents: tapping a pin shows its label, it doesn't drop another pin.
-      L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable })
+      const marker = L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable })
         .bindTooltip(tip(pin.label))
         .addTo(layer.current);
+      // An event, not the address bar's hash: ten pins tapped must not be ten presses of Back.
+      if (pin.opens && !editable) marker.on("click", () => window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: pin.id })));
     }
   }, [points, stage, ready, editable, dayTurf, pins, dayTurfLabel, area]);
 

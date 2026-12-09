@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
+import { canUse } from "@/lib/access";
+import { ActionButton } from "@/components/ActionButton";
+import { splitWalkbookAction } from "../actions";
 import { UUID_RE } from "@/lib/jobs";
 import { loadWalkbookForStaff, purgeExpiredForOrg } from "@/lib/walkbooks-data";
 import { ReadingPage } from "@/components/layout/Page";
@@ -21,6 +24,8 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   await purgeExpiredForOrg(session.orgId);
   const wb = await loadWalkbookForStaff(session.orgId, walkbookId);
   if (!wb || wb.jobId !== jobId) notFound();
+  // Only a book nobody holds can be split: a worker's book never changes under them.
+  const canSplit = canUse(session, "field") && wb.stops.length > 1 && !wb.held && wb.stops.every((s) => !s.purged);
 
   return (
     <ReadingPage
@@ -52,6 +57,25 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
           </div>
         </div>
       </section>
+
+      {canSplit && (
+        <section className="section no-print">
+          <h2 className="section-title">Split in two</h2>
+          <ActionButton
+            action={splitWalkbookAction}
+            fields={{ walkbookId: wb.id }}
+            label="Split this walkbook"
+            pendingLabel="Splitting…"
+            variant="btn-secondary"
+            confirm={{ text: "The stops after that one move to a new walkbook with the job's next number, counted from 1. Outcomes stay with their doors. Sheets already printed will be out of date, and doors the last holder marked without signal and never sent are lost for the stops that move.", label: "Split" }}
+          >
+            <label className="block max-w-xs space-y-1.5">
+              <span className="text-sm font-semibold text-fg">Last stop that stays (1 to {wb.stops.length - 1})</span>
+              <input name="after" type="number" inputMode="numeric" min={1} max={wb.stops.length - 1} step={1} required defaultValue={Math.floor(wb.stops.length / 2)} className="field" />
+            </label>
+          </ActionButton>
+        </section>
+      )}
 
       <section className="section no-print">
         <h2 className="section-title">Where the addresses came from</h2>

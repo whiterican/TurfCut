@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, purgeOwnImport, splitWalkbook } from "@/lib/walkbooks-data";
 import { MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
@@ -65,6 +65,16 @@ export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Pr
   return { ok: true, message: !r.changed ? "No change." : engagementId ? "Handed over. It's on their phone now." : "Taken back. Nobody holds it now." };
 }
 
+/** One walkbook becomes two: the stops after the chosen one move to a new book. Only a book nobody holds. */
+export async function splitWalkbookAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook split", () => splitWalkbook(actor, str(fd, "walkbookId"), str(fd, "after")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  return { ok: true, message: `Split. ${r.moved} ${r.moved === 1 ? "stop is" : "stops are"} now Book ${r.newNumber}.` };
+}
+
 /** The unheld books, one each, to the hired workers who hold none, in the order they joined the job. */
 export async function handOutRestAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const actor = await staff();
@@ -74,7 +84,7 @@ export async function handOutRestAction(_prev: ActionState, fd: FormData): Promi
   // Always: a press that only skipped or stopped still means the page's plan was out of date.
   changed(r.jobId);
   const n = `${r.given} ${r.given === 1 ? "walkbook" : "walkbooks"}`;
-  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was" : "were"} left as ${r.skipped === 1 ? "it was: it" : "they were: they"} changed while this ran.` : "";
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was" : "were"} left as ${r.skipped === 1 ? "it was" : "they were"}: things changed while this ran.` : "";
   if (r.stopped) return { ok: false, message: `${r.given ? `Handed out ${n}, then stopped` : "Nothing handed out"}: ${r.stopped}${meanwhile}` };
   return { ok: true, message: `${r.given ? `Handed out ${n}. Each is on its worker's phone now.` : "No change."}${meanwhile}` };
 }

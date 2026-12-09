@@ -5,10 +5,10 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
-import { loadConsole, loadExportRows } from "@/lib/stop-console-data";
+import { loadConsole, loadExportRows, loadStopHistory } from "@/lib/stop-console-data";
 import { exportCsv, parseConsoleQuery } from "@/lib/stop-console";
 
 const ORG = "00000000-0000-0000-0000-000000000001";
@@ -372,11 +372,83 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   for (const bk of afterBoth.books) if (bk.holder) counts.set(bk.holder.engagementId, (counts.get(bk.holder.engagementId) ?? 0) + 1);
   check("two presses at once: two books given between them, nobody holds two", both.every((r) => r.ok) && both.reduce((n, r) => n + (r.ok ? r.given : 0), 0) === 2 && [...counts.values()].every((n) => n === 1), { both, counts: [...counts] });
 
-  // --- A file past its date shows no address on a staff walkbook, even before its deletion has run ---
-  const live = await p.walkbook.findFirst({ where: { jobId: job.id, import: { purgedAt: null }, stops: { some: { addressId: { not: null } } } }, select: { id: true, importId: true } });
-  const shownBefore = live ? (await loadWalkbookForStaff(ORG, live.id))!.stops.some((st) => !st.purged && st.line1) : false;
-  const lateStops = live ? (await loadWalkbookForStaff(ORG, live.id, new Date(Date.now() + 31 * 86_400_000)))!.stops : [];
+  // --- Split a walkbook in two ---
+  const big = await importAddresses(owner, META, "address,city,state,zip\n" + [1, 2, 3, 4, 5].map((n) => `${n} Split St,Denver,CO,80202`).join("\n") + "\n6 Other Rd,Denver,CO,80202\n");
+  const bigCut = big.ok ? await cutWalkbooks(owner, job.id, big.importId, "50") : null;
+  const whole = (await loadJobWalkbooks(ORG, job.id))!.books.reduce((a, b) => (b.number > a.number ? b : a));
+  check("the stage is set: one new six-stop walkbook", !!bigCut?.ok && bigCut.books === 1 && whole.stops === 6, { bigCut, whole });
+  const wholeStops = (await loadWalkbookForStaff(ORG, whole.id))!.stops;
+  const splitWorker = { workerId: W[1], profileId: W[1] };
+  await assignWalkbook(owner, whole.id, e1);
+  await recordStopOutcome(splitWorker, wholeStops[4].id, randomUUID(), { outcome: "NOT_HOME" });
+  const heldSplit = await splitWalkbook(owner, whole.id, "3");
+  check("a walkbook a worker holds can't be split", !heldSplit.ok && /Take it back/.test(heldSplit.reason), heldSplit);
+  await assignWalkbook(owner, whole.id, "");
+  check("another organization can't split it", !(await splitWalkbook({ profileId: OWNER, orgId: OTHER_ORG }, whole.id, "3")).ok);
+  for (const bad of ["0", "6", "7", "x", "2.5", ""]) {
+    const r = await splitWalkbook(owner, whole.id, bad);
+    check(`a split after stop "${bad}" is refused`, !r.ok, r);
+  }
+  check("none of those refusals changed anything", (await loadWalkbookForStaff(ORG, whole.id))!.stops.length === 6 && (await p.auditEvent.count({ where: { action: "walkbook.split", entityId: whole.id } })) === 0);
+  const historyRows = async () => [await p.walkbookAssignment.count(), await p.stopOutcome.count(), await p.stopOutcomeAnswer.count(), await p.pollAnswer.count()].join();
+  const rowsBefore = await historyRows();
+  const split = await splitWalkbook(owner, whole.id, "4");
+  if (!split.ok) throw new Error(`the split was refused: ${split.reason}`);
+  const partA = (await loadWalkbookForStaff(ORG, whole.id))!;
+  const partB = (await loadWalkbookForStaff(ORG, split.newId))!;
+  check("split after stop 4: four stay, two move to the job's next book, each numbered from 1", split.moved === 2 && split.newNumber === whole.number + 1 && partA.stops.map((x) => x.stopNumber).join() === "1,2,3,4" && partB.stops.map((x) => x.stopNumber).join() === "1,2", { split, a: partA.stops.length, b: partB.stops.length });
+  check("the stops are the same doors in the same order", JSON.stringify([...partA.stops, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
+  check("an outcome stays with its door in the new book", partB.stops[0].id === wholeStops[4].id && partB.stops[0].result.outcome === "NOT_HOME", partB.stops[0]);
+  check("both books are named from their own streets", partA.name === `Book ${whole.number} · Other Rd to Split St` && partB.name === `Book ${whole.number + 1} · Split St`, [partA.name, partB.name]);
+  check("no history row was changed or added, and the split is audited once", (await historyRows()) === rowsBefore && (await p.auditEvent.count({ where: { action: "walkbook.split", entityId: whole.id } })) === 1);
+  check("the new book is nobody's and carries the old book's date, so the file's deletion isn't put off", partB.held === false && partB.history.length === 0 && (await p.walkbook.findUniqueOrThrow({ where: { id: partB.id }, select: { createdAt: true } })).createdAt.getTime() === (await p.walkbook.findUniqueOrThrow({ where: { id: whole.id }, select: { createdAt: true } })).createdAt.getTime());
+  // The halves go to two workers: each can work their own half and not the other's.
+  await assignWalkbook(owner, partA.id, e1);
+  await assignWalkbook(owner, partB.id, e0);
+  const across = await recordStopOutcome(splitWorker, partB.stops[1].id, randomUUID(), { outcome: "DONE" });
+  check("the holder of the old book can't record on a stop that moved", !across.ok && (across as { gone?: boolean }).gone === true, across);
+  check("…and the holder of the new book can", (await recordStopOutcome({ workerId: W[0], profileId: W[0] }, partB.stops[1].id, randomUUID(), { outcome: "DONE" })).ok);
+  await assignWalkbook(owner, partA.id, "");
+  const twoAtOnce = await Promise.all([splitWalkbook(owner, whole.id, "2"), splitWalkbook(owner, whole.id, "2")]);
+  const won = twoAtOnce.find((r) => r.ok);
+  const lost = twoAtOnce.find((r) => !r.ok);
+  const halfA = (await loadWalkbookForStaff(ORG, whole.id))!.stops;
+  const halfC = won?.ok ? (await loadWalkbookForStaff(ORG, won.newId))!.stops : [];
+  check("two splits at once: one goes through, the other finds nothing left to move", twoAtOnce.filter((r) => r.ok).length === 1 && !!lost && !lost.ok && /Pick a stop/.test(lost.reason) && halfA.map((x) => x.stopNumber).join() === "1,2" && halfC.map((x) => x.stopNumber).join() === "1,2", twoAtOnce);
+  check("…and every door is still in exactly one of the three books", JSON.stringify([...halfA, ...halfC, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
+
+  // --- A file past its date shows no address, even before its deletion has run ---
+  // A file of its own, with record IDs and no map points.
+  const lateFile = await importAddresses(owner, META, "Voter ID,First Name,address,city,state,zip\nL1,Lee,1 Late Ln,Denver,CO,80202\nL2,Lou,2 Late Ln,Denver,CO,80202\n");
+  const lateBooks = lateFile.ok ? await cutWalkbooks(owner, job.id, lateFile.importId, "50") : null;
+  if (!lateFile.ok || !lateBooks?.ok) throw new Error(`the late file didn't import and cut: ${JSON.stringify([lateFile, lateBooks])}`);
+  const live = await p.walkbook.findFirstOrThrow({ where: { jobId: job.id, importId: lateFile.importId }, select: { id: true, importId: true } });
+  const shownBefore = (await loadWalkbookForStaff(ORG, live.id))!.stops.some((st) => !st.purged && st.line1);
+  const lateStops = (await loadWalkbookForStaff(ORG, live.id, new Date(Date.now() + 31 * 86_400_000)))!.stops;
   check("a walkbook whose file is past its date shows staff no address, deleted yet or not", shownBefore && lateStops.length > 0 && lateStops.every((st) => st.purged && st.line1 === ""), { shownBefore, late: lateStops.slice(0, 2) });
+  // The same everywhere else staff look, with the file really past its date and its deletion not yet run.
+  const q = parseConsoleQuery({ book: live.id });
+  const exQ = { outcome: null, bookId: live.id, holderId: null };
+  const consoleBefore = (await loadConsole(ORG, job.id, q))!;
+  const exBefore = await loadExportRows(ORG, job.id, exQ);
+  const stopOne = consoleBefore.stops[0];
+  const inspBefore = await loadStopHistory(ORG, stopOne.id, job.id);
+  check("before its date: the console, the inspector and the export show the address, and the export its record ID", consoleBefore.stops.every((st) => !st.purged && st.line1) && !!inspBefore?.address?.line1 && exBefore.ok && exBefore.rows.every((r) => r.line1 && r.sourceRecordId), { c: consoleBefore.stops.slice(0, 1), inspBefore: inspBefore?.address, ex: exBefore.ok ? exBefore.rows.slice(0, 1) : exBefore });
+  await p.addressImport.update({ select: { id: true }, where: { id: live.importId }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) } });
+  const stillStored = await p.importedAddress.count({ where: { importId: live.importId } });
+  const lateList = (await loadJobWalkbooks(ORG, job.id, { unplaced: true }))!.imports.find((i) => i.id === live.importId);
+  check("staff's not-on-the-map list shows no row of a file past its date", stillStored > 0 && !!lateList && lateList.withoutPoint > 0 && lateList.firstWithoutPoint.length === 0, lateList);
+  const lateConsole = (await loadConsole(ORG, job.id, q))!;
+  check("the console shows no address of a file past its date", lateConsole.stops.length === consoleBefore.stops.length && lateConsole.stops.every((st) => st.purged && st.line1 === "" && st.lat === null), lateConsole.stops.slice(0, 2));
+  check("…nor the inspector", (await loadStopHistory(ORG, stopOne.id, job.id))?.address === null);
+  const lateEx = await loadExportRows(ORG, job.id, exQ);
+  check("…nor the export: no address and no record ID", lateEx.ok && exBefore.ok && lateEx.rows.length === exBefore.rows.length && lateEx.rows.every((r) => !r.line1 && !r.sourceRecordId), lateEx.ok ? lateEx.rows.slice(0, 2) : lateEx);
+  const lateGeo = await geocodeImport(owner, live.importId, null, async () => { throw new Error("nothing may be sent"); });
+  check("…and none of it is sent for map points", !lateGeo.ok && /past its 30 days/.test(lateGeo.reason), lateGeo);
+  const lateSplit = await splitWalkbook(owner, live.id, "1");
+  check("…and its walkbook can't be split: book and stop number are the only key its results have left", !lateSplit.ok && /deleted/.test(lateSplit.reason) && (await loadWalkbookForStaff(ORG, live.id))!.stops.length === 2, lateSplit);
+  const lateCut = await cutWalkbooks(owner, job.id, live.importId, "5");
+  check("…or cut into new walkbooks", !lateCut.ok && /past its 30 days/.test(lateCut.reason), lateCut);
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

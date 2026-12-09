@@ -62,7 +62,7 @@ counted and left without a point. `geocodeImport` in `walkbooks-data.ts`.
 | 3 | Briefing card pinned to the top of the route | Motion51 | The job's "what to say" at the top of the worker's walkbook | **built Dec 9** (the campaign's pinned posts, folded) |
 | 4 | Tap a house on the map to record it | CampaignKnock | The walkbook map's pins open the same recording panel as the list | **built Dec 9** |
 | 5 | Households: one stop, the people who live there | TurfBuilder #190 | Keep every voter at an address, not only the first (today the rest are skipped) | schema change |
-| 6 | Auto-cut turf along streets, then split, merge, trim | GoCanvass | Suggested books from the file's points; staff adjust | **partly built Dec 9**: with map points, cutting walks the nearest street next instead of the next in the alphabet. Split, merge and trim are not built |
+| 6 | Auto-cut turf along streets, then split, merge, trim | GoCanvass | Suggested books from the file's points; staff adjust | **partly built Dec 9**: with map points, cutting walks the nearest street next instead of the next in the alphabet. Split is built (a walkbook nobody holds, after a stop you pick; outcomes stay with their doors). Merge and trim are not |
 | 7 | Flag bad and duplicate addresses before import | GoCanvass | The import preview already lists skipped rows; add "couldn't be placed" from the geocoder | Census step 1 |
 | 8 | Printable walk sheets | TurfBuilder #191, DoorLine | A print view of a walkbook for a paper backup | **built Dec 9** (Print walkbook: a tick box per outcome and a ruled line on each door still to do) |
 | 9 | Join by link or QR code, no app store | GoCanvass, Motion51 | A volunteer link for a job, once volunteers are switched on | volunteers work |
@@ -86,6 +86,13 @@ Notes on the rest (Dec 9):
   and "Hand out N walkbooks": the books nobody holds, one each, to the hired
   workers who hold none, in the order they were hired. That order is stated
   on the button and weighs nothing about a worker.
+- **The 30 days, before the deletion runs (Dec 9).** A file past its date
+  shows staff no address (walkbook, walk sheets, console, inspector, export)
+  and is neither sent for map points nor cut, even if the daily deletion is
+  late. **Not yet the worker's phone:** the guard test keeps the worker's
+  loader from reading anything of the file, its date included. Caden to
+  decide: loosen that guard for the one date, or copy the date onto the
+  walkbook (a schema change).
 
 ## Deliberately not taken
 

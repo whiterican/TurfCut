@@ -101,10 +101,10 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
   return (
     <div className="space-y-2">
       {(!next || next.why === "notHome") && stops.length > 0 && (
-        // Nothing left that has to be knocked: said once, in words, where the Next door button was.
+        // Nothing left that has to be knocked: said once, in words, above any offer to try a door again.
         <p role="status" className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
           <Check aria-hidden className="size-4 shrink-0" />
-          Every door in this walkbook has an outcome.{notHome > 0 && ` Nobody was home at ${notHome}.`}
+          Every door in this walkbook has an outcome.{notHome > 0 && ` Nobody was home at ${notHome} ${notHome === 1 ? "door" : "doors"}.`}
         </p>
       )}
       {next && (

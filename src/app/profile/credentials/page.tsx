@@ -166,7 +166,7 @@ export default async function CredentialsPage() {
             <CredentialForm />
           </div>
           <p className="text-hint">
-            Keep your own copies. Colorado petition circulators: add your Secretary of State training certificate here. The organization that hires you needs it.
+            Keep your own copies. Colorado petition circulators: the organization that hires you needs a copy of your Secretary of State training certificate. Add it here as training (state CO).
           </p>
         </section>
       </WalletStatus>

@@ -23,7 +23,7 @@ import { stripeProvider } from "@/lib/payout-provider";
 import { PayoutSetupCta } from "@/components/PayoutSetupCta";
 import { cookies } from "next/headers";
 import { loadSharing } from "@/lib/sharing-data";
-import { noteDismissedBy, SHARING_NOTE_COOKIE } from "@/lib/sharing";
+import { noteDismissedBy, RELATIONSHIP_PHRASE, SHARING_NOTE_COOKIE } from "@/lib/sharing";
 import { DismissibleNote } from "@/components/DismissibleNote";
 import { loadCredentials } from "@/lib/credentials-data";
 import { credentialName, expiryReminder, expiryState, expiryToday } from "@/lib/credentials";
@@ -262,8 +262,8 @@ async function SharingNote({ workerId }: { workerId: string }) {
     <DismissibleNote action={dismissSharingNote} title={never ? "You choose who sees what" : "Check who sees what"}>
       <p className="text-muted-sm">
         {never
-          ? "Choose who sees your profile. Until then, only organizations you apply to or work with do."
-          : "The wording changed. Your choices are kept; confirm them. Organizations can't find you until you do."}
+          ? `Choose who sees your profile. Until then, organizations you ${RELATIONSHIP_PHRASE} see it; nobody can find you.`
+          : "The wording changed. Your choices are kept; confirm them. If you let organizations find you, they can't until you confirm."}
       </p>
       <Link transitionTypes={["nav-forward"]} href="/profile/setup" className="btn-secondary btn-sm">{never ? "Set it up" : "Check your choices"}</Link>
     </DismissibleNote>

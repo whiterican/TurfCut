@@ -40,7 +40,7 @@ export default async function NotificationsPage() {
     <ReadingPage
       gap={6}
       head={
-        <Masthead title="Notifications" meta={<>{viewer === "worker" ? "Hiring, pay and campaign posts." : "Hiring, pay disputes and Turfcut decisions."} Nobody sees whether you read them.</>}>
+        <Masthead title="Notifications" meta={<>{viewer === "worker" ? "Hiring, pay, and posts from campaigns you asked to hear from." : "Hiring, pay disputes and Turfcut decisions."} Nobody sees whether you read them.</>}>
           {unread > 0 && (
             <form action={markNotificationsRead}>
               {/* Only the ones shown here: anything newer stays unread until it's seen. */}

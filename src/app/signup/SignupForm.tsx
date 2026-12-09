@@ -50,7 +50,7 @@ export function SignupForm() {
         <label className="block space-y-1.5">
           <span className="label">Mobile number {optional}</span>
           <input className="field" type="tel" name="phone" inputMode="tel" autoComplete="tel" placeholder="(303) 555-0100" defaultValue={state.values.phone} />
-          <span className="text-hint block">For shift reminders. Never shown to organizations.</span>
+          <span className="text-hint block">For shift texts once they launch. Never shown to organizations.</span>
           {err("phone")}
         </label>
       )}

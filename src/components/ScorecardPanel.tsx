@@ -254,14 +254,15 @@ export function ScorecardPanel({ periods, history, ringScope, collapseMath = fal
               ))}
             </ul>
           )}
-          <p className="text-hint">Only you see this list. Organizations see totals.</p>
+          <p className="text-hint">Only you see this list. Organizations you share hours and history with see totals.</p>
         </section>
       )}
 
       {collapseMath ? (
-        <details className="group space-y-8">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-bold text-fg">
-            The math behind every number
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3">
+            {/* Still a heading: it stays in the page's outline for a screen reader. */}
+            <h3 className="font-bold text-fg">The math behind every number</h3>
             <ChevronDown aria-hidden className="size-5 shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-4 space-y-8">{math}</div>

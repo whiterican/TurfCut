@@ -18,7 +18,7 @@ export function PhoneForm({ phone }: { phone: string | null }) {
         </label>
         <button className="btn-secondary" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
       </div>
-      <p className="text-hint">For shift reminders. Never shown to organizations.</p>
+      <p className="text-hint">For shift texts once they launch. Never shown to organizations.</p>
       {state.message && <p role="status" className={state.ok ? "text-success-msg" : "text-danger-msg"}>{state.message}</p>}
     </form>
   );

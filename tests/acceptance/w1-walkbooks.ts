@@ -420,6 +420,14 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   // --- Join one walkbook onto another ---
   const cId = won?.ok ? won.newId : "";
   const cNumber = won?.ok ? won.newNumber : 0;
+  // A door of the book to be joined gets an outcome first, from someone who then gives the book back.
+  await assignWalkbook(owner, cId, e1);
+  check("the stage is set: an outcome on a door that will move", (await recordStopOutcome(splitWorker, wholeStops[2].id, randomUUID(), { outcome: "DONE" })).ok);
+  await assignWalkbook(owner, cId, "");
+  // A name that is plainly not its streets, so the check below can tell the join named it again.
+  await p.walkbook.update({ where: { id: whole.id }, data: { name: "Book (to be renamed)" } });
+  const late = await joinWalkbooks(owner, whole.id, cId, new Date(Date.now() + 40 * 86_400_000));
+  check("walkbooks of a file past its 30 days can't be joined", !late.ok && /past its 30 days/.test(late.reason), late);
   const joinRows = await historyRows();
   const heldJoin = await joinWalkbooks(owner, whole.id, partB.id);
   check("a walkbook a worker holds can't be joined onto another", !heldJoin.ok && /Take it back/.test(heldJoin.reason), heldJoin);
@@ -429,8 +437,8 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("a walkbook can't be joined onto itself, and a bad id is refused", !(await joinWalkbooks(owner, whole.id, whole.id)).ok && !(await joinWalkbooks(owner, whole.id, "nope")).ok && !(await joinWalkbooks(owner, "nope", cId)).ok);
   const otherFile = await joinWalkbooks(owner, whole.id, book1);
   check("walkbooks cut from different files can't be joined", !otherFile.ok && /different files/.test(otherFile.reason), otherFile);
-  check("the page offers only what can be joined: the same file, nobody's", JSON.stringify((await loadWalkbookForStaff(ORG, whole.id))!.joinable.map((o) => o.id)) === JSON.stringify([cId]), (await loadWalkbookForStaff(ORG, whole.id))!.joinable);
-  check("none of those refusals changed anything", (await loadWalkbookForStaff(ORG, whole.id))!.stops.length === 2 && (await loadWalkbookForStaff(ORG, cId))!.stops.length === 2 && (await p.auditEvent.count({ where: { action: "walkbook.joined" } })) === 0);
+  check("the page offers only what can be joined: the same file, nobody's", JSON.stringify((await loadWalkbookForStaff(ORG, whole.id, new Date(), { joinable: true }))!.joinable.map((o) => o.id)) === JSON.stringify([cId]) && (await loadWalkbookForStaff(ORG, whole.id))!.joinable.length === 0 && (await loadWalkbookForStaff(ORG, partB.id, new Date(), { joinable: true }))!.joinable.length === 0, (await loadWalkbookForStaff(ORG, whole.id, new Date(), { joinable: true }))!.joinable);
+  check("none of those refusals changed anything", (await loadWalkbookForStaff(ORG, whole.id))!.stops.length === 2 && (await loadWalkbookForStaff(ORG, cId))!.stops.length === 2 && (await p.auditEvent.count({ where: { action: "walkbook.joined", entityId: { in: [whole.id, partB.id, cId] } } })) === 0);
   const listedBefore = (await loadJobWalkbooks(ORG, job.id))!.books.length;
   const twoJoins = await Promise.all([joinWalkbooks(owner, whole.id, cId), joinWalkbooks(owner, whole.id, cId)]);
   const joined = twoJoins.find((r) => r.ok);
@@ -438,6 +446,9 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const afterJoin = (await loadWalkbookForStaff(ORG, whole.id))!;
   check("two joins at once: one goes through, the other finds no stops left", twoJoins.filter((r) => r.ok).length === 1 && !!lostJoin && !lostJoin.ok && /no stops left/.test(lostJoin.reason), twoJoins);
   check("its stops are at the end, in their order, numbered on from the last", !!joined?.ok && joined.moved === 2 && joined.total === 4 && afterJoin.stops.map((x) => x.stopNumber).join() === "1,2,3,4" && JSON.stringify(afterJoin.stops.map((x) => x.id)) === JSON.stringify(wholeStops.slice(0, 4).map((x) => x.id)), afterJoin.stops.map((x) => x.stopNumber));
+  check("an outcome stays with its door, and counts in the walkbook it is now in", afterJoin.stops[2].id === wholeStops[2].id && afterJoin.stops[2].result.outcome === "DONE" && (await loadJobWalkbooks(ORG, job.id))!.books.find((b) => b.id === whole.id)?.progress.settled === 1, afterJoin.stops[2]);
+  const pastHolder = await recordStopOutcome(splitWorker, wholeStops[3].id, randomUUID(), { outcome: "DONE" });
+  check("someone who once held the joined book can't record on a door that moved", !pastHolder.ok, pastHolder);
   check("the walkbook is named from all its streets again", afterJoin.name === `Book ${whole.number} · Other Rd to Split St`, afterJoin.name);
   const emptied = (await loadWalkbookForStaff(ORG, cId))!;
   check("the emptied book keeps its number, says where its stops went, and names no street", emptied.stops.length === 0 && emptied.name === `Book ${cNumber} · joined onto Book ${whole.number}`, emptied.name);

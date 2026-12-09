@@ -261,7 +261,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                 <p className="font-bold text-fg">{i.fileName}</p>
                 <p className="text-muted-sm">
                   Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} of {i.rowCount.toLocaleString("en-US")} rows kept
-                  {!i.expired && <> · {i.unassigned.toLocaleString("en-US")} not yet on this job&apos;s walkbooks</>}
+                  {!i.expired && !i.purgedAt && <> · {i.unassigned.toLocaleString("en-US")} not yet on this job&apos;s walkbooks</>}
                 </p>
                 <p className={`text-sm font-semibold ${i.purgedAt ? "text-muted" : "text-fg"}`}>
                   {i.purgedAt ? (

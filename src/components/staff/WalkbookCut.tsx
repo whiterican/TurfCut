@@ -10,7 +10,6 @@ import { UNVISITED_COLOR } from "@/lib/stop-outcomes";
 
 const initial: WalkbookFormState = { ok: false, message: "", errors: {} };
 
-/** Cut an imported file's addresses into numbered walkbooks on this job, in walking order. */
 const NO_POINTS: Array<{ lat: number; lng: number }> = [];
 
 /** The map an area is drawn on, with a dot per door. The dots are the same array from one render to the next, so typing in the form doesn't redraw them. */
@@ -20,6 +19,8 @@ function AreaMap({ points }: { points: Array<{ lat: number; lng: number }> }) {
 }
 
 /**
+ * Cut an imported file's addresses into numbered walkbooks on this job, in walking order.
+ *
  * `areaFile`: the file "only doors inside an area I draw" is switched on for (it lives in the address, `?area=`, so
  * the page reads that one file's points and no other's). The switch is on exactly when it is the file chosen here.
  */
@@ -68,7 +69,14 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
     );
   return (
     <div className="space-y-2">
-    <form action={action} className="card space-y-4">
+    <form
+      action={action}
+      className="card space-y-4"
+      // While the map is on its way, what would be sent is still "the whole file": nothing is sent until it has landed.
+      onSubmit={(e) => {
+        if (loadingMap) e.preventDefault();
+      }}
+    >
       <input type="hidden" name="jobId" value={jobId} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr]">
         <label className="min-w-0 space-y-1.5">
@@ -83,8 +91,8 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
             value={chosen?.id ?? ""}
             onChange={(e) => {
               setImportId(e.target.value);
-              // The map follows the file: its dots are that file's doors, or the switch goes off where there are none.
-              if (areaFile) setArea(imports.find((i) => i.id === e.target.value)?.hasPoints ? e.target.value : null);
+              // With the switch on, the map follows the file: its dots are that file's doors, or the switch goes off where there are none.
+              if (inArea) setArea(imports.find((i) => i.id === e.target.value)?.hasPoints ? e.target.value : null);
             }}
           >
             {open.map((i) => (

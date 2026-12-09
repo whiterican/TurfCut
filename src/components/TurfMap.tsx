@@ -313,7 +313,7 @@ export function TurfMap({
           </div>
           <p className="text-hint">
             {mode === "turf" ? `Tap the map to add the ${noun}'s corners (3 or more).` : "Tap the map where workers check in."}{" "}
-            {turfJson ? `${noun[0].toUpperCase()}${noun.slice(1)}: ${points.length} corners.` : `No ${noun} drawn.`}{" "}
+            {turfJson ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${points.length} corners.` : `No ${noun} drawn.`}{" "}
             {allowStaging && (stage ? "Staging point set." : "No staging point — check-in won't compare locations.")}
           </p>
         </>

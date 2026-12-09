@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ apiArea: vi.fn(), check: vi.fn(), retryAfter: vi.fn(), countHomes: vi.fn() }));
+const m = vi.hoisted(() => ({ apiArea: vi.fn(), check: vi.fn(), retryAfter: vi.fn(), countHomes: vi.fn(), countDoors: vi.fn() }));
 vi.mock("@/lib/api-session", async (real) => ({ ...(await real<typeof import("@/lib/api-session")>()), apiArea: m.apiArea }));
 vi.mock("@/lib/auth", () => ({ getSessionProfile: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ check: m.check, retryAfter: m.retryAfter }));
 vi.mock("@/lib/census", async (real) => ({ ...(await real<typeof import("@/lib/census")>()), countHomes: m.countHomes }));
+vi.mock("@/lib/walkbooks-data", () => ({ countDoorsInArea: m.countDoors }));
 
 import { POST } from "./route";
 
@@ -20,6 +21,7 @@ describe("POST /api/field/census-homes", () => {
     m.check.mockResolvedValue("ok");
     m.retryAfter.mockResolvedValue(9);
     m.countHomes.mockResolvedValue({ homes: 120, blocks: 4, partial: false, year: 2020 });
+    m.countDoors.mockResolvedValue(41);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -40,8 +42,17 @@ describe("POST /api/field/census-homes", () => {
     const res = await post({ polygon: square });
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ homes: 120, blocks: 4, partial: false, year: 2020, books: 2, perBook: 60 });
+    expect(await res.json()).toEqual({ homes: 120, blocks: 4, partial: false, year: 2020, doors: 41, books: 2, perBook: 60 });
+    // The caller's own organization's doors, never one the body names.
+    expect(m.countDoors.mock.calls[0][0]).toBe("org-1");
     expect(m.check).toHaveBeenCalledWith("census", "org-1");
+  });
+
+  it("still answers the Census count when the organization's own doors can't be counted", async () => {
+    m.countDoors.mockRejectedValue(new Error("db down"));
+    const res = await post({ polygon: square });
+    expect(res.status).toBe(200);
+    expect((await res.json()).doors).toBeNull();
   });
 
   it("works out no walkbook number from a partial count", async () => {

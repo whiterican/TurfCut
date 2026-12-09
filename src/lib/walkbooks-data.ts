@@ -17,7 +17,8 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { addressSql, withVoterData } from "@/lib/voter-data-guard";
-import { GEOCODE_CHUNK, geocodeAddresses, type GeocodePoint, type GeocodeRow } from "@/lib/census";
+import { boundsOf, GEOCODE_CHUNK, geocodeAddresses, insideRing, type GeocodePoint, type GeocodeRow } from "@/lib/census";
+import type { TurfPolygon } from "@/lib/field-day";
 import { canScheduleShift, UUID_RE } from "@/lib/jobs";
 import { loadJobProgress, loadStopStates } from "@/lib/stop-outcomes-data";
 import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
@@ -512,6 +513,27 @@ export async function geocodeImport(
   const left = await db().importedAddress.count({ where: { ...missing, state: { notIn: [...NEVER_GEOCODED] }, rowNumber: { gt: next } } });
   await db().auditEvent.create({ data: { actorId: actor.profileId, action: "address_import.geocoded", entityType: "AddressImport", entityId: own.id, metadata: { asked: batch.length, placed, next, done: left === 0, service: "census-geocoder" } } });
   return { ok: true, placed, unplaced: batch.length - placed, left, skippedStates, next };
+}
+
+/** The most doors looked at for one area's count: past it, no number is given rather than a wrong one. */
+const MAX_AREA_DOORS = 20_000;
+
+/**
+ * How many of an organization's doors that have a map point and are on one of its walkbooks lie inside a drawn
+ * area: the other half of "about 1,186 homes here, 412 on your walkbooks". A count and nothing else: only the two
+ * coordinates are read, and only this organization's. Null when there are too many to count in one go.
+ */
+export async function countDoorsInArea(orgId: string, turf: TurfPolygon): Promise<number | null> {
+  const box = boundsOf(turf);
+  const rows = await db().$queryRaw<Array<{ lat: number; lng: number }>>(addressSql`
+    SELECT a."lat", a."lng" FROM "public"."ImportedAddress" a
+    JOIN "public"."AddressImport" i ON i."id" = a."importId"
+    WHERE i."orgId" = ${orgId}::uuid
+      AND a."lat" BETWEEN ${box.south} AND ${box.north} AND a."lng" BETWEEN ${box.west} AND ${box.east}
+      AND EXISTS (SELECT 1 FROM "public"."WalkbookStop" s WHERE s."addressId" = a."id")
+    LIMIT ${MAX_AREA_DOORS + 1}`);
+  if (rows.length > MAX_AREA_DOORS) return null;
+  return rows.filter((r) => insideRing(r.lng, r.lat, turf.coordinates[0])).length;
 }
 
 /**

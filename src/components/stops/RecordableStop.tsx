@@ -116,7 +116,11 @@ export function RecordableStop({
   const fromPin = useRef<() => void>(() => {});
   useEffect(() => {
     fromPin.current = () => {
-      if (open) return showRow();
+      if (open) {
+        // Already open: the same place a fresh open lands, so a keyboard or screen reader follows the jump.
+        (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: true });
+        return showRow();
+      }
       viaPin.current = true;
       openPanel();
     };

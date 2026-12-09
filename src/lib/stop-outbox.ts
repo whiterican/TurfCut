@@ -287,9 +287,14 @@ export function resetOutboxMemory() {
 }
 
 /**
- * The next door to knock: the first stop, in the order given (walking order), with no outcome, counting a door
- * saved on this phone as recorded. Null when every door has one.
+ * The next door to knock: the first stop, in the order given (walking order), with no outcome, counting what is
+ * saved on this phone as the door's outcome. Once none are blank, the first marked Come back (`again`). Null when
+ * neither is left.
  */
-export function nextToDo<T extends { id: string; result: { outcome: unknown } }>(stops: readonly T[], overlay: ReadonlyMap<string, unknown>): T | null {
-  return stops.find((s) => !s.result.outcome && !overlay.has(s.id)) ?? null;
+export function nextToDo<T extends { id: string; result: { outcome: unknown } }>(stops: readonly T[], overlay: ReadonlyMap<string, { outcome: unknown }>): { stop: T; again: boolean } | null {
+  const now = (s: T) => (overlay.has(s.id) ? overlay.get(s.id)!.outcome : s.result.outcome);
+  const blank = stops.find((s) => !now(s));
+  if (blank) return { stop: blank, again: false };
+  const back = stops.find((s) => now(s) === "COME_BACK");
+  return back ? { stop: back, again: true } : null;
 }

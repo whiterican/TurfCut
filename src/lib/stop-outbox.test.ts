@@ -222,9 +222,15 @@ describe("the next door", () => {
   const door = (id: string, outcome: string | null) => ({ id, result: { outcome } });
   it("is the first with nothing recorded, here or on the phone, in the order given", () => {
     const stops = [door("a", "DONE"), door("b", null), door("c", null)];
-    expect(nextToDo(stops, new Map())?.id).toBe("b");
-    expect(nextToDo(stops, new Map([["b", {}]]))?.id).toBe("c");
-    expect(nextToDo(stops, new Map([["b", {}], ["c", {}]]))).toBeNull();
+    expect(nextToDo(stops, new Map())).toEqual({ stop: stops[1], again: false });
+    expect(nextToDo(stops, new Map([["b", { outcome: "NOT_HOME" }]]))?.stop.id).toBe("c");
+    expect(nextToDo(stops, new Map([["b", { outcome: "DONE" }], ["c", { outcome: "REFUSED" }]]))).toBeNull();
     expect(nextToDo([], new Map())).toBeNull();
+  });
+  it("once none are blank, is the first to come back to, by what the phone last saved", () => {
+    const stops = [door("a", "COME_BACK"), door("b", "COME_BACK"), door("c", "DONE")];
+    expect(nextToDo(stops, new Map())).toEqual({ stop: stops[0], again: true });
+    expect(nextToDo(stops, new Map([["a", { outcome: "DONE" }]]))?.stop.id).toBe("b");
+    expect(nextToDo(stops, new Map([["c", { outcome: "COME_BACK" }], ["a", { outcome: "DONE" }], ["b", { outcome: "DONE" }]]))).toEqual({ stop: stops[2], again: true });
   });
 });

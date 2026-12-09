@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { DOORS_PER_HOUR, settled, walkHours } from "@/lib/census";
 
-type Answer = { homes: number; blocks: number; partial: boolean; year: number; books: number; perBook: number };
+type Answer = { homes: number; blocks: number; partial: boolean; year: number; doors?: number | null; books: number; perBook: number };
 
 /** The drawing as the form holds it now ("" until the turf is a valid shape). */
 const drawn = (form: RefObject<HTMLFormElement | null>) => (form.current ? String(new FormData(form.current).get("turfArea") ?? "") : "");
@@ -95,6 +95,7 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
           <>
             {shown.partial ? "At least " : "About "}
             <span className="font-semibold tabular-nums">{shown.homes.toLocaleString("en-US")}</span> {shown.homes === 1 ? "home" : "homes"}
+            {typeof shown.doors === "number" && shown.doors > 0 && <> · {shown.doors.toLocaleString("en-US")} on your walkbooks</>}
             {hours > 0 && <> · about {hours.toLocaleString("en-US")} {hours === 1 ? "hour" : "hours"} for one person</>}
             {shown.books > 0 && <> · {shown.books.toLocaleString("en-US")} {shown.books === 1 ? "walkbook" : "walkbooks"} of {shown.perBook}</>}
             <span className="text-muted"> · {shown.year} Census{hours > 0 && `, ${DOORS_PER_HOUR} doors an hour`}</span>

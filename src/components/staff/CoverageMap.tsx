@@ -6,7 +6,7 @@ import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "mapli
 import { useFieldLive } from "@/components/staff/FieldLive";
 import { AssignThisTurfButton, useTurfPick } from "@/components/staff/TurfPick";
 import { fillOpacity, zoneFill, type ZoneSummary } from "@/lib/field-live";
-import { foldCredit, layerSlots, loadMapGl, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
+import { fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
 
 const token = (name: string, fallback: string) => (typeof document === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 
@@ -16,7 +16,7 @@ const box = (cs: [number, number][]): LngLatBoundsLike => [
   [Math.min(...cs.map((c) => c[0])), Math.min(...cs.map((c) => c[1]))],
   [Math.max(...cs.map((c) => c[0])), Math.max(...cs.map((c) => c[1]))],
 ];
-const FIT = { padding: 24, maxZoom: 16 };
+const MAX_ZOOM = 16;
 
 /**
  * P1.7 coverage map: every turf drawn for a shift in the window, filling as
@@ -57,7 +57,6 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
   useEffect(() => {
     let cancelled = false;
     let observer: ResizeObserver | null = null;
-    const known = drawn.current;
     loadMapGl().then((gl) => {
       if (cancelled || !el.current || map.current) return;
       const first = corners(initial);
@@ -69,7 +68,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
           ...MAP_TILT,
           center: US_CENTER,
           zoom: 3,
-          ...(first.length ? { bounds: box(first), fitBoundsOptions: { ...FIT, ...MAP_TILT } } : {}),
+          ...(first.length ? { bounds: box(first), fitBoundsOptions: { padding: fitPadding(el.current, true, 24), maxZoom: MAX_ZOOM, ...MAP_TILT } } : {}),
           maxPitch: 70,
           // The page scrolls under a wheel; the +/− buttons and a pinch zoom.
           scrollZoom: false,
@@ -110,14 +109,15 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
         el.current?.removeAttribute("data-over-zone");
         popup.current?.remove();
       });
-      m.on("load", () => {
+      m.on("pitchend", () => setTilted(m.getPitch() > 0));
+      onMapReady(m, () => {
         if (cancelled) return;
         foldCredit(el.current);
         const stroke = token("--link", "#5a3a8a");
         const fill = token("--map-fill", "#5a3b82");
-        const { underLabels, overBuildings } = layerSlots(m.getStyle().layers);
+        const { underBlocks, overBuildings } = layerSlots(m.getStyle().layers);
         m.addSource("cz", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-        m.addLayer({ id: "cz-fill", type: "fill", source: "cz", paint: { "fill-color": fill, "fill-opacity": ["get", "opacity"] } }, underLabels);
+        m.addLayer({ id: "cz-fill", type: "fill", source: "cz", paint: { "fill-color": fill, "fill-opacity": ["get", "opacity"] } }, underBlocks);
         m.addLayer({ id: "cz-line", type: "line", source: "cz", paint: { "line-color": stroke, "line-width": ["case", ["get", "chosen"], 4, 2] } }, overBuildings);
         setReady(true);
       });
@@ -129,7 +129,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
         m.resize();
         if (!sized) {
           sized = true;
-          if (first.length) m.fitBounds(box(first), { ...FIT, ...MAP_TILT, duration: 0 });
+          if (first.length) m.fitBounds(box(first), { padding: fitPadding(el.current, true, 24), maxZoom: MAX_ZOOM, ...MAP_TILT, duration: 0 });
         }
       });
       observer.observe(el.current);
@@ -142,7 +142,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
       popup.current?.remove();
       map.current?.remove();
       map.current = null;
-      known.clear();
+      drawn.current = new Set();
     };
     // The first zones frame the map; later ones are drawn by the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,14 +162,21 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
         geometry: z.turf,
       })),
     });
+    // By where the corner lands on the screen: a tilted map's own bounds are a box round what shows, and take in
+    // ground that doesn't.
+    const size = m.getCanvas().getBoundingClientRect();
+    const onScreen = (c: [number, number]) => {
+      const at = m.project(c);
+      return at.x >= 0 && at.y >= 0 && at.x <= size.width && at.y <= size.height;
+    };
     const added = zones.filter((z) => !drawn.current.has(z.id));
     drawn.current = new Set(zones.map((z) => z.id));
     // The map is framed on the zones it opened with. A turf assigned since then may lie outside that view, with its
     // card showing and nothing on the map: bring every zone into view then. Never once the reader has moved or zoomed
     // the map themselves (the view is theirs to keep), and never when the new zone is already in view.
-    if (framed.current && !moved.current && corners(added).some((c) => !m.getBounds().contains(c))) {
+    if (framed.current && !moved.current && corners(added).some((c) => !onScreen(c))) {
       const all = corners(zones);
-      if (all.length) m.fitBounds(box(all), { ...FIT, pitch: m.getPitch(), bearing: m.getBearing() });
+      if (all.length) m.fitBounds(box(all), { padding: fitPadding(el.current, m.getPitch() > 0, 24), maxZoom: MAX_ZOOM, pitch: m.getPitch(), bearing: m.getBearing() });
     }
     framed.current = true;
   }, [zones, ready, shownChoice]);
@@ -191,7 +198,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
     <div className="relative">
       <div ref={el} data-pickable={choosable ? "" : undefined} className={`turf-map coverage-map w-full overflow-hidden rounded-[var(--radius-card)] border border-border ${className}`} role="region" aria-label={label} />
       {ready && (
-        <button type="button" className="turf-map-tilt" aria-pressed={tilted} onClick={() => tiltTo(!tilted)}>
+        <button type="button" className="turf-map-tilt" onClick={() => tiltTo(!tilted)}>
           {tilted ? "Flat" : "3D"}
           <span className="sr-only">{tilted ? ": look straight down" : ": tilt the map so buildings stand up"}</span>
         </button>

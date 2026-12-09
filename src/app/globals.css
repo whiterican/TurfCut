@@ -3397,6 +3397,12 @@ body {
   box-shadow: none;
 }
 /* What a tapped pin or shape says. */
+/* A label is words only, with nothing in it to press: taps and the pointer go through it to the map. Otherwise a
+   label opened over a neighbouring pin takes the tap meant for that pin, and one under the pointer ends its hover. */
+.turf-map.maplibregl-map .maplibregl-popup,
+.turf-map.maplibregl-map .maplibregl-popup-content {
+  pointer-events: none;
+}
 .turf-map.maplibregl-map .maplibregl-popup-content {
   padding: 0.375rem 0.625rem;
   border-radius: var(--radius-inner);

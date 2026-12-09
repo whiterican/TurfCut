@@ -303,6 +303,14 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("the service not answering changes nothing and says so", !down.ok && /didn't answer/.test(down.reason));
   check("another organization can't place this file's addresses", !(await geocodeImport({ profileId: OWNER, orgId: OTHER_ORG }, geoId, null, fake)).ok);
   check("each press is audited with counts only", (await p.auditEvent.count({ where: { action: "address_import.geocoded", entityId: geoId } })) === 2);
+  // --- The states a job's doors are in, for the notices some states' rules call for (California and polls) ---
+  const caFile = await importAddresses(owner, META, "address,city,state,zip\n1 Fulton St,Fresno,CA,93701\n2 Fulton St,Fresno,CA,93701\n");
+  const beforeStates = (await loadJobWalkbooks(ORG, job.id))!.states;
+  check("a file that was only imported says nothing about the job", caFile.ok && !beforeStates.includes("CA"), beforeStates);
+  const caCut = caFile.ok ? await cutWalkbooks(owner, job.id, caFile.importId, "5") : null;
+  const afterStates = (await loadJobWalkbooks(ORG, job.id))!.states;
+  check("once its doors are on the job's walkbooks, the job's states include California", !!caCut?.ok && afterStates.includes("CA"), { caCut, afterStates });
+  check("another organization learns nothing of it", (await loadJobWalkbooks(OTHER_ORG, job.id)) === null);
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

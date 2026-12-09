@@ -13,10 +13,10 @@ import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction } from "./actions";
+import { CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 
-/** Placing a file's addresses waits on the Census Bureau's geocoder (up to 50 seconds for 1,000 addresses). */
+/** Placing a file's addresses waits on the Census Bureau's geocoder (up to 35 seconds for 1,000 addresses). */
 export const maxDuration = 60;
-import { RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -181,6 +181,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           <p className="text-muted-sm">
             Questions workers can ask at a door they mark as Done. Each has fixed answer choices (no free text), and a resident can decline. Answers can be changed afterwards; the earlier answer stays in the history. Staff with full access to the field area can read them, and so can the worker who recorded an answer, while they hold the book.
           </p>
+          {pollNoticeStates(data.states).includes("CA") && (
+            <p role="note" className="rounded-[var(--radius-inner)] border border-border bg-surface p-3 text-sm text-fg">
+              <span className="font-semibold">This job&apos;s walkbooks have California addresses.</span> {CALIFORNIA_POLL_NOTICE}
+            </p>
+          )}
           <PollSetup jobId={job.id} current={poll.current} earlier={poll.earlier} canEdit={canUse(session, "jobsEdit")} />
         </section>
       )}

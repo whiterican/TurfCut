@@ -236,7 +236,7 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
   if (!UUID_RE.test(jobId)) return null;
   const job = await db().job.findFirst({ where: { id: jobId, orgId }, select: { id: true, title: true, status: true, type: true } });
   if (!job) return null;
-  const [books, imports, hired] = await Promise.all([
+  const [books, imports, hired, stateRows] = await Promise.all([
     db().walkbook.findMany({
       where: { jobId },
       orderBy: { number: "asc" },
@@ -267,6 +267,8 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
       orderBy: { createdAt: "asc" },
       select: { id: true, worker: { select: { displayName: true } } },
     }),
+    // Which states this job's doors are in (for the notices some states' rules call for). Addresses already deleted say nothing.
+    db().importedAddress.findMany({ where: { stops: { some: { walkbook: { jobId } } } }, distinct: ["state"], select: { state: true }, orderBy: { state: "asc" } }),
   ]);
   const left = imports.length
     ? await db().$queryRaw<Array<{ importId: string; n: number }>>(addressSql`
@@ -291,6 +293,7 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
     job,
     hired: hired.map((e) => ({ engagementId: e.id, name: e.worker.displayName })),
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
+    states: stateRows.map((r) => r.state),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     imports: imports.map((i) => ({ ...i, withoutPoint: noPoint.get(i.id) ?? 0, unassigned: leftBy.get(i.id) ?? 0, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
     books: books.map((b) => {

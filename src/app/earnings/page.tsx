@@ -35,7 +35,7 @@ async function PayoutSetup({ w, note }: { w: PayoutState; note: string | null })
           <p className="text-muted-sm"><Link href="/earnings/receipts" className="link">Receipts</Link></p>
           <p className="text-muted-sm">
             {!provider.configured()
-              ? "Payouts aren't switched on yet. Approved pay is kept and sent once they are."
+              ? "Payouts aren't on yet. Approved pay is kept until they are."
               : w.payoutsEnabled
                 ? "Approved pay goes to your bank through Stripe."
                 : w.stripeAccountId

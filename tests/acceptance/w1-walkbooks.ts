@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows } from "@/lib/stop-console-data";
@@ -326,6 +326,21 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const afterStates = (await loadJobWalkbooks(ORG, job.id))!.states;
   check("once its doors are on the job's walkbooks, the job's states include California", !!caCut?.ok && afterStates.includes("CA"), { caCut, afterStates });
   check("another organization learns nothing of it", (await loadJobWalkbooks(OTHER_ORG, job.id)) === null);
+
+  // --- Hand out the rest: unheld books, one each, to hired workers holding none ---
+  const beforeRest = (await loadJobWalkbooks(ORG, job.id))!;
+  const freeBefore = beforeRest.hired.filter((x) => !beforeRest.books.some((bk) => bk.holder?.engagementId === x.engagementId)).length;
+  const unheldBefore = beforeRest.books.filter((bk) => !bk.holder).length;
+  const rest = await handOutRest(owner, job.id);
+  const afterRest = (await loadJobWalkbooks(ORG, job.id))!;
+  const perWorker = new Map<string, number>();
+  for (const bk of afterRest.books) if (bk.holder) perWorker.set(bk.holder.engagementId, (perWorker.get(bk.holder.engagementId) ?? 0) + 1);
+  check("it gives as many as there are free workers or unheld books, whichever is fewer", rest.ok && rest.stopped === null && rest.given === Math.min(freeBefore, unheldBefore), { rest, freeBefore, unheldBefore });
+  check("another organization can't hand out this job's books", !(await handOutRest({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
+  const restAgain = await handOutRest(owner, job.id);
+  check("pressing it again with nobody free changes nothing", restAgain.ok && restAgain.given === 0);
+  const holdersBefore = new Set(beforeRest.books.map((bk) => bk.holder?.engagementId).filter(Boolean)).size;
+  check("each book it gives goes to a different worker who held none", rest.ok && perWorker.size === holdersBefore + rest.given, { holdersBefore, after: perWorker.size });
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

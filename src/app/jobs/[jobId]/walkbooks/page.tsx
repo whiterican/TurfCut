@@ -12,8 +12,8 @@ import { LocalTime } from "@/components/LocalTime";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
-import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction } from "./actions";
-import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction } from "./actions";
+import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -47,6 +47,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const settled = books.reduce((n, b) => n + b.progress.settled, 0);
   const signatures = books.reduce((n, b) => n + b.progress.signatures, 0);
   const handedOut = books.filter((b) => b.holder?.stillHired).length;
+  // What "Hand out the rest" would do right now, so the button can say it before it is pressed.
+  const plan = canEdit ? handOutPlan(books, hired) : [];
   const importLabel = (i: (typeof imports)[number]) => `${i.fileName} (${i.recordSource})`;
 
   return (
@@ -90,6 +92,19 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           </dl>
         )}
         {books.length > 0 && <OutcomeLegend />}
+        {plan.length > 0 && (
+          <ActionButton
+            action={handOutRestAction}
+            fields={{ jobId: job.id }}
+            label={`Hand out ${plan.length} ${plan.length === 1 ? "walkbook" : "walkbooks"}`}
+            pendingLabel="Handing out…"
+            variant="btn-secondary"
+            confirm={{
+              text: `${plan.length === 1 ? `Book ${plan[0].book.number} goes` : `Books ${plan.map((p) => p.book.number).join(", ")} go, one each,`} to ${plan.length === 1 ? plan[0].to.name : `the ${plan.length} hired workers who hold none`}, in the order they were hired${plan.length <= 6 && plan.length > 1 ? `: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}` : ""}. You can take any of them back.`,
+              label: "Hand them out",
+            }}
+          />
+        )}
         {books.length === 0 ? (
           <div className="empty-state">
             <p className="empty-state-title">No walkbooks yet</p>

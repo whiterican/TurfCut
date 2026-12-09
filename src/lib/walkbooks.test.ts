@@ -16,6 +16,7 @@ import {
   splitHouseNumber,
   validateImportMeta,
   walkOrder,
+  handOutPlan,
   walkOrderByMap,
   CALIFORNIA_POLL_NOTICE,
   POLL_NOTICE_STATES,
@@ -452,5 +453,19 @@ describe("walking order with map points", () => {
     const mixed = [at("p5", "5 01st St", 39.74, -104.99), at("q7", "7 1st St", 39.75, -104.95), at("p9", "9 01st St", 39.741, -104.99)];
     const ids = walkOrderByMap(mixed).map((x) => x.id);
     expect(Math.abs(ids.indexOf("p5") - ids.indexOf("p9"))).toBe(1);
+  });
+});
+
+describe("handing out the rest", () => {
+  const b = (n: number, holder: string | null) => ({ id: `b${n}`, number: n, holder: holder ? { engagementId: holder } : null });
+  const h = (id: string) => ({ engagementId: id });
+  it("gives unheld books, lowest number first, one each to hired workers holding none, in the order they were hired", () => {
+    const plan = handOutPlan([b(3, null), b(1, "e1"), b(2, null), b(4, null)], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[2, "e2"], [3, "e3"]]);
+  });
+  it("is empty when every book is held or nobody is free", () => {
+    expect(handOutPlan([b(1, "e1")], [h("e1"), h("e2")])).toEqual([]);
+    expect(handOutPlan([b(1, null)], [])).toEqual([]);
+    expect(handOutPlan([b(1, "e1"), b(2, null)], [h("e1")])).toEqual([]);
   });
 });

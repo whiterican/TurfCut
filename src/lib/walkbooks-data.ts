@@ -25,7 +25,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { cutBooks, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { cutBooks, handOutPlan, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -236,6 +236,24 @@ export async function assignWalkbook(actor: Staff, walkbookIdRaw: string, engage
     });
     return { ok: true as const, jobId: wb.jobId, changed: true };
   });
+}
+
+/**
+ * Hands out the books nobody holds, one each, to the hired workers who hold none (handOutPlan). Each hand-over is
+ * assignWalkbook's own, with its checks, its history row and its notice; the first refusal stops the rest and is
+ * returned with how many were given before it.
+ */
+export async function handOutRest(actor: Staff, jobId: string, now = new Date()): Promise<{ ok: true; given: number; jobId: string; stopped: string | null } | Fail> {
+  const data = await loadJobWalkbooks(actor.orgId, jobId);
+  if (!data) return { ok: false, reason: "Job not found." };
+  const plan = handOutPlan(data.books, data.hired);
+  let given = 0;
+  for (const { book, to } of plan) {
+    const r = await assignWalkbook(actor, book.id, to.engagementId, now);
+    if (!r.ok) return { ok: true, given, jobId: data.job.id, stopped: r.reason };
+    if (r.changed) given++;
+  }
+  return { ok: true, given, jobId: data.job.id, stopped: null };
 }
 
 // ---------------------------------------------------------------------------

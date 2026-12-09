@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, geocodeImport, importAddresses, purgeOwnImport } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, purgeOwnImport } from "@/lib/walkbooks-data";
 import { MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
@@ -63,6 +63,18 @@ export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Pr
   if (!r.ok) return { ok: false, message: r.reason };
   if (r.changed) changed(r.jobId);
   return { ok: true, message: !r.changed ? "No change." : engagementId ? "Handed over. It's on their phone now." : "Taken back. Nobody holds it now." };
+}
+
+/** The unheld books, one each, to the hired workers who hold none, in the order they were hired. */
+export async function handOutRestAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook hand-out", () => handOutRest(actor, str(fd, "jobId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  if (r.given) changed(r.jobId);
+  const n = `${r.given} ${r.given === 1 ? "walkbook" : "walkbooks"}`;
+  if (r.stopped) return { ok: false, message: `${r.given ? `Handed out ${n}, then stopped` : "Nothing handed out"}: ${r.stopped}` };
+  return { ok: true, message: r.given ? `Handed out ${n}. Each is on its worker's phone now.` : "No change." };
 }
 
 /** The organization deletes a file's names and addresses now, instead of waiting for the 30 days. Stops, outcomes and poll answers stay. */

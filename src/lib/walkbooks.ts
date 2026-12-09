@@ -702,6 +702,19 @@ export function cutBooks<T extends Walkable>(ordered: readonly T[], perBook: num
   return books;
 }
 
+/**
+ * "Hand out the rest": which book goes to whom when staff ask for the unheld books to be given out in one go.
+ * Books nobody holds, lowest number first, one each to the hired workers who hold no book on this job, in the
+ * order they were hired. It stops when either runs out. An order of arrival, stated on the button: nothing about a
+ * worker is weighed (rule 5).
+ */
+export function handOutPlan<B extends { id: string; number: number; holder: { engagementId: string } | null }, H extends { engagementId: string }>(books: readonly B[], hired: readonly H[]): Array<{ book: B; to: H }> {
+  const holding = new Set(books.map((b) => b.holder?.engagementId).filter((x): x is string => !!x));
+  const free = hired.filter((h) => !holding.has(h.engagementId));
+  const unheld = books.filter((b) => !b.holder).sort((a, b) => a.number - b.number);
+  return unheld.slice(0, free.length).map((book, i) => ({ book, to: free[i] }));
+}
+
 /** "Book 3 · Elm St to Oak Ave": the first and last streets, so a book can be told apart at a glance. */
 export function bookName(number: number, stops: readonly Walkable[]): string {
   const title = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());

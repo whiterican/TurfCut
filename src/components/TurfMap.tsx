@@ -191,7 +191,10 @@ export function TurfMap({
         // Reading the map: a tap on a pin or a marked shape says what it is. A fat finger gets a few pixels of grace.
         // Where a tap places a point, only pins and the staging point are read (a tap inside a turf still places);
         // where taps draw, nothing is: every tap is a corner.
-        const around: [[number, number], [number, number]] = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
+        // No grace where a tap places a point: only a tap on the dot itself reads it, so a point can be nudged a
+        // short way from where it is.
+        const grace = pickRef.current ? 0 : 8;
+        const around: [[number, number], [number, number]] = [[e.point.x - grace, e.point.y - grace], [e.point.x + grace, e.point.y + grace]];
         const readable = pickRef.current ? ["tc-pins", "tc-stage"] : ["tc-pins", "tc-stage", "tc-fill"];
         const hit = !editable && m.getLayer("tc-pins") ? m.queryRenderedFeatures(around, { layers: readable }).find((f) => f.properties?.label) : undefined;
         if (hit) {

@@ -86,6 +86,9 @@ Notes on the rest (Dec 9):
   and "Hand out N walkbooks": the books nobody holds, one each, to the hired
   workers who hold none, in the order they were hired. That order is stated
   on the button and weighs nothing about a worker.
+- **Take back from people who left (Dec 9).** One press takes back every
+  walkbook held by someone no longer hired on the job, so it can be handed
+  out again. Their recorded doors stay.
 - **The 30 days, before the deletion runs (Dec 9).** A file past its date
   shows staff no address (walkbook, walk sheets, console, inspector, export)
   and is neither sent for map points nor cut, even if the daily deletion is

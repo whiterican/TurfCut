@@ -29,28 +29,34 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
   const [current, setCurrent] = useState("");
   // The drawing last seen, since when, and the last one counted without being asked (once each: a failure waits for the button).
   const watch = useRef({ raw: "", since: 0, asked: "" });
-  const countRef = useRef<() => void>(() => {});
+  const countRef = useRef<(auto?: boolean) => void>(() => {});
   useEffect(() => {
+    // A saved turf that is only being opened is not counted until a corner moves (or the button is pressed).
+    const first = drawn(form);
+    watch.current = { raw: first, since: Date.now(), asked: first };
     const t = setInterval(() => {
       const raw = drawn(form);
       setCurrent(raw);
-      if (settled(watch.current, raw, Date.now()) && !inFlight.current) countRef.current();
+      // While a count is out, the look waits: a drawing must not be marked counted when it wasn't.
+      if (!inFlight.current && settled(watch.current, raw, Date.now())) countRef.current(true);
     }, 500);
     return () => clearInterval(t);
   }, [form]);
   const shown = answer && (current === "" || current === answer.of) ? answer.a : null;
 
-  async function count() {
+  /** `auto`: nobody pressed anything, so a failure says nothing (the button is there to ask). */
+  async function count(auto = false) {
     if (inFlight.current) return;
     const raw = drawn(form);
     watch.current.asked = raw;
     setAnswer(null);
-    if (!raw) return setError("Draw the turf first.");
+    setError(null);
+    if (!raw) return auto ? undefined : setError("Draw the turf first.");
     let polygon: unknown;
     try {
       polygon = JSON.parse(raw);
     } catch {
-      return setError("Couldn't read the turf. Clear it and draw it again.");
+      return auto ? undefined : setError("Couldn't read the turf. Clear it and draw it again.");
     }
     const mine = ++seq.current;
     inFlight.current = true;
@@ -60,13 +66,14 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
       const res = await fetch("/api/field/census-homes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ polygon }) });
       const body = (await res.json().catch(() => null)) as (Answer & { error?: string }) | null;
       if (mine !== seq.current) return;
-      if (!res.ok || !body || typeof body.homes !== "number") setError(body?.error ?? "Couldn't count just now. Try again.");
-      else {
-        setCurrent(raw);
+      if (!res.ok || !body || typeof body.homes !== "number") {
+        if (!auto) setError(body?.error ?? "Couldn't count just now. Try again.");
+      } else {
+        setCurrent(drawn(form));
         setAnswer({ of: raw, a: body });
       }
     } catch {
-      if (mine === seq.current) setError("Couldn't count just now. Try again.");
+      if (mine === seq.current && !auto) setError("Couldn't count just now. Try again.");
     } finally {
       inFlight.current = false;
       if (mine === seq.current) setBusy(false);
@@ -74,7 +81,7 @@ export function CensusHomes({ form }: { form: RefObject<HTMLFormElement | null> 
   }
 
   useEffect(() => {
-    countRef.current = () => void count();
+    countRef.current = (auto) => void count(auto);
   });
   const hours = shown && shown.homes > 0 ? walkHours(shown.homes) : 0;
 

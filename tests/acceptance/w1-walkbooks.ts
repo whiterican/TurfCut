@@ -288,7 +288,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const geoId = geoFile.ok ? geoFile.importId : "";
   const sentRows: unknown[] = [];
   // A stand-in for the service: places the first address asked about, can't find the rest.
-  const fake = async (rows: readonly { line1: string; city: string; state: string; zip: string }[]) => (sentRows.push(...rows), new Map(rows.length ? [[0, { lat: 39.7 + sentRows.length / 1000, lng: -104.98 }]] : []));
+  const fake = async (rows: readonly { line1: string; city: string; state: string; zip: string }[]) => (sentRows.push(...rows), new Map(rows.length ? [[0, { lat: 40, lng: -104.98 }]] : []));
   const before3 = (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === geoId)?.withoutPoint;
   check("a file with no points says how many it lacks, Arizona's aside (they are never sent)", geoFile.ok && before3 === 3, before3);
   const g1 = await geocodeImport(owner, geoId, null, fake);

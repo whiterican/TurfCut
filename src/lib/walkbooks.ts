@@ -718,6 +718,11 @@ export function handOutPlan<B extends { id: string; number: number; holder: { en
   return unheld.slice(0, Math.min(free.length, max)).map((book, i) => ({ book, to: free[i] }));
 }
 
+/** Books held by someone no longer hired on the job, lowest number first, at most HAND_OUT_AT_ONCE: what "Take back" would take back. */
+export function stranded<B extends { number: number; holder: { engagementId: string; stillHired: boolean } | null }>(books: readonly B[], max = HAND_OUT_AT_ONCE): B[] {
+  return books.filter((b) => b.holder && !b.holder.stillHired).sort((a, b) => a.number - b.number).slice(0, max);
+}
+
 /** What the button's second step says before anything is handed over: exactly which books, to whom, in what order. */
 export function handOutWords(plan: ReadonlyArray<{ book: { number: number }; to: { name: string } }>): string {
   if (plan.length === 0) return "";

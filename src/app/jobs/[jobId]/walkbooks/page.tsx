@@ -12,8 +12,8 @@ import { LocalTime } from "@/components/LocalTime";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
-import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction } from "./actions";
-import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction, takeBackLeftAction } from "./actions";
+import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, stranded, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -49,6 +49,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const handedOut = books.filter((b) => b.holder?.stillHired).length;
   // What "Hand out the rest" would do right now, so the button can say it before it is pressed.
   const plan = canEdit ? handOutPlan(books, hired) : [];
+  // Books stuck with someone who is no longer hired: nobody can work them until they come back.
+  const stuck = canEdit ? stranded(books) : [];
   const importLabel = (i: (typeof imports)[number]) => `${i.fileName} (${i.recordSource})`;
 
   return (
@@ -92,6 +94,19 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           </dl>
         )}
         {books.length > 0 && <OutcomeLegend />}
+        {stuck.length > 0 && (
+          <ActionButton
+            action={takeBackLeftAction}
+            fields={{ jobId: job.id }}
+            label={`Take back ${stuck.length} from people who left`}
+            pendingLabel="Taking back…"
+            variant="btn-secondary"
+            confirm={{
+              text: `${stuck.length === 1 ? `Book ${stuck[0].number} is` : `Books ${stuck.length <= 12 ? stuck.map((b) => b.number).join(", ") : `${stuck[0].number} to ${stuck[stuck.length - 1].number} (${stuck.length} of them)`} are`} held by ${stuck.length === 1 ? "someone" : "people"} no longer hired on this job. Taken back, ${stuck.length === 1 ? "it" : "they"} can be handed out again. Their recorded doors stay.`,
+              label: "Take back",
+            }}
+          />
+        )}
         {plan.length > 0 && (
           <ActionButton
             action={handOutRestAction}

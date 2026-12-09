@@ -5,7 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
-import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, loadJobWalkbooks, loadWalkbookForStaff, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows, loadStopHistory } from "@/lib/stop-console-data";
@@ -406,7 +406,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   await assignWalkbook(owner, partA.id, e1);
   await assignWalkbook(owner, partB.id, e0);
   const across = await recordStopOutcome(splitWorker, partB.stops[1].id, randomUUID(), { outcome: "DONE" });
-  check("the holder of the old book can't record on a stop that moved", !across.ok && (across as { gone?: boolean }).gone === true, across);
+  check("someone who holds only the old book can't record on a stop that moved", !across.ok && (across as { gone?: boolean }).gone === true, across);
   check("…and the holder of the new book can", (await recordStopOutcome({ workerId: W[0], profileId: W[0] }, partB.stops[1].id, randomUUID(), { outcome: "DONE" })).ok);
   await assignWalkbook(owner, partA.id, "");
   const twoAtOnce = await Promise.all([splitWalkbook(owner, whole.id, "2"), splitWalkbook(owner, whole.id, "2")]);
@@ -416,6 +416,26 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const halfC = won?.ok ? (await loadWalkbookForStaff(ORG, won.newId))!.stops : [];
   check("two splits at once: one goes through, the other finds nothing left to move", twoAtOnce.filter((r) => r.ok).length === 1 && !!lost && !lost.ok && /Pick a stop/.test(lost.reason) && halfA.map((x) => x.stopNumber).join() === "1,2" && halfC.map((x) => x.stopNumber).join() === "1,2", twoAtOnce);
   check("…and every door is still in exactly one of the three books", JSON.stringify([...halfA, ...halfC, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
+
+  // --- Take back from people who left ---
+  const tb = (await loadJobWalkbooks(ORG, job.id))!;
+  const e0Books = tb.books.filter((bk) => bk.holder?.engagementId === e0).map((bk) => bk.id);
+  const e1Books = tb.books.filter((bk) => bk.holder?.engagementId === e1).map((bk) => bk.id);
+  check("the stage is set: both workers hold books", e0Books.length > 0 && e1Books.length > 0, { e0Books, e1Books });
+  const nobodyLeft = await takeBackFromLeft(owner, job.id);
+  check("with everyone still hired it takes nothing back", nobodyLeft.ok && nobodyLeft.taken === 0);
+  await p.engagement.update({ where: { id: e0 }, data: { status: "CANCELLED" } });
+  check("another organization can't take this job's books back", !(await takeBackFromLeft({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
+  // A book handed on to a hired worker since the page was drawn is not taken from them.
+  const handedOn = await assignWalkbook(owner, e0Books[0], "", new Date(), { onlyFrom: e1 });
+  check("a take-back meant for one holder leaves a book someone else holds", handedOn.ok && !handedOn.changed && handedOn.skipped === true, handedOn);
+  const leftBack = await takeBackFromLeft(owner, job.id);
+  const afterBack = (await loadJobWalkbooks(ORG, job.id))!;
+  check("every book of the worker who left comes back, and only theirs", leftBack.ok && leftBack.taken === e0Books.length && leftBack.stopped === null && e0Books.every((id) => afterBack.books.find((bk) => bk.id === id)?.holder === null) && e1Books.every((id) => afterBack.books.find((bk) => bk.id === id)?.holder?.engagementId === e1), leftBack);
+  check("each take-back is in the book's history and the audit log", (await p.auditEvent.count({ where: { action: "walkbook.returned", entityId: { in: e0Books } } })) >= e0Books.length);
+  const backAgain = await takeBackFromLeft(owner, job.id);
+  check("pressing again changes nothing", backAgain.ok && backAgain.taken === 0 && backAgain.skipped === 0);
+  await p.engagement.update({ where: { id: e0 }, data: { status: "ACTIVE" } });
 
   // --- A file past its date shows no address, even before its deletion has run ---
   // A file of its own, with record IDs and no map points.

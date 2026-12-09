@@ -27,7 +27,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { bookName, cutBooks, handOutPlan, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { bookName, cutBooks, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -200,7 +200,7 @@ export async function assignWalkbook(
   engagementIdRaw: unknown,
   now = new Date(),
   /** onlyIfFree (the bulk hand-out): never take a book from someone, never give a second book; such a pair is skipped, not refused. */
-  opts: { onlyIfFree?: boolean } = {}
+  opts: { onlyIfFree?: boolean; /** Take back only if this engagement still holds it (the bulk take-back): a book handed on meanwhile stays put. */ onlyFrom?: string } = {}
 ): Promise<{ ok: true; jobId: string; changed: boolean; skipped?: boolean } | Fail> {
   const walkbookId = String(walkbookIdRaw ?? "").trim().toLowerCase();
   if (!UUID_RE.test(walkbookId)) return { ok: false, reason: "Walkbook not found." };
@@ -212,6 +212,7 @@ export async function assignWalkbook(
     if (!wb) return { ok: false as const, reason: "Walkbook not found." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true, createdAt: true } });
     if ((current?.engagementId ?? null) === engagementId) return { ok: true as const, jobId: wb.jobId, changed: false };
+    if (opts.onlyFrom && current?.engagementId !== opts.onlyFrom) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
     // Someone handed this book over since the plan was drawn: it stays where it is.
     if (opts.onlyIfFree && current?.engagementId) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
     let toTell: string | null = null;
@@ -309,7 +310,8 @@ export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRa
     // (for the next number), then this walkbook: the documented order.
     await lock(tx, `import:${head.importId}`);
     const file = await tx.addressImport.findUnique({ where: { id: head.importId }, select: { purgedAt: true, deleteAfter: true } });
-    if (!file || file.purgedAt || file.deleteAfter.getTime() <= now.getTime()) return { ok: false as const, reason: "This walkbook's addresses have been deleted, so it can't be split." };
+    if (!file || file.purgedAt) return { ok: false as const, reason: "This walkbook's addresses have been deleted, so it can't be split." };
+    if (file.deleteAfter.getTime() <= now.getTime()) return { ok: false as const, reason: "This walkbook's file is past its 30 days and is being deleted, so it can't be split." };
     await lock(tx, `walkbooks:${head.jobId}`);
     await lock(tx, `walkbook:${head.id}`);
     const wb = await tx.walkbook.findUniqueOrThrow({ where: { id: head.id }, select: { id: true, jobId: true, importId: true, number: true, createdAt: true, stops: { orderBy: { stopNumber: "asc" }, select: STOP_SELECT } } });
@@ -340,6 +342,31 @@ export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRa
     });
     return { ok: true as const, jobId: wb.jobId, newId, newNumber, moved: move.length };
   }, { timeout: 30_000 });
+}
+
+/**
+ * Takes back every book held by someone no longer hired on the job (released, withdrew, or closed their account):
+ * they can't see or work it, and until it is taken back nobody else can either. Each is assignWalkbook's own
+ * take-back, and only while that same person still holds it; at most HAND_OUT_AT_ONCE a press.
+ */
+export async function takeBackFromLeft(actor: Staff, jobId: string, now = new Date()): Promise<{ ok: true; taken: number; skipped: number; jobId: string; stopped: string | null } | Fail> {
+  const data = await loadJobWalkbooks(actor.orgId, jobId);
+  if (!data) return { ok: false, reason: "Job not found." };
+  let taken = 0;
+  let skipped = 0;
+  for (const book of stranded(data.books)) {
+    let r: Awaited<ReturnType<typeof assignWalkbook>>;
+    try {
+      r = await assignWalkbook(actor, book.id, "", now, { onlyFrom: book.holder!.engagementId });
+    } catch (e) {
+      console.error("[walkbook take-back] stopped part-way", e);
+      return { ok: true, taken, skipped, jobId: data.job.id, stopped: "It stopped part-way. Press again for the rest." };
+    }
+    if (!r.ok) return { ok: true, taken, skipped, jobId: data.job.id, stopped: r.reason };
+    if (r.changed) taken++;
+    else if (r.skipped) skipped++;
+  }
+  return { ok: true, taken, skipped, jobId: data.job.id, stopped: null };
 }
 
 // ---------------------------------------------------------------------------

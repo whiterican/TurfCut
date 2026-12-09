@@ -62,7 +62,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
             </div>
           )}
           <div className="lg:order-1">
-            <WalkbookStops stops={wb.stops} />
+            {wb.stops.length > 0 && <WalkbookStops stops={wb.stops} />}
           </div>
         </div>
       </section>

@@ -617,7 +617,7 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string, no
   const expired = !!wb.import && wb.import.deleteAfter.getTime() <= now.getTime();
   // The books that could be joined onto this one: the same job and file, with stops, held by nobody, and small enough together.
   const held = !!wb.assignments[0]?.engagementId;
-  const askJoin = !!opts.joinable && !held && !expired && wb.stops.length > 0;
+  const askJoin = !!opts.joinable && !held && !expired && wb.stops.length > 0 && wb.stops.every((st) => st.address);
   const others = !askJoin ? [] : await db().walkbook.findMany({ where: { jobId: wb.jobId, importId: wb.importId, id: { not: wb.id }, stops: { some: {} } }, orderBy: { number: "asc" }, select: { id: true, number: true, name: true, _count: { select: { stops: true } } } });
   const otherHolders = await holders(others.map((o) => o.id));
   return {

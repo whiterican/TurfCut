@@ -332,10 +332,12 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   await assignWalkbook(owner, book1, "");
   await p.engagement.update({ where: { id: e0 }, data: { status: "ACTIVE" } });
   await p.engagement.update({ where: { id: notHired.id }, data: { status: "ACTIVE" } });
-  const beforeRest = (await loadJobWalkbooks(ORG, job.id))!;
+  const beforeRest = (await loadJobWalkbooks(ORG, job.id, { unplaced: true }))!;
+  const listed = beforeRest.imports.flatMap((i) => i.firstWithoutPoint);
+  check("staff are shown rows without a map point: a row number and the address, never an Arizona row, and only when asked", listed.length > 0 && listed.every((r) => r.rowNumber > 1 && r.line1 && r.state !== "AZ" && Object.keys(r).sort().join() === "city,line1,rowNumber,state,unit,zip") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.firstWithoutPoint.length === 0), listed.slice(0, 2));
   const freeIds = beforeRest.hired.map((x) => x.engagementId).filter((id) => !beforeRest.books.some((bk) => bk.holder?.engagementId === id));
   const unheldNums = beforeRest.books.filter((bk) => !bk.holder).map((bk) => bk.number).sort((a, b) => a - b);
-  check("the stage is set: two free hired workers, more unheld books than that", freeIds.length === 2 && unheldNums.length > 2 && new Set(freeIds).has(e0) && new Set(freeIds).has(notHired.id), { freeIds, unheldNums });
+  check("the stage is set: two free hired workers, more unheld books than that", freeIds.length === 2 && unheldNums.length > 2 && freeIds[0] === notHired.id && freeIds[1] === e0, { freeIds, unheldNums });
   const noticesBefore = await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: notHired.id } });
   const auditBefore = await p.auditEvent.count({ where: { action: "walkbook.assigned" } });
   check("another organization can't hand out this job's books", !(await handOutRest({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
@@ -356,6 +358,11 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const afterRace = (await loadJobWalkbooks(ORG, job.id))!;
   check("the bulk hand-over never takes a held book from its worker", steal.ok && !steal.changed && steal.skipped === true && afterRace.books.find((bk) => bk.id === heldByE1.id)?.holder?.engagementId === e1, steal);
   check("…and never gives a second book to a worker who has one", second.ok && !second.changed && second.skipped === true && afterRace.books.find((bk) => bk.id === stillFree.id)?.holder === null, second);
+  // A planned worker who left since the plan was drawn is passed over, not a stop for everyone else.
+  await p.engagement.update({ where: { id: notHired.id }, data: { status: "CANCELLED" } });
+  const leftSkip = await assignWalkbook(owner, stillFree.id, notHired.id, new Date(), { onlyIfFree: true });
+  await p.engagement.update({ where: { id: notHired.id }, data: { status: "ACTIVE" } });
+  check("…and passes over a worker who is no longer hired", leftSkip.ok && leftSkip.skipped === true && !leftSkip.changed, leftSkip);
   // Two presses at once: every book ends with one holder and nobody with two.
   await assignWalkbook(owner, afterRest.books.find((bk) => bk.holder?.engagementId === e0)!.id, "");
   await assignWalkbook(owner, afterRest.books.find((bk) => bk.holder?.engagementId === notHired.id)!.id, "");

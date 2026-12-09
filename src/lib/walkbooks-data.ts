@@ -6,7 +6,8 @@
  * row each time it changes hands or is taken back; the newest row is who
  * holds it now.
  *
- * Lock order: the job's walkbooks (cutting), then a walkbook (assigning).
+ * Lock order: the job's walkbooks (cutting), then a walkbook (assigning),
+ * then the engagement it is handed to (`walkbook-worker:`).
  * Locks are keyed on ids as the database returns them (lower case), never
  * as they arrived, so "ABC…" and "abc…" can't take two different locks.
  *
@@ -214,6 +215,9 @@ export async function assignWalkbook(
     let toTell: string | null = null;
     if (engagementId) {
       const e = await tx.engagement.findFirst({ where: { id: engagementId, jobId: wb.jobId }, select: { status: true, worker: { select: { closedAt: true, profileId: true } } } });
+      // In the bulk hand-out a worker who left since the plan was drawn is passed over; the rest still get their books.
+      const left = !e || !(HIRED as readonly string[]).includes(e.status) || !!e.worker.closedAt;
+      if (left && opts.onlyIfFree) return { ok: true as const, jobId: wb.jobId, changed: false, skipped: true };
       if (!e || !(HIRED as readonly string[]).includes(e.status)) return { ok: false as const, reason: "Only workers hired on this job can hold its walkbooks." };
       if (e.worker.closedAt) return { ok: false as const, reason: "This worker has closed their account." };
       // Jurisdiction hard stop: handing out work freezes with scheduling.
@@ -289,7 +293,7 @@ export async function handOutRest(actor: Staff, jobId: string, now = new Date())
 
 
 /** Everything the job's walkbook page shows staff. */
-export async function loadJobWalkbooks(orgId: string, jobId: string) {
+export async function loadJobWalkbooks(orgId: string, jobId: string, opts: { /** Also list each file's first rows without a map point (the walkbooks page). */ unplaced?: boolean } = {}) {
   if (!UUID_RE.test(jobId)) return null;
   const job = await db().job.findFirst({ where: { id: jobId, orgId }, select: { id: true, title: true, status: true, type: true } });
   if (!job) return null;
@@ -342,14 +346,20 @@ export async function loadJobWalkbooks(orgId: string, jobId: string) {
   const noPoint = new Map(noPointRows.map((r) => [r.importId, r._count._all]));
   // The first few of them per file, by row of the file, so staff can find the typo in their own copy. Staff only,
   // like every address on this page; the address and its row number, no other column.
-  const noPointFiles = [...noPoint.keys()];
+  // Only where the page asks, and never for a file past its date (deleted yet or not).
+  const live = new Set(imports.filter((i) => !i.purgedAt && i.deleteAfter.getTime() > Date.now()).map((i) => i.id));
+  const noPointFiles = opts.unplaced ? [...noPoint.keys()].filter((id) => live.has(id)) : [];
+  // Each file's first rows come straight off its (importId, rowNumber) index: no sort of the whole file.
   const firstWithout = noPointFiles.length
     ? await db().$queryRaw<Array<{ importId: string; rowNumber: number; line1: string; unit: string | null; city: string; state: string; zip: string }>>(addressSql`
-        SELECT x."importId", x."rowNumber", x."line1", x."unit", x."city", x."state", x."zip" FROM (
-          SELECT a."importId", a."rowNumber", a."line1", a."unit", a."city", a."state", a."zip", row_number() OVER (PARTITION BY a."importId" ORDER BY a."rowNumber") AS k
+        SELECT x."importId", x."rowNumber", x."line1", x."unit", x."city", x."state", x."zip"
+        FROM unnest(${noPointFiles}::uuid[]) AS i(id)
+        CROSS JOIN LATERAL (
+          SELECT a."importId", a."rowNumber", a."line1", a."unit", a."city", a."state", a."zip"
           FROM "public"."ImportedAddress" a
-          WHERE a."importId" = ANY(${noPointFiles}::uuid[]) AND a."lat" IS NULL AND NOT (a."state" = ANY(${[...NEVER_GEOCODED]}::text[]))
-        ) x WHERE x.k <= ${UNPLACED_SHOWN} ORDER BY x."importId", x."rowNumber"`)
+          WHERE a."importId" = i.id AND a."lat" IS NULL AND NOT (a."state" = ANY(${[...NEVER_GEOCODED]}::text[]))
+          ORDER BY a."rowNumber" LIMIT ${UNPLACED_SHOWN}
+        ) x ORDER BY x."importId", x."rowNumber"`)
     : [];
   const withoutBy = new Map<string, typeof firstWithout>();
   for (const r of firstWithout) withoutBy.set(r.importId, [...(withoutBy.get(r.importId) ?? []), r]);

@@ -34,7 +34,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const session = await requireArea("field", "read");
   // A file past its 30 days goes now, whether or not the daily deletion ran.
   await purgeExpiredForOrg(session.orgId);
-  const data = await loadJobWalkbooks(session.orgId, jobId);
+  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true });
   if (!data) notFound();
   const canEdit = canUse(session, "field");
   const { job, books, imports, hired } = data;
@@ -278,10 +278,10 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                 {!i.purgedAt && i.firstWithoutPoint.length > 0 && (
                   <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
                     <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
-                      Rows without a map point<span className="sr-only">: {i.fileName}</span>
+                      Not on the map yet<span className="sr-only">: {i.fileName}</span>
                     </summary>
                     <div className="space-y-2 border-t border-border p-3">
-                      <p className="text-muted-sm">Still in walkbooks, just not on the map. A typo in the street or ZIP is the usual cause.</p>
+                      <p className="text-muted-sm">These rows are still in walkbooks. If adding map points leaves one out, look for a typo in its street or ZIP.</p>
                       <ul className="space-y-1 text-sm text-fg">
                         {i.firstWithoutPoint.map((a) => (
                           <li key={a.rowNumber} className="min-w-0 break-words">

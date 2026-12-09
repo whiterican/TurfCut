@@ -675,7 +675,7 @@ export async function loadJobWalkbooks(
 }
 
 /** One walkbook for staff: its stops in order and who has held it. */
-export async function loadWalkbookForStaff(orgId: string, walkbookId: string, now = new Date(), opts: { /** Also list the books that could be joined onto this one (the walkbook's own page, for staff who can). */ joinable?: boolean } = {}) {
+export async function loadWalkbookForStaff(orgId: string, walkbookId: string, now = new Date(), opts: { /** Also list the books that could be joined onto this one, or take one of its stops (the walkbook's own page, for staff who can). */ joinable?: boolean } = {}) {
   if (!UUID_RE.test(walkbookId)) return null;
   const wb = await db().walkbook.findFirst({
     where: { id: walkbookId, job: { orgId } },

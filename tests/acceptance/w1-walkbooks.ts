@@ -488,7 +488,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   // By number, by nothing, by a stop of the other book, by a stop of another job's file: none is a stop of this walkbook.
   for (const bad of ["2", "", "nope", yStops[0].id, wholeStops[0].id, randomUUID()]) {
     const r = await moveStop(owner, bx.id, bad, by.id);
-    check(`moving "${String(bad).slice(0, 8)}", which is no stop of this walkbook, is refused`, !r.ok, r);
+    check(`moving "${String(bad).slice(0, 8)}", which is no stop of this walkbook, is refused`, !r.ok && /Pick the stop|any more/.test(r.reason), r);
   }
   const mvLate = await moveStop(owner, bx.id, xStops[1].id, by.id, new Date(Date.now() + 40 * 86_400_000));
   check("a stop of a file past its 30 days can't be moved", !mvLate.ok && /past its 30 days/.test(mvLate.reason), mvLate);

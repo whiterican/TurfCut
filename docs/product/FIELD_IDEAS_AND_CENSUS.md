@@ -89,6 +89,12 @@ Notes on the rest (Dec 9):
 - **Take back from people who left (Dec 9).** One press takes back every
   walkbook held by someone no longer hired on the job, so it can be handed
   out again. Their recorded doors stay.
+- **Cut only a drawn area (Dec 9).** When a file has map points, staff can
+  switch on "Only the doors inside an area I draw", tap the corners on the
+  map, and cut just those doors. The rest stay in the file for a later cut.
+  The map shows points only (up to 1,500 a file), never a name, and the
+  choice of area is the organizer's own: nothing about the people inside
+  it is shown or weighed.
 - **The 30 days, before the deletion runs (Dec 9).** A file past its date
   shows staff no address (walkbook, walk sheets, console, inspector, export)
   and is neither sent for map points nor cut, even if the daily deletion is

@@ -702,17 +702,30 @@ export function cutBooks<T extends Walkable>(ordered: readonly T[], perBook: num
   return books;
 }
 
+/** The most books one press of "Hand out" gives: each is its own small transaction, and a press has a minute. */
+export const HAND_OUT_AT_ONCE = 50;
+
 /**
- * "Hand out the rest": which book goes to whom when staff ask for the unheld books to be given out in one go.
- * Books nobody holds, lowest number first, one each to the hired workers who hold no book on this job, in the
- * order they were hired. It stops when either runs out. An order of arrival, stated on the button: nothing about a
- * worker is weighed (rule 5).
+ * "Hand out": which book goes to whom when staff ask for the unheld books to be given out in one go. Books nobody
+ * holds, lowest number first, one each to the hired workers who hold no book on this job, in the order they
+ * joined it (the order `hired` arrives in). It stops when either runs out, or at HAND_OUT_AT_ONCE. An order of
+ * arrival, stated on the button: nothing about a worker is weighed (rule 5).
  */
-export function handOutPlan<B extends { id: string; number: number; holder: { engagementId: string } | null }, H extends { engagementId: string }>(books: readonly B[], hired: readonly H[]): Array<{ book: B; to: H }> {
+export function handOutPlan<B extends { id: string; number: number; holder: { engagementId: string } | null }, H extends { engagementId: string }>(books: readonly B[], hired: readonly H[], max = HAND_OUT_AT_ONCE): Array<{ book: B; to: H }> {
   const holding = new Set(books.map((b) => b.holder?.engagementId).filter((x): x is string => !!x));
   const free = hired.filter((h) => !holding.has(h.engagementId));
   const unheld = books.filter((b) => !b.holder).sort((a, b) => a.number - b.number);
-  return unheld.slice(0, free.length).map((book, i) => ({ book, to: free[i] }));
+  return unheld.slice(0, Math.min(free.length, max)).map((book, i) => ({ book, to: free[i] }));
+}
+
+/** What the button's second step says before anything is handed over: exactly which books, to whom, in what order. */
+export function handOutWords(plan: ReadonlyArray<{ book: { number: number }; to: { name: string } }>): string {
+  if (plan.length === 0) return "";
+  if (plan.length === 1) return `Book ${plan[0].book.number} goes to ${plan[0].to.name}. You can take it back.`;
+  const who = `the first ${plan.length} hired workers who hold none, in the order they joined this job`;
+  const more = plan.length === HAND_OUT_AT_ONCE ? " Press again for any left." : "";
+  if (plan.length <= 6) return `Books ${plan.map((p) => p.book.number).join(", ")} go, one each, to ${who}: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}. You can take any of them back.`;
+  return `${plan.length} books, the lowest numbers nobody holds (${plan[0].book.number} to ${plan[plan.length - 1].book.number}), go one each to ${who}. You can take any of them back.${more}`;
 }
 
 /** "Book 3 · Elm St to Oak Ave": the first and last streets, so a book can be told apart at a glance. */

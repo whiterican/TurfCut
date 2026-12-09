@@ -10,6 +10,9 @@ import { Masthead } from "@/components/Masthead";
 import { PrintButton } from "@/components/PrintButton";
 import { WalkbookStops } from "@/components/WalkbookStops";
 
+/** The purge, the job's list and a page of books: the same minute the walkbooks list has. */
+export const maxDuration = 60;
+
 /** As many books as the walkbooks list shows on one of its pages: one print job, and one request's worth of reading. */
 const PAGE_SIZE = BOOKS_PER_PAGE;
 /** Books read at once. The database pool is three connections wide; a page of 25 read all at once would queue behind itself and starve a write. */
@@ -25,7 +28,7 @@ export default async function PrintWalkbooksPage({ params, searchParams }: { par
   const { page: pageRaw } = await searchParams;
   if (!UUID_RE.test(jobId)) notFound();
   const session = await requireArea("field", "read");
-  // A file past its 30 days goes now, before any of it can reach paper, whether or not the daily deletion ran.
+  // A file past its 30 days is deleted now if it can be; either way a walkbook past its file's date shows no address (loadWalkbookForStaff).
   await purgeExpiredForOrg(session.orgId);
   const data = await loadJobWalkbooks(session.orgId, jobId);
   if (!data || data.books.length === 0) notFound();
@@ -38,7 +41,7 @@ export default async function PrintWalkbooksPage({ params, searchParams }: { par
   // A book whose addresses are deleted has nothing to walk from: no sheet of "Stop 4, address deleted".
   const books = all.filter((b) => b.stops.some((s) => !s.purged));
   const gone = all.length - books.length;
-  const holderOf = new Map(shown.map((b) => [b.id, b.holder?.name ?? null]));
+  const holderOf = new Map(shown.map((b) => [b.id, b.holder?.stillHired ? b.holder.name : null]));
 
   return (
     <ReadingPage
@@ -49,7 +52,7 @@ export default async function PrintWalkbooksPage({ params, searchParams }: { par
             <ChevronLeft aria-hidden className="size-4 shrink-0" />
             Walkbooks
           </Link>
-          {books.length > 0 && <PrintButton label={pages > 1 ? `Print books ${shown[0].number}–${shown[shown.length - 1].number}` : "Print all"} />}
+          {books.length > 0 && <PrintButton label={pages > 1 ? `Print books ${books[0].number}–${books[books.length - 1].number}` : "Print all"} />}
         </Masthead>
       }
     >

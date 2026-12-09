@@ -17,7 +17,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   const { jobId, walkbookId } = await params;
   if (!UUID_RE.test(jobId) || !UUID_RE.test(walkbookId)) notFound();
   const session = await requireArea("field", "read");
-  // A file past its 30 days goes now, whether or not the daily deletion ran: a bookmarked walkbook is no way around it.
+  // A file past its 30 days is deleted now if it can be; either way its addresses are not shown (loadWalkbookForStaff).
   await purgeExpiredForOrg(session.orgId);
   const wb = await loadWalkbookForStaff(session.orgId, walkbookId);
   if (!wb || wb.jobId !== jobId) notFound();

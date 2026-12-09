@@ -73,8 +73,9 @@ export async function handOutRestAction(_prev: ActionState, fd: FormData): Promi
   if (!r.ok) return { ok: false, message: r.reason };
   if (r.given) changed(r.jobId);
   const n = `${r.given} ${r.given === 1 ? "walkbook" : "walkbooks"}`;
-  if (r.stopped) return { ok: false, message: `${r.given ? `Handed out ${n}, then stopped` : "Nothing handed out"}: ${r.stopped}` };
-  return { ok: true, message: r.given ? `Handed out ${n}. Each is on its worker's phone now.` : "No change." };
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was" : "were"} left alone: someone handed ${r.skipped === 1 ? "it" : "them"} out meanwhile.` : "";
+  if (r.stopped) return { ok: false, message: `${r.given ? `Handed out ${n}, then stopped` : "Nothing handed out"}: ${r.stopped}${meanwhile}` };
+  return { ok: true, message: `${r.given ? `Handed out ${n}. Each is on its worker's phone now.` : "No change."}${meanwhile}` };
 }
 
 /** The organization deletes a file's names and addresses now, instead of waiting for the 30 days. Stops, outcomes and poll answers stay. */

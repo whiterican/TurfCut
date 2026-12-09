@@ -13,7 +13,7 @@ import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction } from "./actions";
-import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { BOOKS_PER_PAGE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -100,10 +100,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
             pendingLabel="Handing out…"
             variant="btn-secondary"
             confirm={{
-              text:
-                plan.length === 1
-                  ? `Book ${plan[0].book.number} goes to ${plan[0].to.name}. You can take it back.`
-                  : `Books ${plan.map((p) => p.book.number).join(", ")} go, one each, to the ${plan.length} hired workers who hold none, in the order they were hired${plan.length <= 6 ? `: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}` : ""}. You can take any of them back.`,
+              text: handOutWords(plan),
               label: "Hand them out",
             }}
           />
@@ -277,6 +274,26 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     />
                     <p className="text-hint">Sends street, city, state and ZIP to the U.S. Census Bureau. Never names. Up to 1,000 a press.</p>
                   </div>
+                )}
+                {!i.purgedAt && i.firstWithoutPoint.length > 0 && (
+                  <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                      Rows without a map point<span className="sr-only">: {i.fileName}</span>
+                    </summary>
+                    <div className="space-y-2 border-t border-border p-3">
+                      <p className="text-muted-sm">Still in walkbooks, just not on the map. A typo in the street or ZIP is the usual cause.</p>
+                      <ul className="space-y-1 text-sm text-fg">
+                        {i.firstWithoutPoint.map((a) => (
+                          <li key={a.rowNumber} className="min-w-0 break-words">
+                            <span className="text-hint">Row {a.rowNumber}</span> {a.line1}{a.unit ? `, ${a.unit}` : ""}, {a.city}, {a.state} {a.zip}
+                          </li>
+                        ))}
+                      </ul>
+                      {i.withoutPoint > i.firstWithoutPoint.length && (
+                        <p className="text-hint">And {(i.withoutPoint - i.firstWithoutPoint.length).toLocaleString("en-US")} more.</p>
+                      )}
+                    </div>
+                  </details>
                 )}
                 {canEdit && !i.purgedAt && (
                   <ActionButton

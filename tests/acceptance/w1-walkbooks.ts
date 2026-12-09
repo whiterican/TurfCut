@@ -327,20 +327,50 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("once its doors are on the job's walkbooks, the job's states include California", !!caCut?.ok && afterStates.includes("CA"), { caCut, afterStates });
   check("another organization learns nothing of it", (await loadJobWalkbooks(OTHER_ORG, job.id)) === null);
 
-  // --- Hand out the rest: unheld books, one each, to hired workers holding none ---
+  // --- Hand out: unheld books, one each, to hired workers holding none, in the order they joined ---
+  // Two free hired workers: the cancelled one is hired again and gives back the book they held, and the applicant is hired.
+  await assignWalkbook(owner, book1, "");
+  await p.engagement.update({ where: { id: e0 }, data: { status: "ACTIVE" } });
+  await p.engagement.update({ where: { id: notHired.id }, data: { status: "ACTIVE" } });
   const beforeRest = (await loadJobWalkbooks(ORG, job.id))!;
-  const freeBefore = beforeRest.hired.filter((x) => !beforeRest.books.some((bk) => bk.holder?.engagementId === x.engagementId)).length;
-  const unheldBefore = beforeRest.books.filter((bk) => !bk.holder).length;
+  const freeIds = beforeRest.hired.map((x) => x.engagementId).filter((id) => !beforeRest.books.some((bk) => bk.holder?.engagementId === id));
+  const unheldNums = beforeRest.books.filter((bk) => !bk.holder).map((bk) => bk.number).sort((a, b) => a - b);
+  check("the stage is set: two free hired workers, more unheld books than that", freeIds.length === 2 && unheldNums.length > 2 && new Set(freeIds).has(e0) && new Set(freeIds).has(notHired.id), { freeIds, unheldNums });
+  const noticesBefore = await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: notHired.id } });
+  const auditBefore = await p.auditEvent.count({ where: { action: "walkbook.assigned" } });
+  check("another organization can't hand out this job's books", !(await handOutRest({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
   const rest = await handOutRest(owner, job.id);
   const afterRest = (await loadJobWalkbooks(ORG, job.id))!;
-  const perWorker = new Map<string, number>();
-  for (const bk of afterRest.books) if (bk.holder) perWorker.set(bk.holder.engagementId, (perWorker.get(bk.holder.engagementId) ?? 0) + 1);
-  check("it gives as many as there are free workers or unheld books, whichever is fewer", rest.ok && rest.stopped === null && rest.given === Math.min(freeBefore, unheldBefore), { rest, freeBefore, unheldBefore });
-  check("another organization can't hand out this job's books", !(await handOutRest({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
+  const got = (eng: string) => afterRest.books.filter((bk) => bk.holder?.engagementId === eng).map((bk) => bk.number);
+  check("it hands out two books, skipping none", rest.ok && rest.given === 2 && rest.skipped === 0 && rest.stopped === null, rest);
+  check("the two lowest unheld numbers go, in order, to the two free workers in the order they joined", JSON.stringify(freeIds.map(got)) === JSON.stringify([[unheldNums[0]], [unheldNums[1]]]), { got: freeIds.map(got), unheldNums });
+  check("the worker who had a book already still has just that one", got(e1).length === 1, got(e1));
+  check("each hand-over is audited and the newly hired worker is told once", (await p.auditEvent.count({ where: { action: "walkbook.assigned" } })) === auditBefore + 2 && (await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: notHired.id } })) === noticesBefore + 1);
   const restAgain = await handOutRest(owner, job.id);
-  check("pressing it again with nobody free changes nothing", restAgain.ok && restAgain.given === 0);
-  const holdersBefore = new Set(beforeRest.books.map((bk) => bk.holder?.engagementId).filter(Boolean)).size;
-  check("each book it gives goes to a different worker who held none", rest.ok && perWorker.size === holdersBefore + rest.given, { holdersBefore, after: perWorker.size });
+  check("pressing it again with nobody free changes nothing", restAgain.ok && restAgain.given === 0 && restAgain.skipped === 0);
+  // What another staff member did since the plan was drawn is left alone.
+  const heldByE1 = afterRest.books.find((bk) => bk.holder?.engagementId === e1)!;
+  const stillFree = afterRest.books.find((bk) => !bk.holder)!;
+  const steal = await assignWalkbook(owner, heldByE1.id, e0, new Date(), { onlyIfFree: true });
+  const second = await assignWalkbook(owner, stillFree.id, e0, new Date(), { onlyIfFree: true });
+  const afterRace = (await loadJobWalkbooks(ORG, job.id))!;
+  check("the bulk hand-over never takes a held book from its worker", steal.ok && !steal.changed && steal.skipped === true && afterRace.books.find((bk) => bk.id === heldByE1.id)?.holder?.engagementId === e1, steal);
+  check("…and never gives a second book to a worker who has one", second.ok && !second.changed && second.skipped === true && afterRace.books.find((bk) => bk.id === stillFree.id)?.holder === null, second);
+  // Two presses at once: every book ends with one holder and nobody with two.
+  await assignWalkbook(owner, afterRest.books.find((bk) => bk.holder?.engagementId === e0)!.id, "");
+  await assignWalkbook(owner, afterRest.books.find((bk) => bk.holder?.engagementId === notHired.id)!.id, "");
+  const both = await Promise.all([handOutRest(owner, job.id), handOutRest(owner, job.id)]);
+  const afterBoth = (await loadJobWalkbooks(ORG, job.id))!;
+  const counts = new Map<string, number>();
+  for (const bk of afterBoth.books) if (bk.holder) counts.set(bk.holder.engagementId, (counts.get(bk.holder.engagementId) ?? 0) + 1);
+  check("two presses at once: two books given between them, nobody holds two", both.every((r) => r.ok) && both.reduce((n, r) => n + (r.ok ? r.given : 0), 0) === 2 && [...counts.values()].every((n) => n === 1), { both, counts: [...counts] });
+
+  // --- A file past its date shows no address on a staff walkbook, even before its deletion has run ---
+  const live = await p.walkbook.findFirst({ where: { jobId: job.id, import: { purgedAt: null }, stops: { some: { addressId: { not: null } } } }, select: { id: true, importId: true } });
+  const shownBefore = live ? (await loadWalkbookForStaff(ORG, live.id))!.stops.some((st) => !st.purged && st.line1) : false;
+  if (live) await p.addressImport.update({ where: { id: live.importId }, data: { deleteAfter: new Date(Date.now() - 60_000) }, select: { id: true } });
+  const lateStops = live ? (await loadWalkbookForStaff(ORG, live.id))!.stops : [];
+  check("a walkbook whose file is past its date shows staff no address, deleted yet or not", shownBefore && lateStops.length > 0 && lateStops.every((st) => st.purged && st.line1 === ""), { shownBefore, late: lateStops.slice(0, 2) });
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

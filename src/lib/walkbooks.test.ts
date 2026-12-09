@@ -17,6 +17,8 @@ import {
   validateImportMeta,
   walkOrder,
   handOutPlan,
+  handOutWords,
+  HAND_OUT_AT_ONCE,
   walkOrderByMap,
   CALIFORNIA_POLL_NOTICE,
   POLL_NOTICE_STATES,
@@ -459,9 +461,22 @@ describe("walking order with map points", () => {
 describe("handing out the rest", () => {
   const b = (n: number, holder: string | null) => ({ id: `b${n}`, number: n, holder: holder ? { engagementId: holder } : null });
   const h = (id: string) => ({ engagementId: id });
-  it("gives unheld books, lowest number first, one each to hired workers holding none, in the order they were hired", () => {
+  it("gives unheld books, lowest number first, one each to hired workers holding none, in the order they joined", () => {
     const plan = handOutPlan([b(3, null), b(1, "e1"), b(2, null), b(4, null)], [h("e1"), h("e2"), h("e3")]);
     expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[2, "e2"], [3, "e3"]]);
+  });
+  it("with more free workers than books, the first to join get them; a holder who is no longer hired keeps the book", () => {
+    const plan = handOutPlan([b(1, null), b(2, "gone")], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[1, "e1"]]);
+  });
+  it("gives at most 50 a press, and the words say exactly what will happen", () => {
+    const many = handOutPlan(Array.from({ length: 80 }, (_, i) => b(i + 1, null)), Array.from({ length: 80 }, (_, i) => h(`e${i}`)));
+    expect(many).toHaveLength(HAND_OUT_AT_ONCE);
+    const named = (n: number) => Array.from({ length: n }, (_, i) => ({ book: { number: i + 2 }, to: { name: `W${i}` } }));
+    expect(handOutWords(named(1))).toBe("Book 2 goes to W0. You can take it back.");
+    expect(handOutWords(named(2))).toBe("Books 2, 3 go, one each, to the first 2 hired workers who hold none, in the order they joined this job: 2 to W0; 3 to W1. You can take any of them back.");
+    expect(handOutWords(named(50))).toBe("50 books, the lowest numbers nobody holds (2 to 51), go one each to the first 50 hired workers who hold none, in the order they joined this job. You can take any of them back. Press again for any left.");
+    expect(handOutWords(named(7))).not.toMatch(/Press again/);
   });
   it("is empty when every book is held or nobody is free", () => {
     expect(handOutPlan([b(1, "e1")], [h("e1"), h("e2")])).toEqual([]);

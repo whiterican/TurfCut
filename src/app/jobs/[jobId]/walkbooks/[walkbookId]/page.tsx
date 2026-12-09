@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
 import { canUse } from "@/lib/access";
 import { ActionButton } from "@/components/ActionButton";
-import { joinWalkbooksAction, splitWalkbookAction } from "../actions";
+import { joinWalkbooksAction, moveStopAction, splitWalkbookAction } from "../actions";
 import { UUID_RE } from "@/lib/jobs";
 import { loadWalkbookForStaff, purgeExpiredForOrg } from "@/lib/walkbooks-data";
 import { ReadingPage } from "@/components/layout/Page";
@@ -111,6 +111,40 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
               </select>
             </label>
             <p className="text-hint">Only walkbooks from the same file that nobody holds, and only where the two together are 500 stops or fewer.</p>
+          </ActionButton>
+        </section>
+      )}
+
+      {canJoin && wb.stops.length > 1 && (
+        <section className="section no-print">
+          <h2 className="section-title">Move one stop</h2>
+          <ActionButton
+            action={moveStopAction}
+            fields={{ walkbookId: wb.id }}
+            label="Move a stop to another walkbook"
+            pendingLabel="Moving…"
+            variant="btn-secondary"
+            confirm={{ text: "The stop goes to the end of the walkbook you pick, and the stops after it here move up one. Its outcomes stay with it. Sheets already printed and files already exported will be out of date.", label: "Move" }}
+          >
+            <div className="grid max-w-md grid-cols-1 gap-3 sm:grid-cols-[1fr_2fr]">
+              <label className="min-w-0 space-y-1.5">
+                <span className="text-sm font-semibold text-fg">Stop (1 to {wb.stops.length})</span>
+                <input name="stopNumber" type="number" inputMode="numeric" min={1} max={wb.stops.length} step={1} required defaultValue={wb.stops.length} className="field" />
+              </label>
+              <label className="min-w-0 space-y-1.5">
+                <span className="text-sm font-semibold text-fg">To walkbook</span>
+                <select name="toId" required defaultValue="" className="field">
+                  <option value="" disabled>
+                    Choose…
+                  </option>
+                  {wb.joinable.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} · {o.stops} {o.stops === 1 ? "stop" : "stops"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </ActionButton>
         </section>
       )}

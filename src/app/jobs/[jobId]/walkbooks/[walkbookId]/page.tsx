@@ -25,7 +25,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
   const wb = await loadWalkbookForStaff(session.orgId, walkbookId);
   if (!wb || wb.jobId !== jobId) notFound();
   // Only a book nobody holds can be split: a worker's book never changes under them.
-  const canSplit = canUse(session, "field") && wb.stops.length > 1 && !wb.history[0]?.name;
+  const canSplit = canUse(session, "field") && wb.stops.length > 1 && !wb.held && wb.stops.every((s) => !s.purged);
 
   return (
     <ReadingPage
@@ -67,7 +67,7 @@ export default async function WalkbookPage({ params }: { params: Promise<{ jobId
             label="Split this walkbook"
             pendingLabel="Splitting…"
             variant="btn-secondary"
-            confirm={{ text: "The stops after that one move to a new walkbook with the job's next number, counted from 1. Outcomes stay with their doors. Sheets already printed will be out of date.", label: "Split" }}
+            confirm={{ text: "The stops after that one move to a new walkbook with the job's next number, counted from 1. Outcomes stay with their doors. Sheets already printed will be out of date, and doors the last holder marked without signal and never sent are lost for the stops that move.", label: "Split" }}
           >
             <label className="block max-w-xs space-y-1.5">
               <span className="text-sm font-semibold text-fg">Last stop that stays (1 to {wb.stops.length - 1})</span>

@@ -6,7 +6,8 @@
  * row each time it changes hands or is taken back; the newest row is who
  * holds it now.
  *
- * Lock order: the job's walkbooks (cutting), then a walkbook (assigning),
+ * Lock order: the file (cutting, splitting, deleting), then the job's
+ * walkbooks (cutting, splitting), then a walkbook (assigning, splitting),
  * then the engagement it is handed to (`walkbook-worker:`).
  * Locks are keyed on ids as the database returns them (lower case), never
  * as they arrived, so "ABC…" and "abc…" can't take two different locks.
@@ -292,7 +293,8 @@ export async function handOutRest(actor: Staff, jobId: string, now = new Date())
  * Splits a walkbook in two after one of its stops: the stops after it move to a new book with the job's next
  * number, numbered from 1, and both books are named again from their own streets. Only a book nobody holds: a
  * worker's book never changes under them (take it back first). The stops keep their ids, so every outcome and poll
- * answer stays with its door; nothing in the history tables is touched.
+ * answer stays with its door; nothing in the history tables is touched. Never a book whose addresses are deleted
+ * or past their date: its results are keyed by book and stop number, the only key they have left.
  */
 export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRaw: unknown, now = new Date()): Promise<{ ok: true; jobId: string; newId: string; newNumber: number; moved: number } | Fail> {
   const walkbookId = String(walkbookIdRaw ?? "").trim().toLowerCase();
@@ -301,12 +303,17 @@ export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRa
   const after = /^\d{1,6}$/.test(afterText) ? Number(afterText) : NaN;
   if (!Number.isInteger(after) || after < 1) return { ok: false, reason: "Pick the last stop that stays in this walkbook." };
   return db().$transaction(async (tx) => {
-    const head = await tx.walkbook.findFirst({ where: { id: walkbookId, job: { orgId: actor.orgId } }, select: { id: true, jobId: true } });
+    const head = await tx.walkbook.findFirst({ where: { id: walkbookId, job: { orgId: actor.orgId } }, select: { id: true, jobId: true, importId: true } });
     if (!head) return { ok: false as const, reason: "Walkbook not found." };
-    // The job's walkbooks (for the next number), then this walkbook: the documented order.
+    // The file first (its deletion takes the same lock, so the two never meet on a stop), then the job's walkbooks
+    // (for the next number), then this walkbook: the documented order.
+    await lock(tx, `import:${head.importId}`);
+    const file = await tx.addressImport.findUnique({ where: { id: head.importId }, select: { purgedAt: true, deleteAfter: true } });
+    if (!file || file.purgedAt || file.deleteAfter.getTime() <= now.getTime()) return { ok: false as const, reason: "This walkbook's addresses have been deleted, so it can't be split." };
     await lock(tx, `walkbooks:${head.jobId}`);
     await lock(tx, `walkbook:${head.id}`);
-    const wb = await tx.walkbook.findUniqueOrThrow({ where: { id: head.id }, select: { id: true, jobId: true, importId: true, number: true, stops: { orderBy: { stopNumber: "asc" }, select: STOP_SELECT } } });
+    const wb = await tx.walkbook.findUniqueOrThrow({ where: { id: head.id }, select: { id: true, jobId: true, importId: true, number: true, createdAt: true, stops: { orderBy: { stopNumber: "asc" }, select: STOP_SELECT } } });
+    if (wb.stops.some((s) => !s.address)) return { ok: false as const, reason: "This walkbook's addresses have been deleted, so it can't be split." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId: wb.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } });
     if (current?.engagementId) return { ok: false as const, reason: "A worker holds this walkbook. Take it back first, then split it." };
     if (wb.stops.length < 2) return { ok: false as const, reason: "A walkbook with one stop can't be split." };
@@ -321,9 +328,12 @@ export async function splitWalkbook(actor: Staff, walkbookIdRaw: string, afterRa
     // Named from the streets still on file; a stop whose address is deleted names nothing.
     const named = (number: number, stops: typeof wb.stops) => bookName(number, stops.flatMap((s) => (s.address ? [{ id: s.id, line1: s.address.line1, unit: s.address.unit, zip: s.address.zip }] : [])));
     const newId = randomUUID();
-    await tx.walkbook.create({ data: { id: newId, jobId: wb.jobId, importId: wb.importId, number: newNumber, name: named(newNumber, move), createdById: actor.profileId, createdAt: now } });
+    // The new book carries the old one's date: a split is not a fresh cut, and must not put off the file's deletion.
+    await tx.walkbook.create({ data: { id: newId, jobId: wb.jobId, importId: wb.importId, number: newNumber, name: named(newNumber, move), createdById: actor.profileId, createdAt: wb.createdAt } });
     // One statement: every stop after the cut moves to the new book and counts from 1 there.
-    await tx.walkbookStop.updateMany({ where: { walkbookId: wb.id, stopNumber: { gt: after } }, data: { walkbookId: newId, stopNumber: { decrement: after } } });
+    const movedRows = await tx.walkbookStop.updateMany({ where: { walkbookId: wb.id, stopNumber: { gt: after } }, data: { walkbookId: newId, stopNumber: { decrement: after } } });
+    // Anything else is a surprise: the throw undoes all of it.
+    if (movedRows.count !== move.length) throw new Error(`splitWalkbook: moved ${movedRows.count} stops, expected ${move.length}`);
     await tx.walkbook.update({ where: { id: wb.id }, data: { name: named(wb.number, stay) }, select: { id: true } });
     await tx.auditEvent.create({
       data: { actorId: actor.profileId, action: "walkbook.split", entityType: "Walkbook", entityId: wb.id, metadata: { jobId: wb.jobId, afterStop: after, newWalkbookId: newId, newNumber, moved: move.length, stayed: stay.length }, createdAt: now },
@@ -454,7 +464,7 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string, no
       assignments: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50,
-        select: { id: true, createdAt: true, engagement: { select: { worker: { select: { displayName: true } } } } },
+        select: { id: true, createdAt: true, engagementId: true, engagement: { select: { worker: { select: { displayName: true } } } } },
       },
     },
   });
@@ -466,6 +476,8 @@ export async function loadWalkbookForStaff(orgId: string, walkbookId: string, no
     // A file past its date shows no address even if its deletion hasn't run yet: the 30 days are a promise, not a schedule.
     stops: wb.stops.map((s) => ({ id: s.id, stopNumber: s.stopNumber, ...flat(expired ? null : s.address), result: states.get(s.id) ?? UNVISITED })),
     history: wb.assignments.map((a) => ({ id: a.id, at: a.createdAt, name: a.engagement?.worker.displayName ?? null })),
+    // Whether someone holds it now: the newest row names an engagement.
+    held: !!wb.assignments[0]?.engagementId,
   };
 }
 

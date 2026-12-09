@@ -389,20 +389,33 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
     const r = await splitWalkbook(owner, whole.id, bad);
     check(`a split after stop "${bad}" is refused`, !r.ok, r);
   }
-  const assignRows = await p.walkbookAssignment.count();
-  const outcomeRows = await p.stopOutcome.count();
+  check("none of those refusals changed anything", (await loadWalkbookForStaff(ORG, whole.id))!.stops.length === 6 && (await p.auditEvent.count({ where: { action: "walkbook.split", entityId: whole.id } })) === 0);
+  const historyRows = async () => [await p.walkbookAssignment.count(), await p.stopOutcome.count(), await p.stopOutcomeAnswer.count(), await p.pollAnswer.count()].join();
+  const rowsBefore = await historyRows();
   const split = await splitWalkbook(owner, whole.id, "4");
+  if (!split.ok) throw new Error(`the split was refused: ${split.reason}`);
   const partA = (await loadWalkbookForStaff(ORG, whole.id))!;
-  const partB = split.ok ? (await loadWalkbookForStaff(ORG, split.newId))! : null;
-  check("split after stop 4: four stay, two move to the job's next book, each numbered from 1", split.ok && split.moved === 2 && split.newNumber === whole.number + 1 && partA.stops.map((x) => x.stopNumber).join() === "1,2,3,4" && partB?.stops.map((x) => x.stopNumber).join() === "1,2", { split, a: partA.stops.length, b: partB?.stops.length });
-  check("the stops are the same doors in the same order", JSON.stringify([...partA.stops, ...(partB?.stops ?? [])].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
-  check("an outcome stays with its door in the new book", partB?.stops[0].id === wholeStops[4].id && partB.stops[0].result.outcome === "NOT_HOME", partB?.stops[0]);
-  check("both books are named from their own streets", partA.name === `Book ${whole.number} · Other Rd to Split St` && partB?.name === `Book ${whole.number + 1} · Split St`, [partA.name, partB?.name]);
-  check("no history row was changed or added, and the split is audited", (await p.walkbookAssignment.count()) === assignRows && (await p.stopOutcome.count()) === outcomeRows && !!(await p.auditEvent.findFirst({ where: { action: "walkbook.split", entityId: whole.id } })));
-  check("the new book is nobody's, and can be handed out and worked", !!partB && (await assignWalkbook(owner, partB.id, e1)).ok && (await recordStopOutcome(splitWorker, partB.stops[1].id, randomUUID(), { outcome: "DONE" })).ok);
+  const partB = (await loadWalkbookForStaff(ORG, split.newId))!;
+  check("split after stop 4: four stay, two move to the job's next book, each numbered from 1", split.moved === 2 && split.newNumber === whole.number + 1 && partA.stops.map((x) => x.stopNumber).join() === "1,2,3,4" && partB.stops.map((x) => x.stopNumber).join() === "1,2", { split, a: partA.stops.length, b: partB.stops.length });
+  check("the stops are the same doors in the same order", JSON.stringify([...partA.stops, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
+  check("an outcome stays with its door in the new book", partB.stops[0].id === wholeStops[4].id && partB.stops[0].result.outcome === "NOT_HOME", partB.stops[0]);
+  check("both books are named from their own streets", partA.name === `Book ${whole.number} · Other Rd to Split St` && partB.name === `Book ${whole.number + 1} · Split St`, [partA.name, partB.name]);
+  check("no history row was changed or added, and the split is audited once", (await historyRows()) === rowsBefore && (await p.auditEvent.count({ where: { action: "walkbook.split", entityId: whole.id } })) === 1);
+  check("the new book is nobody's and carries the old book's date, so the file's deletion isn't put off", partB.held === false && partB.history.length === 0 && (await p.walkbook.findUniqueOrThrow({ where: { id: partB.id }, select: { createdAt: true } })).createdAt.getTime() === (await p.walkbook.findUniqueOrThrow({ where: { id: whole.id }, select: { createdAt: true } })).createdAt.getTime());
+  // The halves go to two workers: each can work their own half and not the other's.
+  await assignWalkbook(owner, partA.id, e1);
+  await assignWalkbook(owner, partB.id, e0);
+  const across = await recordStopOutcome(splitWorker, partB.stops[1].id, randomUUID(), { outcome: "DONE" });
+  check("the holder of the old book can't record on a stop that moved", !across.ok && (across as { gone?: boolean }).gone === true, across);
+  check("…and the holder of the new book can", (await recordStopOutcome({ workerId: W[0], profileId: W[0] }, partB.stops[1].id, randomUUID(), { outcome: "DONE" })).ok);
+  await assignWalkbook(owner, partA.id, "");
   const twoAtOnce = await Promise.all([splitWalkbook(owner, whole.id, "2"), splitWalkbook(owner, whole.id, "2")]);
-  const nums = (await loadJobWalkbooks(ORG, job.id))!.books.map((b) => b.number).sort((a, b) => a - b);
-  check("two splits at once: both go through one after the other, no number is used twice", twoAtOnce.filter((r) => r.ok).length >= 1 && new Set(nums).size === nums.length, { twoAtOnce, nums });
+  const won = twoAtOnce.find((r) => r.ok);
+  const lost = twoAtOnce.find((r) => !r.ok);
+  const halfA = (await loadWalkbookForStaff(ORG, whole.id))!.stops;
+  const halfC = won?.ok ? (await loadWalkbookForStaff(ORG, won.newId))!.stops : [];
+  check("two splits at once: one goes through, the other finds nothing left to move", twoAtOnce.filter((r) => r.ok).length === 1 && !!lost && !lost.ok && /Pick a stop/.test(lost.reason) && halfA.map((x) => x.stopNumber).join() === "1,2" && halfC.map((x) => x.stopNumber).join() === "1,2", twoAtOnce);
+  check("…and every door is still in exactly one of the three books", JSON.stringify([...halfA, ...halfC, ...partB.stops].map((x) => x.id)) === JSON.stringify(wholeStops.map((x) => x.id)));
 
   // --- A file past its date shows no address, even before its deletion has run ---
   // A file of its own, with record IDs and no map points.
@@ -432,6 +445,8 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("…nor the export: no address and no record ID", lateEx.ok && exBefore.ok && lateEx.rows.length === exBefore.rows.length && lateEx.rows.every((r) => !r.line1 && !r.sourceRecordId), lateEx.ok ? lateEx.rows.slice(0, 2) : lateEx);
   const lateGeo = await geocodeImport(owner, live.importId, null, async () => { throw new Error("nothing may be sent"); });
   check("…and none of it is sent for map points", !lateGeo.ok && /past its 30 days/.test(lateGeo.reason), lateGeo);
+  const lateSplit = await splitWalkbook(owner, live.id, "1");
+  check("…and its walkbook can't be split: book and stop number are the only key its results have left", !lateSplit.ok && /deleted/.test(lateSplit.reason) && (await loadWalkbookForStaff(ORG, live.id))!.stops.length === 2, lateSplit);
   const lateCut = await cutWalkbooks(owner, job.id, live.importId, "5");
   check("…or cut into new walkbooks", !lateCut.ok && /past its 30 days/.test(lateCut.reason), lateCut);
 

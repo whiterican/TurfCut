@@ -25,7 +25,7 @@ const stopsOf = (jobId: string) => Prisma.sql`
   FROM "public"."WalkbookStop" s
   JOIN "public"."Walkbook" w ON w."id" = s."walkbookId" AND w."jobId" = ${jobId}::uuid
   LEFT JOIN "public"."ImportedAddress" ia ON ia."id" = s."addressId"
-    AND EXISTS (SELECT 1 FROM "public"."AddressImport" f WHERE f."id" = ia."importId" AND f."deleteAfter" > (clock_timestamp() AT TIME ZONE 'UTC')::timestamp(3))
+    AND EXISTS (SELECT 1 FROM "public"."AddressImport" f WHERE f."id" = ia."importId" AND f."deleteAfter" > (now() AT TIME ZONE 'UTC')::timestamp(3))
   LEFT JOIN LATERAL (
     SELECT o."id", o."outcome"::text AS outcome, o."createdAt"
     FROM "public"."StopOutcome" o WHERE o."stopId" = s."id"

@@ -41,6 +41,8 @@ export async function recordStopOutcome(
     const stop = await tx.walkbookStop.findUnique({ where: { id: stopId }, select: { id: true, walkbookId: true, walkbook: { select: { jobId: true, job: { select: { type: true } } } } } });
     if (!stop) return { ok: false as const, reason: "Stop not found.", gone: true as const };
     await lock(tx, `walkbook:${stop.walkbookId}`);
+    // A stop can move to another book (a split) between that read and this lock: then it isn't this book's any more.
+    if ((await tx.walkbookStop.findUnique({ where: { id: stop.id }, select: { walkbookId: true } }))?.walkbookId !== stop.walkbookId) return { ok: false as const, reason: "Stop not found.", gone: true as const };
     // Who holds the book now: its newest assignment, and only if that is one of this worker's hired engagements.
     const held = await tx.walkbookAssignment.findFirst({ where: { walkbookId: stop.walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } });
     const engagement = held?.engagementId

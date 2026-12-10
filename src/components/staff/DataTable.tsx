@@ -32,6 +32,7 @@ export function DataTable({
   select,
   stack = false,
   figures = false,
+  people = false,
 }: {
   /** Read by screen readers; visually hidden. */
   caption: string;
@@ -45,6 +46,8 @@ export function DataTable({
   stack?: boolean;
   /** A name and its counts (a pipeline): stacked on a phone as the name over a grid of figures. Implies `stack`. */
   figures?: boolean;
+  /** People (applicants, matches): stacked on a phone as a card each: the name (with its checkbox), the stage as a chip, then the facts two across, each label over its value. Implies `stack`. */
+  people?: boolean;
 }) {
   const [sort, setSort] = useState<{ key: string | null; dir: SortDir }>(initialSort ?? { key: null, dir: "asc" });
   const shown = sortRows(rows, sort.key, sort.dir);
@@ -60,7 +63,7 @@ export function DataTable({
       </EmptyState>
     );
   }
-  const stacked = stack || figures;
+  const stacked = stack || figures || people;
   return (
     // Focusable and named, so keyboard users can scroll it even with no links inside.
     <div
@@ -80,7 +83,7 @@ export function DataTable({
       }}
     >
       {/* Three columns or fewer can fit a phone if the row label gives a little. */}
-      <table role="table" className={`${columns.length <= 3 ? "data-table data-table-compact" : "data-table"}${stacked ? " data-table-stack" : ""}${figures ? " data-table-figures" : ""}`}>
+      <table role="table" className={`${columns.length <= 3 ? "data-table data-table-compact" : "data-table"}${stacked ? " data-table-stack" : ""}${figures ? " data-table-figures" : ""}${people ? " data-table-people" : ""}`}>
         <caption className="sr-only">{caption}</caption>
         <thead role="rowgroup">
           <tr role="row">
@@ -116,7 +119,12 @@ export function DataTable({
               <tr key={r.id} role="row">
                 {select && (
                   <td role="cell" className="data-table-select">
-                    {r.selectable && <input type="checkbox" form={select.form} name={select.name} value={r.id} aria-label={`Select ${r.cells[columns[0]?.key]?.text ?? "row"}`} className="size-4" />}
+                    {/* The label is the target: 44px on a phone (data-table-select-hit), around a 16px box. */}
+                    {r.selectable && (
+                      <label className="data-table-select-hit">
+                        <input type="checkbox" form={select.form} name={select.name} value={r.id} aria-label={`Select ${r.cells[columns[0]?.key]?.text ?? "row"}`} className="size-4" />
+                      </label>
+                    )}
                   </td>
                 )}
                 {columns.map((c, i) => {
@@ -133,7 +141,7 @@ export function DataTable({
                   ) : (
                     // A count of nothing (data-zero) and a value that is not there (data-blank: not shared, or not measured) are
                     // different things and never one flag: a styled table may let both recede, but never reads one as the other.
-                    <td key={c.key} role="cell" data-label={c.label} data-zero={cell?.sort === 0 ? "" : undefined} data-blank={cell?.sort === null ? "" : undefined} className={c.numeric ? "num" : undefined}>{content}</td>
+                    <td key={c.key} role="cell" data-label={c.label} data-zero={cell?.sort === 0 ? "" : undefined} data-blank={cell?.sort === null ? "" : undefined} data-badge={c.badge ? "" : undefined} data-withheld={cell?.withheld ? "" : undefined} data-long={(cell?.text.length ?? 0) > 28 ? "" : undefined} className={c.numeric ? "num" : undefined}>{content}</td>
                   );
                 })}
               </tr>,

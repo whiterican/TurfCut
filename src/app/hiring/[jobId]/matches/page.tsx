@@ -99,7 +99,7 @@ export default async function MatchesPage({
             </form>
           )}
           <DataTable
-            stack
+            people
             caption={`Matches for ${job.title}`}
             empty={{ art: "applicants", title: "Nobody matches yet", body: "Workers appear here when they choose to be found for this kind of work nearby." }}
             initialSort={{ key: "distance", dir: "asc" }}

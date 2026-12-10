@@ -113,7 +113,7 @@ export function parseColumns(raw: string | null | undefined, job: ApplicantJob):
 export const columnLabel = (c: ApplicantColumn) => COLUMN_DEFS[c].label;
 
 export function tableColumns(cols: ApplicantColumn[]): TableColumn[] {
-  return [{ key: "who", label: "Applicant", sortable: true }, ...cols.map((c) => ({ key: c, label: COLUMN_DEFS[c].label, numeric: COLUMN_DEFS[c].numeric, sortable: true }))];
+  return [{ key: "who", label: "Applicant", sortable: true }, ...cols.map((c) => ({ key: c, label: COLUMN_DEFS[c].label, numeric: COLUMN_DEFS[c].numeric, sortable: true, ...(c === "stage" ? { badge: true } : {}) }))];
 }
 
 // ---------------------------------------------------------------------------

@@ -40,7 +40,7 @@ export function BulkApplicantActions({ formId, jobId, canOffer = true }: { formI
       }}
     >
       <input type="hidden" name="jobId" value={jobId} />
-      <p className="text-muted-sm" role="status">{selectedCount} selected</p>
+      <p className="text-muted-sm" role="status">{selectedCount ? `${selectedCount} selected` : "Tick people below to act on several at once."}</p>
       <fieldset hidden={!selectedCount} disabled={!selectedCount} className="min-w-0 space-y-3" aria-label="Actions for selected applicants">
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-0 max-w-full flex-1 basis-48 space-y-1.5">

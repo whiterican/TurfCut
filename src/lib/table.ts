@@ -9,6 +9,8 @@ export interface TableColumn {
   numeric?: boolean;
   /** Offer sorting on this column. */
   sortable?: boolean;
+  /** A status (a stage): on a phone, in a `people` table, it is a chip under the name, not a label and a value. */
+  badge?: boolean;
 }
 
 export interface TableCell {

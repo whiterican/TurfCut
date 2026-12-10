@@ -85,4 +85,27 @@ describe("the staff data table", () => {
     // ...and a stacked table with none (the statement) hides its header band, which stays for assistive tech.
     expect(css).toMatch(/\.data-table-stack thead:not\(:has\(\.data-table-sort\)\) \{\s*@apply sr-only;/);
   });
+
+  it("`people` stacks as a card per person and marks what the phone layout styles: a status, a long value, a value not shared", () => {
+    const cols: TableColumn[] = [
+      { key: "who", label: "Applicant", sortable: true },
+      { key: "stage", label: "Stage", badge: true },
+      { key: "creds", label: "Required credentials" },
+      { key: "free", label: "Free on job dates" },
+    ];
+    const people: TableRow[] = [
+      { id: "a", selectable: true, cells: { who: { text: "Ava" }, stage: { text: "Applied" }, creds: { text: "Training (any course): self-reported" }, free: { text: "Not shared", withheld: true } } },
+      { id: "b", cells: { who: { text: "Ben" }, stage: { text: "Offered" }, creds: { text: "None" }, free: { text: "3 of 9 days" } } },
+    ];
+    const html = render({ columns: cols, rows: people, people: true, select: { form: "f", name: "engagementId" } });
+    expect(html).toMatch(/class="data-table[^"]* data-table-stack data-table-people"/);
+    expect(html.match(/data-badge=""/g)).toHaveLength(2); // the stage cell of each person
+    expect(html.match(/data-long=""/g)).toHaveLength(1); // only the long credentials sentence
+    expect(html.match(/data-withheld=""/g)).toHaveLength(1); // the one value not shared
+    // A value not shared is never also a zero or a blank.
+    expect(html).not.toMatch(/data-withheld="" data-zero|data-zero="" data-blank="" data-badge/);
+    // The checkbox sits in a label (the 44px target on a phone), and only on a row that can be selected.
+    expect(html.match(/<label class="data-table-select-hit">/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="Select Ava"/);
+  });
 });

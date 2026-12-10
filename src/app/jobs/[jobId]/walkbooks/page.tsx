@@ -12,6 +12,8 @@ import { LocalTime } from "@/components/LocalTime";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
+import { TurfMap } from "@/components/TurfMap";
+import { BOOK_INK, bookColor } from "@/lib/book-colors";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction, takeBackLeftAction } from "./actions";
 import { BOOKS_PER_PAGE, HAND_OUT_AT_ONCE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, stranded, takeBackWords, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
 import { loadPollSetup } from "@/lib/poll-data";
@@ -36,7 +38,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   await purgeExpiredForOrg(session.orgId);
   // "Only doors inside an area I draw" is switched on for one file at a time; only then, and only for staff who can cut, are its points read.
   const areaFile = canUse(session, "field") && typeof areaRaw === "string" && UUID_RE.test(areaRaw) ? areaRaw : null;
-  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true, cutPointsFor: areaFile });
+  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true, cutPointsFor: areaFile, bookPoints: true });
   if (!data) notFound();
   const canEdit = canUse(session, "field");
   // Paging keeps the cut-by-area switch where it is.
@@ -96,6 +98,17 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               </div>
             ))}
           </dl>
+        )}
+        {data.bookPoints.length > 0 && (
+          <div className="space-y-1">
+            {/* Each dot is a door, in its walkbook's colour and carrying its walkbook's number. */}
+            <TurfMap
+              pins={data.bookPoints.map((p, i) => ({ id: `b${i}`, lat: p.lat, lng: p.lng, color: bookColor(p.number), mark: String(p.number), markInk: BOOK_INK, label: `Book ${p.number}` }))}
+              className="h-72 sm:h-96"
+              label="Map of this job's walkbooks: each door carries its walkbook's number"
+            />
+            {data.bookPointsMore && <p className="text-hint">The first {data.bookPoints.length.toLocaleString("en-US")} doors are drawn.</p>}
+          </div>
         )}
         {books.length > 0 && <OutcomeLegend />}
         {stuck.length > 0 && (

@@ -571,6 +571,8 @@ export async function loadJobWalkbooks(
     /** Also give, per file, the map points of its doors still to cut (the page's "inside an area" map): points only, no address. */
     /** The one file whose uncut doors the cut-by-area map dots (the file the organizer switched the map on for). */
     cutPointsFor?: string | null;
+    /** Also give where each book's doors are (the page's map of the walkbooks): the book's number and a point, nothing else. */
+    bookPoints?: boolean;
   } = {}
 ) {
   if (!UUID_RE.test(jobId)) return null;
@@ -655,6 +657,15 @@ export async function loadJobWalkbooks(
     : [];
   const cutPointsBy = new Map<string, Array<{ lat: number; lng: number }>>();
   for (const r of cutPointRows) cutPointsBy.set(r.importId, [...(cutPointsBy.get(r.importId) ?? []), { lat: r.lat, lng: r.lng }]);
+  // Dots for the map of the walkbooks: each stop's book number and point, in book then walking order, capped.
+  const bookPointRows = opts.bookPoints && books.length
+    ? await db().$queryRaw<Array<{ number: number; lat: number; lng: number }>>(addressSql`
+        SELECT w."number", a."lat", a."lng" FROM "public"."WalkbookStop" s
+        JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
+        JOIN "public"."ImportedAddress" a ON a."id" = s."addressId"
+        WHERE w."jobId" = ${job.id}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL
+        ORDER BY w."number", s."stopNumber" LIMIT ${BOOK_POINTS_SHOWN + 1}`)
+    : [];
   const withoutBy = new Map<string, typeof firstWithout>();
   for (const r of firstWithout) withoutBy.set(r.importId, [...(withoutBy.get(r.importId) ?? []), r]);
   const progress = await loadJobProgress(job.id, new Map(books.map((b) => [b.id, b._count.stops])));
@@ -669,6 +680,8 @@ export async function loadJobWalkbooks(
     hired: hired.map((e) => ({ engagementId: e.id, name: e.worker.displayName })),
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
+    bookPoints: bookPointRows.slice(0, BOOK_POINTS_SHOWN).map((r) => ({ number: r.number, lat: r.lat, lng: r.lng })),
+    bookPointsMore: bookPointRows.length > BOOK_POINTS_SHOWN,
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
     imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, expired: !i.purgedAt && !live.has(i.id), hasPoints: live.has(i.id) && placed.has(i.id), cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
@@ -909,6 +922,8 @@ export async function geocodeImport(
 
 /** How many of a file's uncut doors the cut-by-area map dots. */
 const CUT_POINTS_SHOWN = 1500;
+/** The most dots the map of a job's walkbooks draws. */
+const BOOK_POINTS_SHOWN = 2000;
 /** How many of a file's addresses without a map point the walkbooks page lists. */
 const UNPLACED_SHOWN = 20;
 

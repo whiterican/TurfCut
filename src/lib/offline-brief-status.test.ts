@@ -28,22 +28,34 @@ function serviceWorker() {
       location: { origin: "https://test.example" },
       addEventListener: (event: string, cb: (e: WorkerMessage) => void) => { if (event === "message") onMessage = cb; },
     },
-    caches: { open: async (cacheName: string) => ({ match: (key: string) => match(key, { cacheName }) }), match },
+    caches: {
+      open: async (cacheName: string) => ({
+        match: (key: string) => match(key, { cacheName }),
+        put: (key: string, response: Response) => entries.set(cacheName + ":" + key, response),
+        keys: () => [...entries.keys()].filter((key) => key.startsWith(cacheName + ":")).map((key) => ({ url: "https://test.example" + key.slice(cacheName.length + 1) })),
+        delete: (key: { url: string }) => entries.delete(cacheName + ":" + new URL(key.url).pathname),
+      }),
+      delete: (cacheName: string) => {
+        for (const key of entries.keys()) if (key.startsWith(cacheName + ":")) entries.delete(key);
+      },
+      match,
+    },
     Response, URL, fetch, Date: { now: () => now },
   });
 
-  const status = async (args: { user?: string; path?: string } = {}) => {
+  const send = async (data: object) => {
     let task: Promise<unknown> | undefined;
     const postMessage = vi.fn();
     onMessage!({
-      data: { type: "shift-brief-status", user: "worker-1", path, ...args },
+      data,
       ports: [{ postMessage }],
       waitUntil: (pending) => { task = pending; },
     });
     await task;
     return postMessage.mock.calls.at(0)?.[0];
   };
-  return { status, save, entries, match, fetch };
+  const status = (args: { user?: string; path?: string } = {}) => send({ type: "shift-brief-status", user: "worker-1", path, ...args });
+  return { status, send, save, entries, match, fetch };
 }
 
 describe("offline shift brief status", () => {
@@ -84,5 +96,34 @@ describe("offline shift brief status", () => {
     const sw = serviceWorker();
     sw.match.mockRejectedValue(new Error("Blocked storage"));
     expect(await sw.status()).toEqual({ saved: false });
+  });
+
+  it.each(["allowed list changed", "signed out and returned"])("does not confirm an in-flight cache read after the worker %s", async (change) => {
+    const sw = serviceWorker();
+    let began!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => { began = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const original = sw.match.getMockImplementation()!;
+    sw.match.mockImplementation(async (key, options) => {
+      const found = await original(key, options);
+      if (key === js) {
+        began();
+        await held;
+      }
+      return found;
+    });
+    const oldStatus = sw.status();
+    await started;
+    if (change === "signed out and returned") {
+      await sw.send({ type: "forget" });
+      await sw.send({ type: "save-pages", user: "worker-1", paths: [path] });
+      sw.save();
+    } else {
+      await sw.send({ type: "save-pages", user: "worker-1", paths: [] });
+    }
+    release();
+    expect(await oldStatus).toEqual({ saved: false });
+    if (change === "signed out and returned") expect(await sw.status()).toEqual({ saved: true });
   });
 });

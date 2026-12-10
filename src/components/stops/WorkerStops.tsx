@@ -91,32 +91,36 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
     void send();
   };
 
-  // The first door in walking order with nothing recorded, counting what is saved on this phone; then the ones to come back to.
-  const [lastBack, setLastBack] = useState<string | null>(null);
-  const next = nextToDo(stops, overlay, lastBack);
+  // The first door in walking order with nothing recorded, counting what is saved on this phone; then the ones to come
+  // back to; then, for a second pass, the ones where nobody was home.
+  const [lastOffered, setLastOffered] = useState<string | null>(null);
+  const next = nextToDo(stops, overlay, lastOffered);
+  // How many doors nobody answered, counting what this phone has saved: the second pass is over these.
+  const notHome = stops.filter((st) => (overlay.get(st.id)?.outcome ?? st.result.outcome) === "NOT_HOME").length;
 
   return (
     <div className="space-y-2">
+      {(!next || next.why === "notHome") && stops.length > 0 && (
+        // Nothing left that has to be knocked: said once, in words, above any offer to try a door again.
+        <p role="status" className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
+          <Check aria-hidden className="size-4 shrink-0" />
+          Every door in this walkbook has an outcome.{notHome > 0 && ` Nobody was home at ${notHome} ${notHome === 1 ? "door" : "doors"}.`}
+        </p>
+      )}
       {next && (
         // The same message a tap on the door's map pin sends: its row opens and comes into view.
-        <button type="button" className="btn-primary w-full justify-between" onClick={() => {
+        // A second pass at a door where nobody was home is an offer, not the job still to do: the quieter button.
+        <button type="button" className={`${next.why === "notHome" ? "btn-secondary" : "btn-primary"} w-full justify-between`} onClick={() => {
             window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: next.stop.id }));
-            // The next press offers the come-back after this one, not this one again.
-            if (next.again) setLastBack(next.stop.id);
+            // The next press offers the one after this, not this one again.
+            if (next.again) setLastOffered(next.stop.id);
           }}
         >
           <span className="min-w-0 truncate">
-            {next.again ? "Come back to" : "Next door"}: {next.stop.purged ? `stop ${next.stop.stopNumber}` : `${next.stop.stopNumber} · ${streetOf(next.stop)}`}
+            {next.why === "back" ? "Come back to" : next.why === "notHome" ? "Try again" : "Next door"}: {next.stop.purged ? `stop ${next.stop.stopNumber}` : `${next.stop.stopNumber} · ${streetOf(next.stop)}`}
           </span>
           <ArrowDown aria-hidden className="btn-icon shrink-0" />
         </button>
-      )}
-      {!next && stops.length > 0 && (
-        // Nothing left to knock: said once, in words, where the Next door button was.
-        <p role="status" className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
-          <Check aria-hidden className="size-4 shrink-0" />
-          Every door in this walkbook has an outcome.
-        </p>
       )}
       {waitingHere > 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-dashed border-border bg-surface px-3 py-2 text-sm text-fg">

@@ -16,7 +16,7 @@
   overflow: hidden;
   border: 0;
   color: var(--fg);
-  background: var(--surface);
+  background: linear-gradient(var(--shell-bg) 0 env(safe-area-inset-top), var(--surface) env(safe-area-inset-top));
 }
 
 .editor[open] {
@@ -89,7 +89,7 @@
   background: transparent;
   color: var(--fg);
   font-size: 0.6875rem;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -114,10 +114,7 @@
   place-items: center;
   pointer-events: none;
   color: var(--link);
-  background: var(--surface);
-  border: 1px solid var(--link);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--surface);
+  filter: drop-shadow(0 0 1px var(--surface)) drop-shadow(0 0 2px var(--surface));
 }
 
 @media (max-width: 36rem) {
@@ -126,3 +123,20 @@
   .toolset { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .actions { padding: 0.25rem 0 0; border-inline-start: 0; border-top: 1px solid var(--border); }
 }
+
+.launcher.withLocate { inset-inline-start: 3.875rem; }
+
+.location {
+  position: absolute;
+  z-index: 1;
+  top: 0.625rem;
+  right: 0.625rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+}
+
+.editor :global(.maplibregl-ctrl-compass:disabled) { display: none; }

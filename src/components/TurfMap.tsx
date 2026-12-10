@@ -2,12 +2,12 @@
 
 import { OPEN_PIN_EVENT } from "@/lib/map-events";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useId, useReducer, useRef, useState, type ComponentType } from "react";
-import { Crosshair, Hand, Maximize, LocateFixed, Pentagon, Redo2, Scan, Square, Trash2, Undo2 } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ComponentType } from "react";
+import { Crosshair, Hand, Maximize, LocateFixed, MapPinOff, Pentagon, Redo2, Scan, Square, Trash2, Undo2 } from "lucide-react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
-import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
-import { fromTurf, rectangleCorners, sketchStart, toTurf, turfSketch } from "@/lib/turf-sketch";
+import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
+import { cornerProblem, fromTurf, rectangleCorners, sketchStart, toTurf, turfSketch } from "@/lib/turf-sketch";
 import editor from "./TurfEditor.module.css";
 
 type Point = { lat: number; lng: number };
@@ -81,6 +81,7 @@ export function TurfMap({
   className = "h-72",
   center = null,
   focus = null,
+  locate = false,
   label,
   noun = "turf",
 }: {
@@ -106,6 +107,12 @@ export function TurfMap({
   /** Open close on this point (a walkbook's next door) instead of fitting everything, and follow it when it changes.
    *  An "All" button on the map then shows everything. */
   focus?: { lat: number; lng: number } | null;
+  /**
+   * A button that shows where the reader is, as a dot on this map. The phone asks first; the position is drawn on
+   * this screen and its coordinates are never sent anywhere. The map moves to the dot only when the button is
+   * tapped (it then asks the map's hosts for those map squares, as any move of the map does).
+   */
+  locate?: boolean;
   /** The map's accessible name when it shows something other than a turf (a walkbook's stops). */
   label?: string;
   /** What is being drawn, in the controls' words: "turf" unless the map draws something else ("area"). */
@@ -124,6 +131,8 @@ export function TurfMap({
   const [tilted, setTilted] = useState(!(editable || onPick));
   const [sketch, edit] = useReducer(turfSketch, turf, sketchStart);
   const { points } = sketch;
+  const latestPoints = useRef(points);
+  useLayoutEffect(() => { latestPoints.current = points; }, [points]);
   const [stage, setStage] = useState<Point | null>(staging);
   // With a point already given, the first tap draws the turf rather than moving it.
   const [mode, setMode] = useState<DrawMode>(turf || staging || !editable || !allowStaging ? "turf" : "staging");
@@ -132,8 +141,10 @@ export function TurfMap({
   const [drawError, setDrawError] = useState("");
   const rectStartRef = useRef<Point | null>(null);
   const modeRef = useRef(mode);
+  const lastTap = useRef({ t: 0, x: 0, y: 0 });
   function selectMode(next: DrawMode) {
     modeRef.current = next;
+    lastTap.current = { t: 0, x: 0, y: 0 };
     setMode(next);
     rectStartRef.current = null;
     setRectangleStart(null);
@@ -144,7 +155,11 @@ export function TurfMap({
 
   function place(p: Point) {
     const tool = modeRef.current;
-    if (tool === "turf") edit({ type: "corner", point: p });
+    if (tool === "turf") {
+      const problem = cornerProblem(latestPoints.current, p);
+      setDrawError(problem ?? "");
+      if (!problem) edit({ type: "corner", point: p });
+    }
     else if (tool === "staging") setStage(p);
     else if (tool === "rectangle") {
       const first = rectStartRef.current;
@@ -242,6 +257,7 @@ export function TurfMap({
         m = new gl.Map({
           container: el.current,
           style: STYLE,
+          transformStyle: MAP_TRANSFORM,
           ...view,
           center: near ? [near.lng, near.lat] : initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
           zoom: near ? Z.focus : initial.length === 1 ? Z.point : centerRef.current ? Z.city : Z.country,
@@ -267,12 +283,12 @@ export function TurfMap({
       m.on("pitchend", () => setTilted(m.getPitch() > 0));
       // A double-tap still delivers two clicks: ignore the second one (and any tap within 300 ms / 15 px of the
       // last), so it never adds a duplicate corner or pin.
-      let last = { t: 0, x: 0, y: 0 };
       m.on("click", (e) => {
         const now = Date.now();
+        const last = lastTap.current;
         const near = Math.abs(e.point.x - last.x) < 15 && Math.abs(e.point.y - last.y) < 15;
-        if (e.originalEvent.detail > 1 || (near && now - last.t < 300)) return;
-        last = { t: now, x: e.point.x, y: e.point.y };
+        if (last.t && near && (e.originalEvent.detail > 1 || now - last.t < 300)) return;
+        lastTap.current = { t: now, x: e.point.x, y: e.point.y };
         const p = { lat: e.lngLat.lat, lng: e.lngLat.lng };
         // Reading the map: a tap on a pin or a marked shape says what it is. A fat finger gets a few pixels of grace.
         // Where a tap places a point, only pins and the staging point are read (a tap inside a turf still places);
@@ -324,6 +340,11 @@ export function TurfMap({
           });
         }
         m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
+        // The reader's own dot (empty until they ask): dark with a soft ring, unlike any door's colour.
+        m.addSource("tc-me", { type: "geojson", data: collection([]) });
+        // Under the doors, so it never covers the number of the door they are standing at; its ring still shows round it.
+        m.addLayer({ id: "tc-me-ring", type: "circle", source: "tc-me", paint: { "circle-radius": 18, "circle-color": INK, "circle-opacity": 0.16 } }, "tc-pins");
+        m.addLayer({ id: "tc-me", type: "circle", source: "tc-me", paint: { "circle-radius": 6, "circle-color": INK, "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } }, "tc-pins");
         // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
         void addHouses(m as unknown as HouseMap, styleLayers, "tc-line", () => !cancelled && map.current === m);
         setReady(true);
@@ -391,6 +412,58 @@ export function TurfMap({
     source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next, ...(pin.mark ? { mark: pin.mark } : {}), ...(pin.markInk ? { ink: pin.markInk } : {}) }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
   }, [ready, pins]);
 
+  // Where the reader is, once they ask: watched by the phone, drawn here, sent nowhere.
+  const [me, setMe] = useState<"off" | "on" | "refused">("off");
+  const watch = useRef<number | null>(null);
+  const here = useRef<[number, number] | null>(null);
+  const meData = (at: [number, number] | null) => (map.current?.getSource("tc-me") as GeoJSONSource | undefined)?.setData(collection(at ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: at } }] : []));
+  const stopWatching = () => {
+    if (watch.current !== null) navigator.geolocation?.clearWatch(watch.current);
+    watch.current = null;
+  };
+  const goToMe = () => map.current?.easeTo({ center: here.current!, zoom: Math.max(map.current.getZoom(), 16), duration: 700 });
+  function startWatching() {
+    if (watch.current !== null || !navigator.geolocation) return;
+    watch.current = navigator.geolocation.watchPosition(
+      (p) => {
+        const first = !here.current;
+        here.current = [p.coords.longitude, p.coords.latitude];
+        meData(here.current);
+        setMe("on");
+        // Only the first fix moves the map (they just asked); after that the dot moves and the map stays put.
+        if (first) goToMe();
+      },
+      (err) => {
+        // Only a refusal ends it. No fix for a moment (indoors, between fixes) is routine: the watch carries on.
+        if (err.code !== err.PERMISSION_DENIED) return;
+        stopWatching();
+        here.current = null;
+        meData(null);
+        setMe("refused");
+      },
+      { enableHighAccuracy: true, maximumAge: 5000 }
+    );
+  }
+  function findMe() {
+    if (!navigator.geolocation) return setMe("refused");
+    if (here.current && watch.current !== null) return goToMe();
+    // A tap after a refusal asks again: they may have switched location on for the site since.
+    startWatching();
+  }
+  // The phone's GPS rests while the page is not looked at (a walkbook stays open all shift), and picks up again after.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stopWatching();
+      else if (here.current) startWatching();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopWatching();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Tilted or flat, by the button on the map.
   const tiltTo = (on: boolean) => {
     setTilted(on);
@@ -413,7 +486,7 @@ export function TurfMap({
 
   const turfJson = toTurf(points);
   const inlineMode = useRef<DrawMode>("turf");
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
   const titleNoun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const help = mode === "pan" ? "Move around without changing the outline." : mode === "staging" ? "Choose where workers check in." : mode === "rectangle"
     ? (rectangleStart ? "Choose the opposite corner." : "Pick a first corner. The box replaces the outline when completed.")
@@ -433,11 +506,14 @@ export function TurfMap({
       m.dragRotate.disable();
       m.touchPitch.disable();
       m.touchZoomRotate.disableRotation();
+      m.keyboard.disableRotation();
+      const compass = host.querySelector<HTMLButtonElement>(".maplibregl-ctrl-compass");
+      if (compass) compass.disabled = true;
       m.scrollZoom.enable(); // The full-screen map has no page to scroll under it.
       m.resize();
     }
     setExpanded(true);
-    closeButton.current?.focus({ preventScroll: true });
+    editorHeading.current?.focus({ preventScroll: true });
   }
 
   function restoreMap() {
@@ -448,8 +524,12 @@ export function TurfMap({
       m.dragRotate.enable();
       m.touchPitch.enable();
       m.touchZoomRotate.enableRotation();
+      m.keyboard.enableRotation();
+      const compass = host?.querySelector<HTMLButtonElement>(".maplibregl-ctrl-compass");
+      if (compass) compass.disabled = false;
       m.scrollZoom.disable();
       m.resize();
+      if (points.length) fitPoints(points);
     }
     selectMode(inlineMode.current);
     setExpanded(false);
@@ -464,10 +544,14 @@ export function TurfMap({
   }, [expanded]);
 
   function fitOutline() {
-    const m = map.current;
-    if (!m) return;
     const targets = [...points, ...(stage ? [stage] : [])];
     if (!targets.length) return showAll();
+    fitPoints(targets);
+  }
+
+  function fitPoints(targets: Point[]) {
+    const m = map.current;
+    if (!m) return;
     if (targets.length === 1) return void m.jumpTo({ center: [targets[0].lng, targets[0].lat], zoom: Z.point });
     const lngs = targets.map((p) => p.lng), lats = targets.map((p) => p.lat);
     m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], {
@@ -481,8 +565,15 @@ export function TurfMap({
     if (p) place({ lng: p.wrap().lng, lat: p.lat });
   };
 
-  const centerOnMyLocation = () => navigator.geolocation?.getCurrentPosition((pos) =>
-    map.current?.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 14.5 }));
+  const centerOnMyLocation = () => {
+    if (!navigator.geolocation) return setDrawError("This browser cannot share your location.");
+    setDrawError("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => map.current?.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 14.5 }),
+      () => setDrawError("Could not center on your location. Check location permissions and try again."),
+      { timeout: 10_000 },
+    );
+  };
 
   return (
     <div className="space-y-2">
@@ -499,13 +590,19 @@ export function TurfMap({
               <span className="sr-only">{tilted ? ": look straight down" : ": tilt the map so buildings stand up"}</span>
             </button>
           )}
+          {ready && locate && (
+            <button type="button" className="turf-map-tilt turf-map-me" onClick={findMe} data-refused={me === "refused" || undefined} data-on={me === "on" || undefined}>
+              <LocateFixed aria-hidden className="size-5" />
+              <span className="sr-only">{me === "refused" ? "Location is off for Turfcut on this phone. Tap to ask again" : "Show where I am"}</span>
+            </button>
+          )}
           {ready && focus && pins.length > 1 && (
             <button type="button" className="turf-map-tilt turf-map-all" onClick={showAll}>
               All<span className="sr-only">: show every stop on the map</span>
             </button>
           )}
           {ready && editable && (
-            <button ref={launcher} type="button" className={`btn-secondary ${editor.launcher}`} onClick={expandMap} aria-haspopup="dialog" aria-expanded={expanded} aria-controls={dialogId}>
+            <button ref={launcher} type="button" className={`btn-secondary ${editor.launcher} ${locate ? editor.withLocate : ""}`} onClick={expandMap} aria-haspopup="dialog" aria-expanded={expanded} aria-controls={dialogId}>
               <Maximize aria-hidden size={16} /> Full screen
             </button>
           )}
@@ -555,18 +652,26 @@ export function TurfMap({
           <p className="text-hint">
             {mode === "turf" ? `Tap the map to add the ${noun}'s corners (3 or more).` : "Tap the map where workers check in."}{" "}
             {turfJson ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${points.length} corners.` : `No ${noun} drawn.`}{" "}
+            {drawError && <span role="status">{drawError} </span>}
             {allowStaging && (stage ? "Staging point set." : "No staging point — check-in won't compare locations.")}
           </p>
-          <dialog ref={dialog} id={dialogId} aria-labelledby={`${dialogId}-name`} className={editor.editor} onClose={restoreMap}>
+          <dialog ref={dialog} id={dialogId} aria-labelledby={`${dialogId}-name`} className={editor.editor} onClose={restoreMap} onCancel={(ev) => {
+            if (!rectStartRef.current) return;
+            ev.preventDefault();
+            selectMode("rectangle");
+          }}>
             <header className={editor.header}>
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wide text-subtle">Map workspace</p>
-                <h2 id={`${dialogId}-name`} className="text-lg leading-tight font-bold">{titleNoun} editor</h2>
+                <h2 ref={editorHeading} tabIndex={-1} id={`${dialogId}-name`} className="text-lg leading-tight font-bold">{titleNoun} editor</h2>
               </div>
-              <button ref={closeButton} type="button" className="btn-primary shrink-0" onClick={() => dialog.current?.close()}>Done</button>
+              <button type="button" className="btn-primary shrink-0" onClick={() => dialog.current?.close()}>Done</button>
             </header>
             <div className={`relative isolate min-h-0 ${mode === "pan" ? "" : editor.cursorActive}`}>
               <div ref={fullDock} className="absolute inset-0" role="region" aria-label={`Full-screen map for editing ${noun}`} />
+              <button type="button" className={`btn-secondary ${editor.location}`} onClick={centerOnMyLocation} aria-label="Use my location">
+                <LocateFixed size={18} aria-hidden />
+              </button>
               {mode !== "pan" && <div className={editor.centerMark} aria-hidden><Crosshair size={17} /></div>}
             </div>
             <footer className={editor.footer}>
@@ -578,9 +683,11 @@ export function TurfMap({
                   {allowStaging && <MapTool icon={LocateFixed} pressed={mode === "staging"} onClick={() => selectMode("staging")} label="Place staging point">Staging</MapTool>}
                 </div>
                 <div className={`${editor.toolset} ${editor.actions}`} role="group" aria-label="Outline actions">
-                  <MapTool icon={Undo2} disabled={!rectangleStart && !sketch.before.length} onClick={() => rectangleStart ? selectMode("rectangle") : edit({ type: "undo" })}>Undo</MapTool>
-                  <MapTool icon={Redo2} disabled={!sketch.after.length || !!rectangleStart} onClick={() => edit({ type: "redo" })}>Redo</MapTool>
-                  <MapTool icon={Trash2} disabled={!points.length && !rectangleStart} onClick={() => { selectMode(mode); edit({ type: "clear" }); }} label="Clear outline">Clear</MapTool>
+                  <MapTool icon={Undo2} disabled={mode === "staging" || (!rectangleStart && !sketch.before.length)} onClick={() => rectangleStart ? selectMode("rectangle") : edit({ type: "undo" })}>Undo</MapTool>
+                  <MapTool icon={Redo2} disabled={mode === "staging" || !sketch.after.length || !!rectangleStart} onClick={() => edit({ type: "redo" })}>Redo</MapTool>
+                  {mode === "staging"
+                    ? <MapTool icon={MapPinOff} disabled={!stage} onClick={() => setStage(null)} label="Remove staging point">Remove</MapTool>
+                    : <MapTool icon={Trash2} disabled={!points.length && !rectangleStart} onClick={() => { selectMode(mode); edit({ type: "clear" }); }} label="Clear outline">Clear</MapTool>}
                   <MapTool icon={Scan} disabled={!points.length && !stage && !pins.length} onClick={fitOutline} label="Fit outline or stops">Fit</MapTool>
                 </div>
               </div>

@@ -19,7 +19,14 @@
         "reopen preserves draft",
         "Done/Escape return without submit",
         "same WebGL canvas",
-        "restore launcher focus"
+        "restore launcher focus",
+        "safe initial heading focus",
+        "compass locked",
+        "blank viewport preserved on close",
+        "rejected corner message",
+        "Escape cancels a partial box before exiting",
+        "location jumps to granted synthetic coordinates",
+        "refit outline into inline viewport"
       ],
       "screenshot": "turf-320-light.webp"
     },
@@ -41,7 +48,14 @@
         "reopen preserves draft",
         "Done/Escape return without submit",
         "same WebGL canvas",
-        "restore launcher focus"
+        "restore launcher focus",
+        "safe initial heading focus",
+        "compass locked",
+        "blank viewport preserved on close",
+        "rejected corner message",
+        "Escape cancels a partial box before exiting",
+        "location jumps to granted synthetic coordinates",
+        "refit outline into inline viewport"
       ],
       "screenshot": "turf-320-dark.webp"
     },
@@ -63,7 +77,14 @@
         "reopen preserves draft",
         "Done/Escape return without submit",
         "same WebGL canvas",
-        "restore launcher focus"
+        "restore launcher focus",
+        "safe initial heading focus",
+        "compass locked",
+        "blank viewport preserved on close",
+        "rejected corner message",
+        "Escape cancels a partial box before exiting",
+        "location jumps to granted synthetic coordinates",
+        "refit outline into inline viewport"
       ],
       "screenshot": "turf-390-light.webp"
     },
@@ -85,7 +106,14 @@
         "reopen preserves draft",
         "Done/Escape return without submit",
         "same WebGL canvas",
-        "restore launcher focus"
+        "restore launcher focus",
+        "safe initial heading focus",
+        "compass locked",
+        "blank viewport preserved on close",
+        "rejected corner message",
+        "Escape cancels a partial box before exiting",
+        "location jumps to granted synthetic coordinates",
+        "refit outline into inline viewport"
       ],
       "screenshot": "turf-390-dark.webp"
     },
@@ -107,7 +135,18 @@
         "reopen preserves draft",
         "Done/Escape return without submit",
         "same WebGL canvas",
-        "restore launcher focus"
+        "restore launcher focus",
+        "safe initial heading focus",
+        "compass locked",
+        "keyboard rotation locked",
+        "arrow pan and + zoom remain",
+        "staging removes only pin",
+        "launcher and locate do not overlap",
+        "blank viewport preserved on close",
+        "rejected corner message",
+        "Escape cancels a partial box before exiting",
+        "location jumps to granted synthetic coordinates",
+        "refit outline into inline viewport"
       ],
       "screenshot": "turf-1440-light.webp"
     },
@@ -129,17 +168,29 @@
         "reopen preserves draft",
         "Done/Escape return without submit",
         "same WebGL canvas",
-        "restore launcher focus"
+        "restore launcher focus",
+        "safe initial heading focus",
+        "compass locked",
+        "keyboard rotation locked",
+        "arrow pan and + zoom remain",
+        "staging removes only pin",
+        "launcher and locate do not overlap",
+        "blank viewport preserved on close",
+        "rejected corner message",
+        "Escape cancels a partial box before exiting",
+        "location jumps to granted synthetic coordinates",
+        "refit outline into inline viewport"
       ],
       "screenshot": "turf-1440-dark.webp"
     }
   ],
-  "sourceCommit": "7042c142cbba3f9b29739cb798cd7ecc551b3a32",
-  "baseCommit": "0144b87095aa62fb9004ba24d3f2c894deda4d0d",
+  "sourceCommit": "cb8a74d4b7b6d8e64a7c3744dc7c985b803379c8",
+  "sourceTree": "15ed571645f3349624de1148b35b42ca400c0f00",
+  "baseCommit": "1c4ced8c19b0da7536272fb3806ce735fc8a4257",
   "fixtureRoute": "/zz-preview/turf-editor",
   "limitations": [
     "Anonymous local fixture exercising production TurfMap and MapLibre, not an authenticated Hiring page",
-    "Synthetic street and address layers; no production data or map provider availability check",
+    "Synthetic street and address layers and simulated GPS; no production data or map provider availability check",
     "Chromium touch and safe-area emulation, not an installed iPhone PWA"
   ]
 }

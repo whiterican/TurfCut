@@ -43,6 +43,16 @@ export function rectangleCorners(a: SketchPoint, b: SketchPoint): SketchPoint[] 
   return [{ lat: south, lng: west }, { lat: south, lng: east }, { lat: north, lng: east }, { lat: north, lng: west }];
 }
 
+/** One explanation shared by the reducer and the interactive tools. */
+export function cornerProblem(points: SketchPoint[], input: SketchPoint): string | null {
+  const point = normalized(input);
+  if (points.length >= MAX_CORNERS) return "This outline has the maximum 499 corners.";
+  if (points.some((old) => same(old, point))) return "That corner is already in this outline.";
+  if (points.length && [points[0], points[points.length - 1]].some((old) => Math.abs(old.lng - point.lng) > 180))
+    return "An outline cannot cross the antimeridian.";
+  return null;
+}
+
 export function turfSketch(state: TurfSketch, action: TurfSketchEdit): TurfSketch {
   const { points, before, after } = state;
   if (action.type === "undo") {
@@ -53,11 +63,8 @@ export function turfSketch(state: TurfSketch, action: TurfSketchEdit): TurfSketc
   }
   let next: SketchPoint[] | null = null;
   if (action.type === "corner") {
-    const point = normalized(action.point);
-    if (points.length >= MAX_CORNERS || points.some((old) => same(old, point)) ||
-      (points.length && Math.abs(points[points.length - 1].lng - point.lng) > 180) ||
-      (points.length && Math.abs(points[0].lng - point.lng) > 180)) return state;
-    next = [...points, point];
+    if (cornerProblem(points, action.point)) return state;
+    next = [...points, normalized(action.point)];
   } else if (action.type === "rectangle") {
     next = rectangleCorners(action.first, action.last);
   } else if (action.type === "remove-corner") {

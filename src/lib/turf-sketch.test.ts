@@ -50,3 +50,43 @@ describe("turf drawing", () => {
     expect(turfSketch(first, { type: "corner", point: { ...a, lng: a.lng + 360 } })).toBe(first);
   });
 });
+
+describe("turf sketch history", () => {
+  it("round-trips an existing turf through the editable open ring", () => {
+    const saved = toTurf([a, b, c]);
+    expect(saved).not.toBeNull();
+    expect(toTurf(sketchStart(saved).points)).toEqual(saved);
+  });
+
+  it("undoes and redoes a corner, then drops the redo branch on a fresh corner", () => {
+    const start = sketchStart(null);
+    const first = turfSketch(start, { type: "corner", point: a });
+    const second = turfSketch(first, { type: "corner", point: b });
+    const back = turfSketch(second, { type: "undo" });
+    expect(back.points).toEqual(first.points);
+    expect(turfSketch(back, { type: "redo" }).points).toEqual(second.points);
+    const newBranch = turfSketch(back, { type: "corner", point: c });
+    expect(newBranch.after).toEqual([]);
+    expect(turfSketch(newBranch, { type: "redo" })).toBe(newBranch);
+  });
+
+  it("keeps at most sixty prior edits", () => {
+    let state = sketchStart(null);
+    for (let i = 0; i < 65; i++) {
+      state = turfSketch(state, { type: "corner", point: { lat: a.lat, lng: a.lng + i * 0.0001 } });
+    }
+    expect(state.before).toHaveLength(60);
+    for (let i = 0; i < 60; i++) state = turfSketch(state, { type: "undo" });
+    expect(state.points).toHaveLength(5);
+    expect(turfSketch(state, { type: "undo" })).toBe(state);
+  });
+
+  it("retains object identity for empty edits, degenerate rectangles, and antimeridian jumps", () => {
+    const start = sketchStart(null);
+    for (const type of ["clear", "undo", "redo", "remove-corner"] as const)
+      expect(turfSketch(start, { type })).toBe(start);
+    expect(turfSketch(start, { type: "rectangle", first: a, last: a })).toBe(start);
+    const first = turfSketch(start, { type: "corner", point: { lat: 2, lng: 179 } });
+    expect(turfSketch(first, { type: "corner", point: { lat: 3, lng: -179 } })).toBe(first);
+  });
+});

@@ -411,5 +411,7 @@ describe("one job's sums in a line", () => {
     expect(jobTotalsLine({ paid: 1000, onTheWay: 2000, awaiting: 3000 }, "enabled")).toBe("$10.00 paid · $20.00 on the way · $30.00 awaiting approval");
     expect(jobTotalsLine({ paid: 0, onTheWay: 2000, awaiting: 0 }, "setup")).toBe("$20.00 approved");
     expect(jobTotalsLine({ paid: 0, onTheWay: 0, awaiting: 0 }, "off")).toBe("Nothing to pay yet");
+    // Pay that is held is never passed over in silence.
+    expect(jobTotalsLine({ paid: 0, onTheWay: 0, awaiting: 0, stopped: 4500 }, "off")).toBe("$45.00 on hold or disputed");
   });
 });

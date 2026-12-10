@@ -1,0 +1,111 @@
+.priority {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.cover {
+  display: flex;
+  min-height: 10rem;
+  flex-direction: column;
+  justify-content: end;
+  align-items: start;
+  gap: .3rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  color: var(--hero-fg);
+  background: linear-gradient(180deg, rgba(28, 15, 46, .26), rgba(28, 15, 46, .95)), url("/photos/hero-neighborhood.jpg") center 53% / cover no-repeat, var(--hero);
+}
+.coverLabel {
+  display: inline-flex;
+  gap: .45rem;
+  align-items: center;
+  font-size: .8125rem;
+  font-weight: 650;
+}
+.cover h2 {
+  font-size: clamp(1.45rem, 3.5vw, 2.18rem);
+  font-weight: 730;
+  line-height: 1.12;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.cover > p:last-child { font-size: .875rem; }
+.action {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  gap: .65rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.actionLabel { font-size: .8125rem; font-weight: 650; }
+.action h3 {
+  font-size: clamp(1.27rem, 2.7vw, 1.75rem);
+  line-height: 1.2;
+  font-weight: 720;
+  letter-spacing: -.03em;
+}
+.action > p { color: var(--muted); }
+.action > a { margin-top: .2rem; }
+.jobs { min-width: 0; }
+.sectionHead { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .45rem; }
+.sectionHead h2 { font-size: 1.2rem; font-weight: 720; letter-spacing: -.025em; }
+.rows { list-style: none; padding: 0; margin: 0; }
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .24rem 1rem;
+  padding: .85rem 0;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+.row:first-child { border-top: 1px solid var(--border); }
+.identity { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; gap: .72rem; }
+.identity h3 { font-size: .94rem; font-weight: 700; overflow-wrap: anywhere; }
+.identity h3 a:hover, .statuses a:hover { text-decoration: underline; }
+.identity p, .staffed, .statuses { font-size: .8125rem; color: var(--muted); }
+.date {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--surface);
+  min-height: 2.65rem;
+  font-variant-numeric: tabular-nums;
+}
+.date time { text-align: center; line-height: 1.1; }
+.date span, .date strong { display: block; }
+.date span { color: var(--muted); font-size: .6875rem; text-transform: uppercase; }
+.date strong { font-size: 1rem; font-weight: 730; }
+.staffed strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.staffed progress {
+  display: block;
+  width: min(100%, 5.25rem);
+  height: .27rem;
+  margin-top: .34rem;
+  accent-color: var(--accent);
+}
+.statuses { display: flex; gap: .4rem .75rem; flex-wrap: wrap; }
+.statuses a { min-height: 2.75rem; display: inline-flex; align-items: center; }
+.statuses > a:first-child { color: var(--fg); font-weight: 700; }
+.secondary { display: flex; flex-wrap: wrap; gap: .25rem .8rem; }
+.columnLabels { display: none; }
+@media (max-width: 45.99rem) {
+  .action > a { align-self: stretch; }
+}
+@media (max-width: 55.99rem) {
+  .staffed, .statuses { margin-inline-start: 3.22rem; }
+  .staffed progress { display: none; }
+  .statuses { gap: 0 .75rem; }
+}
+@media (min-width: 46rem) {
+  .priority { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); }
+  .cover { min-height: 13rem; }
+}
+@media (min-width: 56rem) {
+  .row, .columnLabels { grid-template-columns: minmax(0, 2.25fr) minmax(0, .9fr) minmax(0, 1fr); }
+  .columnLabels { display: grid; gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--border); color: var(--muted); font-size: .725rem; font-weight: 650; }
+  .statuses { gap: 0 .75rem; flex-direction: column; align-items: start; }
+  .statuses a { min-height: 1.6rem; }
+}

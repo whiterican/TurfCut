@@ -1,4 +1,4 @@
-import { inviteLapsed, type EngagementStatus } from "@/lib/engagements";
+import { inviteLapsed, offerLapsed, type EngagementStatus } from "@/lib/engagements";
 
 /**
  * The hiring pipeline (C1.4): per open job, how many people sit at each
@@ -32,7 +32,7 @@ const STAGE: Partial<Record<EngagementStatus, keyof Pick<PipelineRow, "applied" 
 
 export function pipeline(
   jobs: Array<{ id: string; title: string; status: "PUBLISHED" | "PAUSED"; headcount: number | null; startsAt: Date | null }>,
-  engagements: Array<{ jobId: string; status: EngagementStatus; inviteExpiresAt?: Date | null }>,
+  engagements: Array<{ jobId: string; status: EngagementStatus; inviteExpiresAt?: Date | null; offerExpiresAt?: Date | null }>,
   now = new Date()
 ): PipelineRow[] {
   const rows = new Map<string, PipelineRow>(
@@ -40,11 +40,31 @@ export function pipeline(
   );
   for (const e of engagements) {
     const row = rows.get(e.jobId);
-    // A lapsed invitation is waiting on nobody: it counts nowhere (C3.3).
-    const stage = inviteLapsed(e.status, e.inviteExpiresAt ?? null, now) ? undefined : STAGE[e.status];
+    // A lapsed invitation or offer is waiting on nobody. Match the destination lists.
+    const lapsed = inviteLapsed(e.status, e.inviteExpiresAt ?? null, now) || offerLapsed(e.status, e.offerExpiresAt ?? null, now);
+    const stage = lapsed ? undefined : STAGE[e.status];
     if (row && stage) row[stage]++;
   }
   // Waiting applications first, then soonest start.
   const start = new Map(jobs.map((j) => [j.id, j.startsAt?.getTime() ?? Number.POSITIVE_INFINITY]));
   return [...rows.values()].sort((a, b) => b.applied - a.applied || start.get(a.jobId)! - start.get(b.jobId)! || a.title.localeCompare(b.title));
+}
+
+type Crew = PipelineRow & { startsAt: Date | null; hiringPaused: boolean };
+
+export function openSpots(crew: Pick<Crew, "headcount" | "engaged" | "completed">): number | null {
+  return crew.headcount === null ? null : Math.max(0, crew.headcount - crew.engaged - crew.completed);
+}
+
+/** Upcoming work first, with the nearest known start before unplanned dates. */
+export function hiringDesk<T extends Crew>(rows: T[], now: Date) {
+  const start = (r: T) => r.startsAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  const soonest = (a: T, b: T) => start(a) - start(b) || a.title.localeCompare(b.title) || a.jobId.localeCompare(b.jobId);
+  const upcoming = rows.filter((r) => r.startsAt !== null && start(r) >= now.getTime()).sort(soonest);
+  const other = rows.filter((r) => r.startsAt === null || start(r) < now.getTime()).sort(soonest);
+  const actionable = upcoming.filter((r) => !r.hiringPaused && r.status !== "PAUSED");
+  const priority = actionable.find((r) => (openSpots(r) ?? 0) > 0)
+    ?? actionable.find((r) => r.applied > 0 || r.offered > 0)
+    ?? upcoming[0] ?? null;
+  return { upcoming, other, priority };
 }

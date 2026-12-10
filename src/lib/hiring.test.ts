@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pipeline } from "./hiring";
+import { hiringDesk, openSpots, pipeline } from "./hiring";
 
 const d = (s: string) => new Date(s);
 
@@ -27,5 +27,25 @@ describe("hiring pipeline", () => {
     ], new Date("2026-10-09T00:00:00Z"));
     expect(inv.find((r) => r.jobId === "c")!.invited).toBe(1);
     expect(rows.map((r) => r.jobId)).toEqual(["c", "b", "a"]);
+  });
+  it("counts only offers that still await a reply", () => {
+    const now = d("2026-10-08T12:00Z");
+    const rows = pipeline(jobs, [
+      { jobId: "a", status: "OFFERED", offerExpiresAt: d("2026-10-08T13:00Z") },
+      { jobId: "a", status: "OFFERED", offerExpiresAt: now },
+      { jobId: "a", status: "OFFERED" },
+    ], now);
+    expect(rows.find((r) => r.jobId === "a")?.offered).toBe(1);
+  });
+  it("prioritizes the next staffable opening, leaves unscheduled jobs visible, and never invents capacity", () => {
+    const rows = pipeline(jobs, [{ jobId: "a", status: "ACTIVE" }, { jobId: "b", status: "APPLIED" }]);
+    const withStart = rows.map((r) => ({ ...r, startsAt: jobs.find((j) => j.id === r.jobId)!.startsAt, hiringPaused: false }));
+    expect(openSpots(withStart.find((r) => r.jobId === "b")!)).toBeNull();
+    const desk = hiringDesk(withStart, d("2026-10-01T12:00Z"));
+    expect(desk.upcoming.map((r) => r.jobId)).toEqual(["b", "a"]);
+    expect(desk.other.map((r) => r.jobId)).toEqual(["c"]);
+    expect(desk.priority?.jobId).toBe("a");
+    expect(openSpots(desk.priority!)).toBe(4);
+    expect(hiringDesk(withStart, d("2026-10-11T00:00Z")).priority).toBeNull();
   });
 });

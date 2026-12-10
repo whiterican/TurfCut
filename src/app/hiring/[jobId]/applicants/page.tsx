@@ -60,7 +60,7 @@ export default async function ApplicantsPage({
   // hiringPaused: the server refuses an offer while hiring is paused, so the page says why and doesn't show one.
   const [all, counts, hiringPaused] = await Promise.all([loadApplicants(job.id, session.orgId, now, { scorecards }), hiringCounts(job.id, session.orgId), loadHiringPaused(job.id, session.orgId, now)]);
   const filtering = filtersActive(filters);
-  const shown = all.filter((a) => keepApplicant(a, facts, filters, today));
+  const shown = all.filter((a) => keepApplicant(a, facts, filters, today, now));
   const toDecide = all.filter((a) => a.status === "APPLIED").length;
   const offers = all.filter((a) => a.status === "OFFERED" && !offerLapsed(a.status, a.offerExpiresAt, now)).length;
   const offerable = job.status === "PUBLISHED" || job.status === "PAUSED";
@@ -94,7 +94,7 @@ export default async function ApplicantsPage({
           title={job.title}
           meta={`${all.length} ${all.length === 1 ? "applicant" : "applicants"} · ${toDecide} to decide · ${offers} ${offers === 1 ? "offer" : "offers"} out${job.headcount !== null ? ` · ${job.headcount} spots` : ""}`}
         >
-          <Link href="/hiring" className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Pipeline</Link>
+          <Link href="/hiring" className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Hiring</Link>
           <Link href={`/jobs/${job.id}`} className="btn-secondary btn-sm">Job page</Link>
         </Masthead>
         }
@@ -123,6 +123,8 @@ export default async function ApplicantsPage({
                 <ReadableSelect name="stage" className="field" defaultValue={filters.stage}>
                   <option value="all">Every stage</option>
                   <option value="open">Waiting on someone (applied, offered)</option>
+                  <option value="applied">Applications to review</option>
+                  <option value="offered">Offers awaiting a reply</option>
                 </ReadableSelect>
               </label>
               <label className="space-y-1.5">

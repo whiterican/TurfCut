@@ -93,6 +93,8 @@ describe("applicant filters", () => {
     expect(none).toEqual({ stage: "all", free: false, credentials: false, since: null });
     expect(filtersActive(none)).toBe(false);
     expect(filtersActive(parseFilters(new URLSearchParams("stage=open")))).toBe(true);
+    expect(parseFilters(new URLSearchParams("stage=applied")).stage).toBe("applied");
+    expect(parseFilters(new URLSearchParams("stage=offered")).stage).toBe("offered");
   });
   it("narrow what was shared, and never drop someone for not sharing", () => {
     const f = { stage: "open" as const, free: true, credentials: true, since: null };
@@ -110,6 +112,18 @@ describe("applicant filters", () => {
     expect(keepApplicant(facts({ appliedAt: new Date("2026-10-03T01:00:00Z") }), petition, f, today)).toBe(true);
     expect(keepApplicant(facts({ status: "DECLINED", appliedAt: new Date("2026-10-05T00:00:00Z") }), petition, f, today)).toBe(false);
     expect(keepApplicant(facts({ status: "DECLINED", appliedAt: new Date("2026-10-05T00:00:00Z") }), petition, { ...f, stage: "all" }, today)).toBe(true);
+  });
+  it("keeps exact links for applications and live offers, while history remains in All", () => {
+    const now = new Date("2026-10-09T12:00:00Z");
+    const applied = parseFilters(new URLSearchParams("stage=applied"));
+    const offered = parseFilters(new URLSearchParams("stage=offered"));
+    const expired = { ...facts({ status: "OFFERED" }), offerExpiresAt: now };
+    const live = { ...expired, offerExpiresAt: new Date(now.getTime() + 1000) };
+    expect(keepApplicant(facts(), petition, applied, today, now)).toBe(true);
+    expect(keepApplicant(live, petition, applied, today, now)).toBe(false);
+    expect(keepApplicant(live, petition, offered, today, now)).toBe(true);
+    expect(keepApplicant(expired, petition, offered, today, now)).toBe(false);
+    expect(keepApplicant(expired, petition, { ...offered, stage: "all" }, today, now)).toBe(true);
   });
 });
 

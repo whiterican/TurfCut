@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
-import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
+import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
 
 type Point = { lat: number; lng: number };
 export interface MapPin {
@@ -186,6 +186,7 @@ export function TurfMap({
         m = new gl.Map({
           container: el.current,
           style: STYLE,
+          transformStyle: MAP_TRANSFORM,
           ...view,
           center: near ? [near.lng, near.lat] : initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
           zoom: near ? Z.focus : initial.length === 1 ? Z.point : centerRef.current ? Z.city : Z.country,

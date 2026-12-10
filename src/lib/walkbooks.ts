@@ -739,7 +739,7 @@ export function handOutWords(plan: ReadonlyArray<{ book: { number: number }; to:
   const who = `the first ${plan.length} hired workers who hold none, in the order they joined this job`;
   const more = plan.length === HAND_OUT_AT_ONCE ? " Press again for any left." : "";
   if (plan.length <= 6) return `Books ${plan.map((p) => p.book.number).join(", ")} go, one each, to ${who}: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}. You can take any of them back.`;
-  return `${plan.length} books, the lowest numbers nobody holds (${plan[0].book.number} to ${plan[plan.length - 1].book.number}), go one each to ${who}. You can take any of them back.${more}`;
+  return `${plan.length} books, the lowest numbers nobody holds that still have addresses (${plan[0].book.number} to ${plan[plan.length - 1].book.number}), go one each to ${who}. You can take any of them back.${more}`;
 }
 
 /** "Book 3 · Elm St to Oak Ave": the first and last streets, so a book can be told apart at a glance. */

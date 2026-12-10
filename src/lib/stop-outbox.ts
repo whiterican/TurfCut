@@ -10,8 +10,8 @@
  * doesn't flicker back; what it refused stays with the reason until the worker
  * dismisses it.
  *
- * Only the stop's id and what was recorded are kept: never an address or
- * anything else of the walkbook. In localStorage per signed-in user, so it
+ * Only the stop's id, what was recorded and the id of the hand-over the page
+ * was showing are kept: never an address or anything else of the walkbook. In localStorage per signed-in user, so it
  * survives the app closing; cleared on sign-out.
  */
 import { OUTCOME_KINDS, type OutcomeKind, type StopState } from "@/lib/stop-outcomes";

@@ -496,7 +496,7 @@ describe("handing out the rest", () => {
     const named = (n: number) => Array.from({ length: n }, (_, i) => ({ book: { number: i + 2 }, to: { name: `W${i}` } }));
     expect(handOutWords(named(1))).toBe("Book 2 goes to W0. You can take it back.");
     expect(handOutWords(named(2))).toBe("Books 2, 3 go, one each, to the first 2 hired workers who hold none, in the order they joined this job: 2 to W0; 3 to W1. You can take any of them back.");
-    expect(handOutWords(named(50))).toBe("50 books, the lowest numbers nobody holds (2 to 51), go one each to the first 50 hired workers who hold none, in the order they joined this job. You can take any of them back. Press again for any left.");
+    expect(handOutWords(named(50))).toBe("50 books, the lowest numbers nobody holds that still have addresses (2 to 51), go one each to the first 50 hired workers who hold none, in the order they joined this job. You can take any of them back. Press again for any left.");
     expect(handOutWords(named(7))).not.toMatch(/Press again/);
   });
   it("is empty when every book is held or nobody is free", () => {

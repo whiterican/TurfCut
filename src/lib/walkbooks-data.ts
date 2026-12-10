@@ -291,9 +291,10 @@ export async function assignWalkbook(
       },
     });
     return { ok: true as const, jobId: wb.jobId, changed: true };
-    // A split, join or move may hold this book's lock for up to 30 seconds: wait for it rather than fail at the
-    // default five.
-  }, { timeout: 35_000 });
+    // One hand-over waits for a split, join or move that holds this book's lock (up to 30 seconds) rather than fail
+    // at the default five. The bulk presses keep the short wait: fifty in a row share one request's minute, and a
+    // book that is busy is reported as "stopped part-way, press again".
+  }, { timeout: opts.onlyIfFree || opts.onlyFrom !== undefined ? 5_000 : 35_000 });
 }
 
 /**

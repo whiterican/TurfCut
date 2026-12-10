@@ -204,14 +204,31 @@ async function makeJob(type: "CANVASS" | "PETITION", title: string) {
   await assignWalkbook(owner, cbook, e0);
   const secondHolding = (await loadWorkerWalkbooks(W[0], canvass.id))[0]?.holding;
   check("taken back and handed to the same worker again is a new hand-over", !!secondHolding && secondHolding !== firstHolding);
-  const rowsBefore = await p.stopOutcome.count();
-  const stale = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "DONE" }, new Date(), { holding: firstHolding });
-  check("a door saved under the earlier hand-over is refused, with nothing to retry, and writes no row", !stale.ok && stale.gone === true && stale.rehanded === true && (await p.stopOutcome.count()) === rowsBefore, stale);
-  const staleBatch = await recordStopOutcomes(actor(0), [{ clientId: randomUUID(), stopId: c4.id, outcome: "DONE", answers: {}, holding: firstHolding }]);
-  check("…and the phone is told why, in words that fit (the book is still theirs)", staleBatch[0]?.status === "rejected" && staleBatch[0].gone === true && /handed out again/.test(staleBatch[0].reason ?? ""), staleBatch);
+  // Straight back to the same worker (staff took it back to split it, say): what the phone had saved still lands.
+  const straightBack = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "COME_BACK" }, new Date(), { holding: firstHolding });
+  check("a book that came straight back keeps a door saved under the earlier hand-over", straightBack.ok, straightBack);
   const resent = await recordStopOutcome(actor(0), c3.id, savedOnce, { outcome: "NOT_HOME" }, new Date(), { holding: firstHolding });
   check("a door already saved under the earlier hand-over, sent again, is still just a repeat", resent.ok && resent.repeated === true, resent);
-  const fresh = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "DONE" }, new Date(), { holding: secondHolding });
+  const notTheirs = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "DONE" }, new Date(), { holding: randomUUID() });
+  check("a hand-over that never was is no claim to the door", !notTheirs.ok && notTheirs.gone === true, notTheirs);
+  // Someone else holds the book in between and records on the door: the first worker's old door must not bury it.
+  const other = await p.worker.findFirstOrThrow({ where: { id: { notIn: [W[0], W[1]] }, closedAt: null }, select: { id: true } });
+  await credentialed(p, [other.id]);
+  const eOther = await hire(other.id, canvass.id);
+  await assignWalkbook(owner, cbook, eOther);
+  const theirWord = await recordStopOutcome({ workerId: other.id, profileId: other.id }, c4.id, randomUUID(), { outcome: "REFUSED" });
+  check("the stage is set: another worker holds the book and records on the door", !!eOther && theirWord.ok, { eOther, theirWord });
+  await assignWalkbook(owner, cbook, e0);
+  const thirdHolding = (await loadWorkerWalkbooks(W[0], canvass.id))[0]?.holding;
+  const rowsBefore = await p.stopOutcome.count();
+  const stale = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "DONE" }, new Date(), { holding: secondHolding });
+  const newest = await p.stopOutcome.findFirst({ where: { stopId: c4.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { outcome: true, engagementId: true } });
+  check("back with the first worker, a door they saved before the other's is refused, writes no row, and the other's word still stands", !stale.ok && stale.gone === true && stale.rehanded === true && (await p.stopOutcome.count()) === rowsBefore && newest?.outcome === "REFUSED" && newest.engagementId === eOther, { stale, newest });
+  const staleBatch = await recordStopOutcomes(actor(0), [{ clientId: randomUUID(), stopId: c4.id, outcome: "DONE", answers: {}, holding: secondHolding }]);
+  check("…and the phone is told why", staleBatch[0]?.status === "rejected" && staleBatch[0].gone === true && /Someone else recorded this door/.test(staleBatch[0].reason ?? ""), staleBatch);
+  const untouched = await recordStopOutcome(actor(0), c2.id, randomUUID(), { outcome: "NOT_HOME" }, new Date(), { holding: secondHolding });
+  check("a door the other worker never touched still lands from the earlier hand-over", untouched.ok, untouched);
+  const fresh = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "DONE" }, new Date(), { holding: thirdHolding });
   check("a door saved under the hand-over that stands now is recorded", fresh.ok, fresh);
   const older = await recordStopOutcome(actor(0), c4.id, randomUUID(), { outcome: "DONE" });
   check("a door from a page that sends no hand-over is recorded as before", older.ok, older);

@@ -32,9 +32,10 @@ export async function recordStopOutcome(
   clientIdRaw: unknown,
   raw: Record<string, unknown>,
   now = new Date(),
-  /** `holding`: the hand-over of the book the phone was showing when the door was saved. Given, it must still be the
-   *  book's newest: a door saved before the book was taken back and handed out again (to anyone, this worker
-   *  included) is refused, so it never lands on top of what was recorded in between. */
+  /** `holding`: the hand-over of the book the phone was showing when the door was saved. When the book has been
+   *  taken back and handed out again since, the door is refused only if someone else recorded on that stop in
+   *  between: it must never land on top of their word. A book that came straight back to the same worker (staff took
+   *  it back to split it, say) keeps every door the phone had saved. */
   opts: { holding?: string } = {}
 ): Promise<{ ok: true; walkbookId: string; jobId: string; repeated: boolean } | Fail> {
   const stopId = lower(stopIdRaw);
@@ -59,7 +60,15 @@ export async function recordStopOutcome(
     if (existing) return existing.stopId === stop.id && existing.engagementId === engagement.id ? { ok: true as const, walkbookId: stop.walkbookId, jobId: stop.walkbook.jobId, repeated: true } : { ok: false as const, reason: "Something went wrong with that tap. Try again." };
 
     // After the look for the same id: a door already saved under the earlier holding and sent again is still "saved".
-    if (opts.holding !== undefined && lower(opts.holding) !== held!.id) return { ok: false as const, reason: "Stop not found.", gone: true as const, rehanded: true as const };
+    const savedUnder = opts.holding ? lower(opts.holding) : null;
+    if (savedUnder && savedUnder !== held!.id) {
+      const stale = { ok: false as const, reason: "Stop not found.", gone: true as const, rehanded: true as const };
+      // Only a hand-over of their own counts (an id that isn't one, or is someone else's, is no claim to the door).
+      const earlier = UUID_RE.test(savedUnder) ? await tx.walkbookAssignment.findUnique({ where: { id: savedUnder }, select: { engagementId: true, createdAt: true } }) : null;
+      if (!earlier || earlier.engagementId !== engagement.id) return stale;
+      // Both times are the server's: the hand-over's row and the other person's outcome row.
+      if (await tx.stopOutcome.findFirst({ where: { stopId: stop.id, createdAt: { gt: earlier.createdAt }, engagementId: { not: engagement.id } }, select: { id: true } })) return stale;
+    }
 
     const v = validateOutcome(stop.walkbook.job.type, raw);
     if (!v.ok) return { ok: false as const, reason: v.reason, errors: v.errors };
@@ -142,7 +151,7 @@ export async function recordStopOutcomes(actor: WorkerActor, items: ReadonlyArra
       // Each at the moment it is written (recordStopOutcome puts it strictly after the stop's newest row), so the phone's order holds.
       const r = await recordStopOutcome(actor, it.stopId, it.clientId, { outcome: it.outcome, ...it.answers }, new Date(), { holding: it.holding });
       if (r.ok) out.push({ clientId: it.clientId, status: r.repeated ? "duplicate" : "saved" });
-      else if (r.rehanded) out.push({ clientId: it.clientId, status: "rejected", reason: "This walkbook was taken back and handed out again after you recorded this door, so it wasn't saved. Record it again if it still stands.", gone: true });
+      else if (r.rehanded) out.push({ clientId: it.clientId, status: "rejected", reason: "Someone else recorded this door after you did, while they held this walkbook, so yours wasn't saved. Record it again if it still stands.", gone: true });
       else if (r.gone) out.push({ clientId: it.clientId, status: "rejected", reason: "This walkbook isn't yours any more, so this door wasn't saved.", gone: true });
       // A field's own message where there is one: "Fix the highlighted fields" points at nothing on a phone that has moved on.
       else out.push({ clientId: it.clientId, status: "rejected", reason: Object.values(r.errors ?? {})[0] ?? r.reason });

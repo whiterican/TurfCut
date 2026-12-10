@@ -629,7 +629,7 @@ export const MAP_ORDER_SHARE = 0.8;
 
 /**
  * Walking order for stops with map points: each street is walked as walkOrder walks it (odd side up, even side
- * back), but the street that comes next is the nearest one not yet walked, not the next in the alphabet. So a
+ * back), but the street that comes next is the one whose first mapped door is nearest the current street’s last mapped door, not the next in the alphabet. So a
  * book cut from this order holds streets that are beside each other. It starts at the north-west corner. Streets
  * with no point at all come last, in walkOrder's own order. Below MAP_ORDER_SHARE of stops with points it is
  * walkOrder unchanged: too few points to trust the map over the street names.
@@ -642,10 +642,10 @@ export function walkOrderByMap<T extends Walkable>(stops: readonly T[]): T[] {
   if (!ordered.length || ordered.filter(has).length < ordered.length * MAP_ORDER_SHARE) return ordered;
   // Streets, in walkOrder's order, each with the middle of its points.
   // Keyed, not "while the street stays the same": two spellings that sort as equal ("01ST ST", "1ST ST") interleave.
-  const byStreet = new Map<string, { stops: T[]; lat: number; lng: number; placed: boolean }>();
+  const byStreet = new Map<string, { stops: T[]; lat: number; lng: number; entry: { lat: number; lng: number }; exit: { lat: number; lng: number }; placed: boolean }>();
   for (const s of ordered) {
     const k = `${s.zip}|${splitHouseNumber(s.line1).street}`;
-    if (!byStreet.has(k)) byStreet.set(k, { stops: [], lat: 0, lng: 0, placed: false });
+    if (!byStreet.has(k)) byStreet.set(k, { stops: [], lat: 0, lng: 0, entry: { lat: 0, lng: 0 }, exit: { lat: 0, lng: 0 }, placed: false });
     byStreet.get(k)!.stops.push(s);
   }
   const streets = [...byStreet.values()];
@@ -653,6 +653,10 @@ export function walkOrderByMap<T extends Walkable>(stops: readonly T[]): T[] {
     const pts = st.stops.filter(has);
     st.placed = pts.length > 0;
     if (st.placed) {
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      st.entry = { lat: first.lat!, lng: first.lng! };
+      st.exit = { lat: last.lat!, lng: last.lng! };
       st.lat = pts.reduce((n, p) => n + p.lat!, 0) / pts.length;
       st.lng = pts.reduce((n, p) => n + p.lng!, 0) / pts.length;
     }
@@ -669,8 +673,8 @@ export function walkOrderByMap<T extends Walkable>(stops: readonly T[]): T[] {
       left.splice(left.indexOf(at), 1);
       out.push(...at.stops);
       if (!left.length) break;
-      const from = at;
-      at = left.reduce((best, st) => (apart(from, st) < apart(from, best) ? st : best));
+      const from = at.exit;
+      at = left.reduce((best, st) => (apart(from, st.entry) < apart(from, best.entry) ? st : best));
     }
   }
   for (const st of streets) if (!st.placed) out.push(...st.stops);

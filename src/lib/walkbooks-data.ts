@@ -291,7 +291,9 @@ export async function assignWalkbook(
       },
     });
     return { ok: true as const, jobId: wb.jobId, changed: true };
-  });
+    // A split, join or move may hold this book's lock for up to 30 seconds: wait for it rather than fail at the
+    // default five.
+  }, { timeout: 35_000 });
 }
 
 /**
@@ -567,7 +569,7 @@ export async function loadJobWalkbooks(
       // A book emptied by joining it onto another is history, not a book to hand out or print.
       where: { jobId, stops: { some: {} } },
       orderBy: { number: "asc" },
-      select: { id: true, number: true, name: true, createdAt: true, importId: true, _count: { select: { stops: true } } },
+      select: { id: true, number: true, name: true, createdAt: true, importId: true, import: { select: { purgedAt: true } }, _count: { select: { stops: true } } },
     }),
     // The file list shows the dropped headers' count to the staff who imported it (the header names, not data).
     withVoterData("staff file list", () => db().addressImport.findMany({
@@ -667,6 +669,8 @@ export async function loadJobWalkbooks(
         name: b.name,
         stops: b._count.stops,
         importId: b.importId,
+        // The file's addresses are deleted: the stops remain, with nothing to walk to.
+        addressesGone: !!b.import.purgedAt,
         progress: progress.get(b.id)!,
         holder: e ? { engagementId: e.id, name: e.worker.displayName, stillHired: (HIRED as readonly string[]).includes(e.status) && !e.worker.closedAt, since: h!.at } : null,
       };

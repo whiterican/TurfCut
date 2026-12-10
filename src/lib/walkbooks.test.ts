@@ -486,6 +486,10 @@ describe("handing out the rest", () => {
     const plan = handOutPlan([b(1, null), b(2, "gone")], [h("e1"), h("e2"), h("e3")]);
     expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[1, "e1"]]);
   });
+  it("never plans a book whose addresses are deleted: there is nowhere to walk to", () => {
+    const plan = handOutPlan([{ ...b(1, null), addressesGone: true }, b(2, null), { ...b(3, null), addressesGone: false }], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[2, "e1"], [3, "e2"]]);
+  });
   it("gives at most 50 a press, and the words say exactly what will happen", () => {
     const many = handOutPlan(Array.from({ length: 80 }, (_, i) => b(i + 1, null)), Array.from({ length: 80 }, (_, i) => h(`e${i}`)));
     expect(many).toHaveLength(HAND_OUT_AT_ONCE);

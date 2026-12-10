@@ -22,7 +22,7 @@ const RETRY_MS = 20_000;
  * online, when the app is reopened, and every 20 seconds while any wait. The
  * list shows each door in what the worker last saved for it.
  */
-export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; stops: StopView[]; jobType: JobType; poll?: PollQuestionView[] }) {
+export function WorkerStops({ userId, stops, jobType, poll, holding }: { userId: string; stops: StopView[]; jobType: JobType; poll?: PollQuestionView[]; /** This hand-over of the book (its id), kept with each door saved from this page. */ holding?: string }) {
   const router = useRouter();
   const items = useSyncExternalStore(subscribe, () => entries(userId), () => NONE);
   const mine = useMemo(() => new Set(stops.map((s) => s.id)), [stops]);
@@ -87,7 +87,7 @@ export function WorkerStops({ userId, stops, jobType, poll }: { userId: string; 
   }, [waitingHere, send]);
 
   const save = (door: SavedDoor) => {
-    enqueue(userId, { ...door, at: Date.now() });
+    enqueue(userId, { ...door, ...(holding ? { holding } : {}), at: Date.now() });
     void send();
   };
 

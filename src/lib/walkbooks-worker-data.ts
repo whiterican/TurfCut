@@ -13,8 +13,11 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 type WorkerAnswerView = { questionId: string; choiceId: string | null; declined: boolean };
 
-/** The ids of the walkbooks a worker holds now, on jobs they're still hired on, each with the engagement that holds it. */
-async function heldBooks(workerId: string, jobId?: string): Promise<Map<string, string>> {
+/**
+ * The ids of the walkbooks a worker holds now, on jobs they're still hired on, each with the engagement that holds it
+ * and this hand-over's own id (`holding`: a book taken back and handed out again is a new holding).
+ */
+async function heldBooks(workerId: string, jobId?: string): Promise<Map<string, { engagementId: string; holding: string }>> {
   if (jobId && !UUID_RE.test(jobId)) return new Map();
   const mine = await db().engagement.findMany({
     where: { workerId, status: { in: [...HIRED] }, worker: { closedAt: null }, ...(jobId ? { jobId } : {}) },
@@ -25,7 +28,7 @@ async function heldBooks(workerId: string, jobId?: string): Promise<Map<string, 
   // Books ever handed to one of these engagements; then keep those whose newest row is still theirs.
   const touched = await db().walkbookAssignment.findMany({ where: { engagementId: { in: [...mineIds] } }, distinct: ["walkbookId"], select: { walkbookId: true } });
   const held = await holders(touched.map((t) => t.walkbookId));
-  return new Map([...held.entries()].flatMap(([id, h]) => (h.engagementId && mineIds.has(h.engagementId) ? [[id, h.engagementId] as [string, string]] : [])));
+  return new Map([...held.entries()].flatMap(([id, h]) => (h.engagementId && mineIds.has(h.engagementId) ? [[id, { engagementId: h.engagementId, holding: h.id }] as [string, { engagementId: string; holding: string }]] : [])));
 }
 
 /**
@@ -45,8 +48,9 @@ export async function loadWorkerWalkbookList(workerId: string, jobId?: string) {
  * theirs to see.
  */
 export async function loadWorkerWalkbooks(workerId: string, jobId?: string) {
-  const heldBy = await heldBooks(workerId, jobId);
-  const ids = [...heldBy.keys()];
+  const held = await heldBooks(workerId, jobId);
+  const heldBy = new Map([...held].map(([id, h]) => [id, h.engagementId]));
+  const ids = [...held.keys()];
   if (!ids.length) return [];
   const books = await db().walkbook.findMany({
     where: { id: { in: ids } },
@@ -66,6 +70,9 @@ export async function loadWorkerWalkbooks(workerId: string, jobId?: string) {
   const [recorders, locks] = polled.length ? await Promise.all([loadStopRecorders(polled), loadWorkerPollLocks(holderByStop)]) : [new Map<string, string>(), new Set<string>()];
   return books.map((b) => ({
     ...b,
+    // Sent back with every door recorded from this page: a door saved on the phone under an earlier holding of the
+    // book is then refused, not written over what was recorded since.
+    holding: held.get(b.id)!.holding,
     poll: polls.get(b.job.id) ?? [],
     stops: b.stops.map((s) => {
       const result = states.get(s.id) ?? (UNVISITED as StopState);

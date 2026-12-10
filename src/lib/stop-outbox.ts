@@ -29,6 +29,9 @@ export interface OutboxEntry {
   answers: OutboxAnswers;
   /** When the worker saved it, on the phone's clock. */
   at: number;
+  /** The hand-over of the book the page was showing when this was saved (its id). The server refuses the door if the
+   *  book has been taken back and handed out again since. Absent on a door saved by an older page: sent as before. */
+  holding?: string;
   /** Set when the server refused it. */
   rejected?: string;
   /** The book isn't this worker's any more: nothing to retry. */
@@ -57,7 +60,7 @@ const okAnswers = (a: unknown): a is OutboxAnswers => {
 };
 const isEntry = (e: unknown): e is OutboxEntry => {
   const x = e as OutboxEntry;
-  return !!x && typeof x.clientId === "string" && typeof x.stopId === "string" && (OUTCOME_KINDS as readonly string[]).includes(x.outcome) && typeof x.at === "number" && okAnswers(x.answers);
+  return !!x && typeof x.clientId === "string" && typeof x.stopId === "string" && (OUTCOME_KINDS as readonly string[]).includes(x.outcome) && typeof x.at === "number" && (x.holding === undefined || typeof x.holding === "string") && okAnswers(x.answers);
 };
 
 function read(userId: string): OutboxEntry[] {
@@ -212,7 +215,7 @@ async function post(batch: OutboxEntry[]): ReturnType<Sender> {
     const res = await fetch("/api/walkbooks/outcomes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ outcomes: batch.map(({ clientId, stopId, outcome, answers }) => ({ clientId, stopId, outcome, answers })) }),
+      body: JSON.stringify({ outcomes: batch.map(({ clientId, stopId, outcome, answers, holding }) => ({ clientId, stopId, outcome, answers, ...(holding ? { holding } : {}) })) }),
       signal: ctrl.signal,
     });
     return { ok: res.ok, status: res.status, body: (await res.json().catch(() => null)) as { results?: OutboxResult[]; error?: string } | null };

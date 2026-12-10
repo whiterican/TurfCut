@@ -6,7 +6,7 @@
  * either host.
  */
 
-import type { ExpressionSpecification, Map as GlMap } from "maplibre-gl";
+import type { ExpressionSpecification } from "maplibre-gl";
 
 /** Street map with every building as its own shape. */
 export const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
@@ -22,19 +22,16 @@ export async function loadMapGl() {
   // app doesn't have: this hands it the copy the build puts out with the app's own files (same origin).
   if (!gl.getWorkerUrl()) gl.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
   // The houses (below) come as one big file read a few squares at a time; this teaches the map to read it.
-  // A page saved for offline may hold the map's code and not this reader: the map then opens without houses.
-  if (!readsHouses) {
-    try {
-      const { Protocol } = await import("pmtiles");
-      gl.addProtocol("pmtiles", new Protocol().tile);
-      readsHouses = true;
-    } catch {
-      // No houses this time; the next map on this page tries again.
-    }
-  }
+  // The houses (below) come as one big file read a few squares at a time; this teaches the map to read it. Started
+  // here and not waited for: the map never waits on its houses.
+  housesReader ??= import("pmtiles").then(
+    ({ Protocol }) => (gl.addProtocol("pmtiles", new Protocol().tile), true),
+    // A page saved for offline may hold the map's code and not this reader: no houses, and the next map tries again.
+    () => ((housesReader = null), false)
+  );
   return gl;
 }
-let readsHouses = false;
+let housesReader: Promise<boolean> | null = null;
 
 /**
  * Every house. The street map's own buildings are OpenStreetMap's, which has drawn the towers downtown and few of
@@ -54,15 +51,23 @@ export const readRelease = (catalog: unknown) => {
   return typeof latest === "string" && RELEASE_RE.test(latest) ? latest : HOUSES_FALLBACK_RELEASE;
 };
 let release: Promise<string> | null = null;
-/** The newest set of houses, asked for once per page (and not at all without a map). Never fails: the fallback stands in. */
+/** The newest set of houses, asked for once per page (and not at all without a map). Never fails: the fallback stands
+ *  in, for that map only, and the next map asks again. */
 export function latestHouses(): Promise<string> {
-  release ??= fetch("https://stac.overturemaps.org/catalog.json", { signal: AbortSignal.timeout(4000) })
-    .then((r) => (r.ok ? r.json() : null))
-    .then(readRelease, () => HOUSES_FALLBACK_RELEASE);
+  if (release) return release;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  const asked = fetch("https://stac.overturemaps.org/catalog.json", { signal: ctrl.signal })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error("no list"))))
+    .then(readRelease)
+    .finally(() => clearTimeout(timer));
+  release = asked.catch(() => ((release = null), HOUSES_FALLBACK_RELEASE));
   return release;
 }
 
-const HOUSE_LAYERS = ["tc-houses", "tc-houses-roof", "tc-house-parts", "tc-house-parts-roof"];
+const HOUSE_LAYERS = ["tc-houses", "tc-houses-roof", "tc-house-parts"];
+/** This many map squares of houses failing in a row means they aren't coming: the street map's own buildings return. */
+const HOUSE_TILE_FAILS = 4;
 /** Houses stand up from this zoom, as the street map's own buildings do. */
 const HOUSES_FROM = 14;
 /** Under this many metres a building is drawn as a house, with a roof. */
@@ -73,44 +78,75 @@ const BLOCK = "#d6d0c4";
 /** A building's height in metres: what the data says, else 3.2 m a floor, else a house (a storey and its roof). */
 export const HOUSE_HEIGHT: ExpressionSpecification = ["coalesce", ["get", "height"], ["*", 3.2, ["coalesce", ["get", "num_floors"], 1.9]]];
 
+type HouseEvent = { sourceId?: string; isSourceLoaded?: boolean; tile?: unknown };
+/** What addHouses needs of a map (MapLibre's own Map fits). */
+export interface HouseMap {
+  addSource(id: string, source: { type: "vector"; url: string; attribution: string }): unknown;
+  addLayer(layer: never, before?: string): unknown;
+  getLayer(id: string): unknown;
+  getSource(id: string): unknown;
+  removeLayer(id: string): unknown;
+  removeSource(id: string): unknown;
+  setLayoutProperty(layer: string, name: string, value: string): unknown;
+  getZoom(): number;
+  on(type: "error" | "sourcedata", fn: (e: never) => void): unknown;
+}
 /**
- * Adds every house as a block, in place of the street map's own (sparser) buildings. The map's own stay until the
- * houses have come, and stay for good if they can't be fetched: the picture only ever gains buildings.
+ * Adds every house as a block, in place of the street map's own (sparser) buildings. `before` is the app's first
+ * outline layer: houses go under it, so a turf's edge is never behind a house. The map's own buildings stay until
+ * houses are on screen, and come back for good if the houses can't be fetched: the picture only ever gains
+ * buildings. Never throws.
  */
-export async function addHouses(m: GlMap, layers: { id: string; type: string }[], before: string | undefined, alive: () => boolean) {
-  const own = layers.filter((l) => l.type === "fill-extrusion").map((l) => l.id);
-  // A blank map (no signal) has nothing to stand houses on, and nothing to fetch them with.
-  if (!own.length || !readsHouses) return;
-  const set = await latestHouses();
-  if (!alive() || m.getSource("tc-houses")) return;
-  let settled = false;
-  m.on("error", (e) => {
-    if (settled || (e as { sourceId?: string }).sourceId !== "tc-houses" || !alive()) return;
-    settled = true;
-    for (const id of HOUSE_LAYERS) if (m.getLayer(id)) m.removeLayer(id);
-    if (m.getSource("tc-houses")) m.removeSource("tc-houses");
-    for (const id of own) m.setLayoutProperty(id, "visibility", "visible");
-  });
-  m.on("sourcedata", (e) => {
-    if (settled || e.sourceId !== "tc-houses" || !e.isSourceLoaded || !alive()) return;
-    settled = true;
-    for (const id of own) m.setLayoutProperty(id, "visibility", "none");
-  });
-  m.addSource("tc-houses", { type: "vector", url: housesUrl(set), attribution: '<a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noreferrer">© Overture Maps Foundation</a>' });
-  // A low building is drawn as a house: light walls with a coloured roof on top (the top quarter of its height), so
-  // a street of homes reads as homes, not as grey boxes. Taller ones are plain blocks.
-  const low: ExpressionSpecification = ["<", HOUSE_HEIGHT, HOUSE_MAX];
-  const base: ExpressionSpecification = ["coalesce", ["get", "min_height"], 0];
-  const eaves: ExpressionSpecification = ["case", low, ["+", base, ["*", 0.72, ["-", HOUSE_HEIGHT, base]]], HOUSE_HEIGHT];
-  const above: ExpressionSpecification = ["!=", ["get", "is_underground"], true];
-  // A building drawn in parts (a tower on a podium) is its parts; the outline round them all would bury them.
-  const kinds = [
-    { id: "tc-houses", layer: "building", filter: ["all", above, ["!=", ["get", "has_parts"], true]] as ExpressionSpecification },
-    { id: "tc-house-parts", layer: "building_part", filter: above },
-  ];
-  for (const k of kinds) {
-    m.addLayer({ id: k.id, type: "fill-extrusion", source: "tc-houses", "source-layer": k.layer, minzoom: HOUSES_FROM, filter: k.filter, paint: { "fill-extrusion-color": ["case", low, WALL, BLOCK], "fill-extrusion-opacity": 0.92, "fill-extrusion-base": base, "fill-extrusion-height": eaves } }, before);
-    m.addLayer({ id: `${k.id}-roof`, type: "fill-extrusion", source: "tc-houses", "source-layer": k.layer, minzoom: HOUSES_FROM, filter: ["all", k.filter, low], paint: { "fill-extrusion-color": ROOF, "fill-extrusion-opacity": 0.92, "fill-extrusion-base": eaves, "fill-extrusion-height": HOUSE_HEIGHT, "fill-extrusion-vertical-gradient": false } }, before);
+export async function addHouses(m: HouseMap, layers: { id: string; type: string }[], before: string, alive: () => boolean, set: Promise<string> = latestHouses()): Promise<void> {
+  try {
+    const own = layers.filter((l) => l.type === "fill-extrusion").map((l) => l.id);
+    // A blank map (no signal) has nothing to stand houses on, and nothing to fetch them with.
+    if (!own.length || !(await housesReader)) return;
+    const name = await set;
+    // The app's own layers are on the map by now; without the one to go under, houses would cover its outlines.
+    if (!alive() || m.getSource("tc-houses") || !m.getLayer(before)) return;
+    let shown = false;
+    let over = false;
+    let failed = 0;
+    const show = (ownVisible: boolean) => {
+      for (const id of own) if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", ownVisible ? "visible" : "none");
+    };
+    m.on("error", ((e: HouseEvent) => {
+      if (over || e.sourceId !== "tc-houses" || !alive()) return;
+      // One map square lost to a weak signal is not the end; the file itself failing, or square after square, is.
+      if (e.tile && ++failed < HOUSE_TILE_FAILS) return;
+      over = true;
+      for (const id of HOUSE_LAYERS) if (m.getLayer(id)) m.removeLayer(id);
+      if (m.getSource("tc-houses")) m.removeSource("tc-houses");
+      show(true);
+    }) as (e: never) => void);
+    m.on("sourcedata", ((e: HouseEvent) => {
+      if (over || e.sourceId !== "tc-houses" || !e.isSourceLoaded || !alive()) return;
+      failed = 0;
+      // Zoomed out, no house has been asked for yet (they stand from HOUSES_FROM): the map's own buildings stay
+      // until houses are really there to take their place.
+      if (shown || m.getZoom() < HOUSES_FROM) return;
+      shown = true;
+      show(false);
+    }) as (e: never) => void);
+    m.addSource("tc-houses", { type: "vector", url: housesUrl(name), attribution: '<a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noreferrer">© Overture Maps Foundation</a>' });
+    // A low building is drawn as a house: light walls with a coloured roof on top (the top quarter of its height),
+    // so a street of homes reads as homes, not as grey boxes. Taller ones, and the parts of a building drawn in
+    // parts (a tower on a podium), are plain blocks.
+    const low: ExpressionSpecification = ["<", HOUSE_HEIGHT, HOUSE_MAX];
+    // Never above the top: a few buildings' data has the floor over the roof.
+    const base: ExpressionSpecification = ["min", ["coalesce", ["get", "min_height"], 0], HOUSE_HEIGHT];
+    const eaves: ExpressionSpecification = ["case", low, ["+", base, ["*", 0.72, ["-", HOUSE_HEIGHT, base]]], HOUSE_HEIGHT];
+    const above: ExpressionSpecification = ["!=", ["get", "is_underground"], true];
+    // A building drawn in parts is its parts; the outline round them all would bury them.
+    const whole: ExpressionSpecification = ["all", above, ["!=", ["get", "has_parts"], true]];
+    // Solid, not see-through: one pass to draw each, which a phone on a street of houses needs.
+    const add = (layer: Record<string, unknown>) => m.addLayer({ type: "fill-extrusion", source: "tc-houses", minzoom: HOUSES_FROM, ...layer } as never, before);
+    add({ id: "tc-houses", "source-layer": "building", filter: whole, paint: { "fill-extrusion-color": ["case", low, WALL, BLOCK], "fill-extrusion-base": base, "fill-extrusion-height": eaves } });
+    add({ id: "tc-houses-roof", "source-layer": "building", filter: ["all", whole, low], paint: { "fill-extrusion-color": ROOF, "fill-extrusion-base": eaves, "fill-extrusion-height": HOUSE_HEIGHT, "fill-extrusion-vertical-gradient": false } });
+    add({ id: "tc-house-parts", "source-layer": "building_part", filter: above, paint: { "fill-extrusion-color": BLOCK, "fill-extrusion-base": base, "fill-extrusion-height": HOUSE_HEIGHT } });
+  } catch {
+    // Houses are an extra: whatever went wrong, the map and the app's own shapes are already drawn.
   }
 }
 

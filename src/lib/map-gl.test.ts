@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fitPadding, HOUSES_FALLBACK_RELEASE, housesUrl, layerSlots, onMapReady, readRelease } from "./map-gl";
+import { beforeEach, vi } from "vitest";
+import { addHouses, fitPadding, HOUSES_FALLBACK_RELEASE, housesUrl, layerSlots, loadMapGl, onMapReady, readRelease, type HouseMap } from "./map-gl";
+
+vi.mock("maplibre-gl", () => ({ getWorkerUrl: () => "w", setWorkerUrl: () => {}, addProtocol: () => {} }));
+vi.mock("pmtiles", () => ({ Protocol: class { tile = () => {}; } }));
 
 describe("layerSlots", () => {
   it("puts fills just under the 3D buildings and outlines straight after them", () => {
@@ -65,5 +69,76 @@ describe("the set of houses to draw", () => {
   });
   it("reads them from Overture's own host, one file per release", () => {
     expect(housesUrl("2027-01-20.0")).toBe("pmtiles://https://tiles.overturemaps.org/2027-01-20.0/buildings.pmtiles");
+  });
+});
+
+describe("addHouses", () => {
+  const STYLE = [{ id: "roads", type: "line" }, { id: "building-3d", type: "fill-extrusion" }, { id: "names", type: "symbol" }];
+  const fake = (zoom: number, present = ["tc-line", "building-3d"]) => {
+    const layers = new Set(present);
+    const added: Array<{ id: string; before?: string }> = [];
+    const hidden = new Map<string, string>();
+    const handlers: Record<string, Array<(e: object) => void>> = {};
+    let source = false;
+    const m = {
+      addSource: () => void (source = true),
+      addLayer: (l: { id: string }, before?: string) => void (layers.add(l.id), added.push({ id: l.id, before })),
+      getLayer: (id: string) => (layers.has(id) ? {} : undefined),
+      getSource: () => (source ? {} : undefined),
+      removeLayer: (id: string) => void layers.delete(id),
+      removeSource: () => void (source = false),
+      setLayoutProperty: (id: string, _n: string, v: string) => void hidden.set(id, v),
+      getZoom: () => zoom,
+      on: (t: string, f: (e: object) => void) => void (handlers[t] ??= []).push(f),
+    };
+    return { m: m as unknown as HouseMap, added, hidden, layers, fire: (t: string, e: object) => handlers[t]?.forEach((f) => f(e)), setZoom: (z: number) => void (zoom = z), hasSource: () => source };
+  };
+  const loaded = { sourceId: "tc-houses", isSourceLoaded: true };
+  beforeEach(async () => void (await loadMapGl()));
+
+  it("puts every house layer under the app's first outline, so a turf's edge is never behind a house", async () => {
+    const f = fake(16);
+    await addHouses(f.m, STYLE, "tc-line", () => true, Promise.resolve("2027-01-20.0"));
+    expect(f.added.map((l) => l.id)).toEqual(["tc-houses", "tc-houses-roof", "tc-house-parts"]);
+    expect(f.added.every((l) => l.before === "tc-line")).toBe(true);
+  });
+  it("adds nothing when the outline to go under isn't there, when the map is gone, or on a blank map", async () => {
+    const noOutline = fake(16, ["building-3d"]);
+    await addHouses(noOutline.m, STYLE, "tc-line", () => true, Promise.resolve("x"));
+    const gone = fake(16);
+    await addHouses(gone.m, STYLE, "tc-line", () => false, Promise.resolve("x"));
+    const blank = fake(16);
+    await addHouses(blank.m, [], "tc-line", () => true, Promise.resolve("x"));
+    for (const f of [noOutline, gone, blank]) expect([f.added.length, f.hasSource()]).toEqual([0, false]);
+  });
+  it("keeps the street map's own buildings until houses are on screen: not while zoomed out", async () => {
+    const f = fake(11);
+    await addHouses(f.m, STYLE, "tc-line", () => true, Promise.resolve("x"));
+    f.fire("sourcedata", loaded);
+    expect(f.hidden.size).toBe(0);
+    f.setZoom(15);
+    f.fire("sourcedata", { sourceId: "other", isSourceLoaded: true });
+    expect(f.hidden.size).toBe(0);
+    f.fire("sourcedata", loaded);
+    expect(f.hidden.get("building-3d")).toBe("none");
+  });
+  it("brings the map's own buildings back when the houses fail, even after they were shown; one lost square is not a failure", async () => {
+    const f = fake(16);
+    await addHouses(f.m, STYLE, "tc-line", () => true, Promise.resolve("x"));
+    f.fire("sourcedata", loaded);
+    for (let i = 0; i < 3; i++) f.fire("error", { sourceId: "tc-houses", tile: {} });
+    expect([f.hidden.get("building-3d"), f.hasSource()]).toEqual(["none", true]);
+    f.fire("error", { sourceId: "tc-houses", tile: {} });
+    expect([f.hidden.get("building-3d"), f.hasSource(), f.layers.has("tc-houses")]).toEqual(["visible", false, false]);
+    // The file itself failing ends it at once.
+    const g = fake(16);
+    await addHouses(g.m, STYLE, "tc-line", () => true, Promise.resolve("x"));
+    g.fire("error", { sourceId: "tc-houses" });
+    expect([g.hasSource(), g.layers.has("tc-houses-roof")]).toEqual([false, false]);
+    // An error from anything else on the map is none of its business.
+    const h = fake(16);
+    await addHouses(h.m, STYLE, "tc-line", () => true, Promise.resolve("x"));
+    h.fire("error", { sourceId: "openmaptiles" });
+    expect(h.hasSource()).toBe(true);
   });
 });

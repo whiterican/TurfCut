@@ -39,13 +39,15 @@ export const hasMapPoints = (stops: StopView[]) => stops.some((s) => s.lat !== n
 
 /** The stops whose file gave a point, on a map, each pin in its stop's colour. Renders nothing when none have one. */
 export function WalkbookMap({ stops, className = "h-64", openOnTap = false }: { stops: StopView[]; className?: string; /** The worker's own book: tapping a pin opens that stop's panel in the list. */ openOnTap?: boolean }) {
-  const pins: MapPin[] = stops
-    .filter((s) => s.lat !== null && s.lng !== null)
-    .map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { opens: true } : {}) }));
+  // The worker's own map opens close on the door to knock next (the first in walking order with nothing recorded,
+  // then the first to come back to) and moves on as doors are recorded. With every door settled it shows them all.
+  const placed = stops.filter((s) => s.lat !== null && s.lng !== null);
+  const next = openOnTap ? (placed.find((s) => !s.result.outcome) ?? placed.find((s) => s.result.outcome === "COME_BACK")) : undefined;
+  const pins: MapPin[] = placed.map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { opens: true } : {}), ...(s.id === next?.id ? { next: true } : {}) }));
   if (!pins.length) return null;
   return (
     <div className="no-print space-y-2">
-      <TurfMap pins={pins} className={`${className} w-full overflow-hidden rounded-[var(--radius-card)]`} label="Map of these stops (every stop is also in the list)" />
+      <TurfMap pins={pins} focus={next ? { lat: next.lat!, lng: next.lng! } : null} className={`${className} w-full overflow-hidden rounded-[var(--radius-card)]`} label="Map of these stops (every stop is also in the list)" />
       {pins.length < stops.length && <p className="text-hint">{pins.length} of {stops.length} stops are on the map. Every stop is in the list.</p>}
     </div>
   );

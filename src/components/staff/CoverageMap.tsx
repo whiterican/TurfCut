@@ -6,7 +6,7 @@ import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "mapli
 import { useFieldLive } from "@/components/staff/FieldLive";
 import { AssignThisTurfButton, useTurfPick } from "@/components/staff/TurfPick";
 import { fillOpacity, zoneFill, type ZoneSummary } from "@/lib/field-live";
-import { addHouses, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
+import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
 
 const token = (name: string, fallback: string) => (typeof document === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 
@@ -117,11 +117,12 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
         const fill = token("--map-fill", "#5a3b82");
         const styleLayers = m.getStyle().layers;
         const { underBlocks, overBuildings } = layerSlots(styleLayers);
-        // Every house as a block, under our outlines and dots (added before them, in the same slot).
-        void addHouses(m, styleLayers, overBuildings, () => !cancelled && map.current === m);
+
         m.addSource("cz", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
         m.addLayer({ id: "cz-fill", type: "fill", source: "cz", paint: { "fill-color": fill, "fill-opacity": ["get", "opacity"] } }, underBlocks);
         m.addLayer({ id: "cz-line", type: "line", source: "cz", paint: { "line-color": stroke, "line-width": ["case", ["get", "chosen"], 4, 2] } }, overBuildings);
+        // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
+        void addHouses(m as unknown as HouseMap, styleLayers, "cz-line", () => !cancelled && map.current === m);
         setReady(true);
       });
       map.current = m;

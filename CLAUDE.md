@@ -61,4 +61,7 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   monthly release in the file's address and takes old ones down, so the
   newest is looked up when a map opens; `HOUSES_FALLBACK_RELEASE` is used
   when that lookup fails and should be moved forward now and then. If the
-  houses can't be fetched the street map's own buildings stay.
+  houses can't be fetched the street map's own buildings stay. A map now
+  asks three outside hosts for map squares, by where it looks and with no
+  app data: `tiles.openfreemap.org`, `tiles.overturemaps.org` and
+  `stac.overturemaps.org` (the list of releases).

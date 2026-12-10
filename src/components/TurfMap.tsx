@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
-import { addHouses, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
+import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
 
 type Point = { lat: number; lng: number };
 export interface MapPin {
@@ -16,13 +16,15 @@ export interface MapPin {
   label: string;
   /** Tapping the pin tells the page (an OPEN_PIN_EVENT on the window, with the pin's id): a walkbook's stop opens its panel. */
   opens?: boolean;
+  /** The one to go to next: drawn larger, with a dark ring. */
+  next?: boolean;
 }
 
 /** Map colours follow the theme tokens (accent fill, link-coloured outline), read when drawing. */
 const token = (name: string, fallback: string) => (typeof document === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 const colors = () => ({ stroke: token("--link", "#5a3a8a"), fill: token("--map-fill", "#5a3b82"), ink: token("--ink", "#181e1a") });
 /** Zooms: a single point, a fitted shape at its closest, a job's city, the country. Buildings stand up from 14. */
-const Z = { point: 15.5, fit: 16.5, city: 11, country: 3 };
+const Z = { point: 15.5, fit: 16.5, focus: 17, city: 11, country: 3 };
 
 type Shape = { type: "Feature"; properties: Record<string, string | number | boolean>; geometry: { type: "Polygon"; coordinates: number[][][] } | { type: "LineString"; coordinates: number[][] } | { type: "Point"; coordinates: number[] } };
 const collection = (features: Shape[]) => ({ type: "FeatureCollection" as const, features });
@@ -58,6 +60,7 @@ export function TurfMap({
   dayTurfLabel = "Your turf today",
   className = "h-72",
   center = null,
+  focus = null,
   label,
   noun = "turf",
 }: {
@@ -80,6 +83,9 @@ export function TurfMap({
   className?: string;
   /** Where to look when there is nothing on the map yet (a job's city), instead of the whole country. */
   center?: { lat: number; lng: number } | null;
+  /** Open close on this point (a walkbook's next door) instead of fitting everything, and follow it when it changes.
+   *  An "All" button on the map then shows everything. */
+  focus?: { lat: number; lng: number } | null;
   /** The map's accessible name when it shows something other than a turf (a walkbook's stops). */
   label?: string;
   /** What is being drawn, in the controls' words: "turf" unless the map draws something else ("area"). */
@@ -132,6 +138,20 @@ export function TurfMap({
     if (centerLat !== null && centerLng !== null && map.current && emptyRef.current) map.current.jumpTo({ center: [centerLng, centerLat], zoom: Z.city });
   }, [centerLat, centerLng]);
   const [ready, setReady] = useState(false);
+  const focusRef = useRef(focus);
+  const focusLat = focus?.lat ?? null;
+  const focusLng = focus?.lng ?? null;
+  // The next door changed (the last one was recorded): the map moves on to it, keeping a closer zoom if the reader
+  // chose one. Not on opening: the map is made looking at it.
+  const followed = useRef(`${focusLat},${focusLng}`);
+  useEffect(() => {
+    focusRef.current = focusLat !== null && focusLng !== null ? { lat: focusLat, lng: focusLng } : null;
+    const key = `${focusLat},${focusLng}`;
+    if (followed.current === key) return;
+    followed.current = key;
+    const m = map.current;
+    if (m && focusLat !== null && focusLng !== null) m.easeTo({ center: [focusLng, focusLat], zoom: Math.max(m.getZoom(), Z.focus - 1), duration: 700 });
+  }, [focusLat, focusLng]);
   // The map's code or tiles can't load (no signal on a page saved offline).
   const [failed, setFailed] = useState(false);
   const modeRef = useRef(mode);
@@ -151,15 +171,17 @@ export function TurfMap({
         [Math.max(...initial.map((c) => c[0])), Math.max(...initial.map((c) => c[1]))],
       ];
       const view = editable || pickRef.current ? FLAT : TILT;
+      // Close on the next door, where houses can be told apart, rather than a far view of every door.
+      const near = focusRef.current;
       let m: GlMap;
       try {
         m = new gl.Map({
           container: el.current,
           style: STYLE,
           ...view,
-          center: initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
-          zoom: initial.length === 1 ? Z.point : centerRef.current ? Z.city : Z.country,
-          ...(initial.length > 1 ? { bounds: box(), fitBoundsOptions: { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, ...view } } : {}),
+          center: near ? [near.lng, near.lat] : initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
+          zoom: near ? Z.focus : initial.length === 1 ? Z.point : centerRef.current ? Z.city : Z.country,
+          ...(initial.length > 1 && !near ? { bounds: box(), fitBoundsOptions: { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, ...view } } : {}),
           maxPitch: 70,
           // The page scrolls under a wheel; the +/− buttons and a pinch zoom.
           scrollZoom: false,
@@ -218,8 +240,7 @@ export function TurfMap({
         const { stroke: STROKE, fill: FILL, ink: INK } = colors();
         const styleLayers = m.getStyle().layers;
         const { underBlocks, overBuildings } = layerSlots(styleLayers);
-        // Every house as a block, under our outlines and dots (added before them, in the same slot).
-        void addHouses(m, styleLayers, overBuildings, () => !cancelled && map.current === m);
+
         m.addSource("tc-shapes", { type: "geojson", data: collection([]) });
         m.addSource("tc-pins", { type: "geojson", data: collection([]) });
         m.addLayer({ id: "tc-fill", type: "fill", source: "tc-shapes", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": FILL, "fill-opacity": ["get", "opacity"] } }, underBlocks);
@@ -227,8 +248,10 @@ export function TurfMap({
         m.addLayer({ id: "tc-dash", type: "line", source: "tc-shapes", filter: ["all", ["!=", ["geometry-type"], "Point"], ["has", "dash"]], paint: { "line-color": ["case", ["has", "ink"], INK, STROKE], "line-width": 2, "line-dasharray": [3, 3] } }, overBuildings);
         // Dots sit flat to the screen and are drawn after the buildings, so a block in front never hides a door.
         m.addLayer({ id: "tc-corner", type: "circle", source: "tc-shapes", filter: ["has", "corner"], paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": STROKE, "circle-stroke-width": 2 } });
-        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", paint: { "circle-radius": 8, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
+        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", paint: { "circle-radius": ["case", ["get", "next"], 12, 8], "circle-color": ["get", "color"], "circle-stroke-color": ["case", ["get", "next"], INK, "#ffffff"], "circle-stroke-width": ["case", ["get", "next"], 3, 2] } });
         m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
+        // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
+        void addHouses(m as unknown as HouseMap, styleLayers, "tc-line", () => !cancelled && map.current === m);
         setReady(true);
       });
       map.current = m;
@@ -240,7 +263,8 @@ export function TurfMap({
         m.resize();
         if (!sized) {
           sized = true;
-          if (initial.length > 1) m.fitBounds(box(), { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, duration: 0, ...view });
+          if (near) m.jumpTo({ center: [near.lng, near.lat], zoom: Z.focus });
+          else if (initial.length > 1) m.fitBounds(box(), { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, duration: 0, ...view });
           else if (emptyRef.current && centerRef.current) m.jumpTo({ center: [centerRef.current.lng, centerRef.current.lat], zoom: Z.city });
         }
       });
@@ -287,13 +311,23 @@ export function TurfMap({
   useEffect(() => {
     const source = ready ? (map.current?.getSource("tc-pins") as GeoJSONSource | undefined) : undefined;
     if (!source) return;
-    source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
+    source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
   }, [ready, pins]);
 
   // Tilted or flat, by the button on the map.
   const tiltTo = (on: boolean) => {
     setTilted(on);
     map.current?.easeTo({ ...(on ? TILT : FLAT), duration: 500 });
+  };
+
+  // "All": every pin in the picture, from wherever the map is looking.
+  const showAll = () => {
+    const m = map.current;
+    if (!m || pins.length === 0) return;
+    const lngs = pins.map((p) => p.lng);
+    const lats = pins.map((p) => p.lat);
+    const on = m.getPitch() > 0;
+    m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: fitPadding(el.current, on, 32), maxZoom: Z.fit, pitch: m.getPitch(), bearing: m.getBearing(), duration: 700 });
   };
 
   const turfJson = toTurf(points);
@@ -311,6 +345,11 @@ export function TurfMap({
             <button type="button" className="turf-map-tilt" onClick={() => tiltTo(!tilted)}>
               {tilted ? "Flat" : "3D"}
               <span className="sr-only">{tilted ? ": look straight down" : ": tilt the map so buildings stand up"}</span>
+            </button>
+          )}
+          {ready && focus && pins.length > 1 && (
+            <button type="button" className="turf-map-tilt turf-map-all" onClick={showAll}>
+              All<span className="sr-only">: show every stop on the map</span>
             </button>
           )}
         </div>

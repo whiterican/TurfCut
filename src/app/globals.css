@@ -3461,6 +3461,209 @@ body {
   outline-offset: 2px;
 }
 
+/* ---- The worker's walkbook map, and the same map filling the screen ------ */
+.walk-map {
+  position: relative;
+}
+/* "Full map": the one way in, on the map itself, clear of its other buttons. */
+.walk-open {
+  position: absolute;
+  top: 0.625rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 9999px;
+  background: var(--shell-bg);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.5);
+}
+.walk-open:focus-visible,
+.walk-round:focus-visible,
+.walk-step:focus-visible,
+.walk-outcome:focus-visible,
+.walk-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Filling the screen: the map, then the door in hand. The map keeps its own
+   foot (its credit, the where-am-I button) because the card sits below it, not over it. */
+.walk-map[data-full] {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  /* Under the phone's clock, which is white: the same dark strip, of the same height, as the rest of the app. */
+  padding-top: var(--clock-strip);
+  background: var(--shell-bg);
+}
+.walk-map[data-full] :is(.no-print, .no-print > div, .no-print > div > div) {
+  height: 100%;
+}
+.walk-map[data-full] .turf-map {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.walk-map[data-full] > .no-print > .text-hint {
+  display: none;
+}
+/* The map's own buttons move down, clear of the close button and the count. */
+.walk-map[data-full] {
+  /* Where the close button and the count end, measured from the map's own top edge. */
+  --walk-under-top: calc(env(safe-area-inset-top) - var(--clock-strip) + 0.625rem + 2.75rem + 0.5rem);
+}
+.walk-map[data-full] .maplibregl-ctrl-top-left {
+  top: calc(var(--walk-under-top) - 0.625rem);
+}
+.walk-map[data-full] .turf-map-tilt:not(.turf-map-me, .turf-map-all) {
+  top: var(--walk-under-top);
+}
+.walk-map[data-full] .turf-map-all {
+  top: calc(var(--walk-under-top) + 2.75rem + 0.5rem);
+}
+.walk-top {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 0.625rem);
+  left: calc(env(safe-area-inset-left) + 0.625rem);
+  right: calc(env(safe-area-inset-right) + 0.625rem);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.walk-top > * {
+  pointer-events: auto;
+}
+.walk-round {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  background: var(--shell-bg);
+  color: #ffffff;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.5);
+}
+/* Doors with an outcome, of all: a short bar and the two numbers. */
+.walk-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 9999px;
+  background: var(--shell-bg);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.5);
+}
+.walk-count-bar {
+  width: 4.5rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.25);
+  overflow: hidden;
+}
+.walk-count-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #ffffff;
+  transition: width var(--dur-base) var(--ease-standard);
+}
+.walk-card {
+  position: relative;
+  z-index: 2;
+  margin-top: -1rem;
+  padding: 0.875rem calc(env(safe-area-inset-right) + 0.875rem) calc(env(safe-area-inset-bottom) + 0.875rem) calc(env(safe-area-inset-left) + 0.875rem);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 -10px 30px -18px rgb(0 0 0 / 0.45);
+}
+.walk-step {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  color: var(--fg);
+}
+.walk-step[aria-disabled="true"] {
+  opacity: 0.4;
+}
+/* One outcome: its colour, its glyph and its word. A tap saves it. */
+.walk-outcome {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 3rem;
+  min-width: 0;
+  padding: 0.25rem 0.5rem 0.25rem 0.375rem;
+  border-radius: 9999px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: left;
+}
+.walk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 9999px;
+  border: 2px solid var(--border);
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.walk-chip[aria-pressed="true"] {
+  border-color: var(--fg);
+  background: var(--surface-2);
+}
+/* The bars that sit over the page stand down while the map fills the screen. */
+html[data-walk-map] :is(.tabbar, .site-header) {
+  visibility: hidden;
+}
+@media (min-width: 64rem) {
+  /* A wide screen: the map takes the whole window and the card floats at its foot. */
+  .walk-map[data-full] {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .walk-map[data-full] .walk-card {
+    position: absolute;
+    bottom: 1.25rem;
+    left: 50%;
+    width: min(30rem, calc(100% - 2rem));
+    margin: 0;
+    padding: 0.875rem;
+    transform: translateX(-50%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+  }
+}
+/* The map's column on the page (sticky on a wide screen, so a layer of its own): lifted over the list beside it
+   while its map fills the screen. */
+.walk-host:has(.walk-map[data-full]) {
+  position: relative;
+  z-index: 110;
+}
+
 /* While typing a message, the keyboard covers the tab bar: hide it and let
    the composer sit on the keyboard. */
 @media (max-width: 47.99rem) and (pointer: coarse) {

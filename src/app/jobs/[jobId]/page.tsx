@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { canUse } from "@/lib/access";
+import { HiringTabs } from "@/components/staff/HiringTabs";
+import { hiringCounts } from "@/lib/invitations-data";
 import { ACCEPTED_STATUSES, inviteLapsed, offerLapsed, type EngagementStatus, type HiringSnapshot } from "@/lib/engagements";
 import { loadPipelineFacts } from "@/lib/engagements-data";
 import { EngagementHistory } from "@/components/EngagementHistory";
@@ -180,6 +182,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   if (isOwnOrg) {
     return (
       <RecordPage org head={head} aside={<JobFacts job={job} acceptedCount={acceptedCount} />} panelLabel="Job facts" tail={fullCard}>
+        {/* The job's own workspace nav (the hiring pages show it too), for anyone who can open those pages. */}
+        {canUse(session, "hiring", "read") && <HiringTabs jobId={job.id} current="job" counts={await hiringCounts(job.id, job.orgId)} />}
         <OrgPanel job={job} canHire={canUse(session, "hiring")} canEdit={canUse(session, "jobsEdit")} canSchedule={canUse(session, "scheduling")} canField={canUse(session, "field", "read")} canReadSettings={canUse(session, "orgSettings", "read")} userId={session.userId} />
         {job.description && <p className="lead">{job.description}</p>}
       </RecordPage>

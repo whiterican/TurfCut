@@ -2007,11 +2007,17 @@ body {
   .segmented-nav::-webkit-scrollbar {
     display: none;
   }
-  .segmented-nav > a {
+  /* Two classes, so it outranks `.segmented > a` by specificity and not only by coming after it. */
+  .segmented.segmented-nav > a {
     @apply shrink-0 gap-1.5 px-2.5 whitespace-nowrap sm:px-4;
   }
+  /* The track scrolls on a very narrow phone and would clip an outline drawn outside the segment. */
+  .segmented.segmented-nav > a:focus-visible {
+    outline-offset: -2px;
+  }
+  /* Full strength: a muted number on the muted track would not reach 4.5:1. The figure is set apart by its size. */
   .segmented-count {
-    @apply text-xs font-semibold tabular-nums opacity-70;
+    @apply text-xs font-semibold tabular-nums;
   }
   /* ---- Staff components (C1) ------------------------------------------ */
   .data-table-wrap {

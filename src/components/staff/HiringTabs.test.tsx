@@ -11,10 +11,11 @@ describe("one job's workspace navigation", () => {
     expect(html).toMatch(/<nav aria-label="This job" class="segmented segmented-nav">/);
     const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
     expect(hrefs).toEqual([`/jobs/${JOB}`, `/hiring/${JOB}/applicants`, `/hiring/${JOB}/matches`, `/hiring/${JOB}/invites`]);
-    const words = [...html.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]+>/g, " ").trim());
+    // What a screen reader reads is the text with the tags removed and nothing added: a real space before each count.
+    const words = [...html.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
     expect(words).toEqual(["Job", "Applicants 4", "Matches 2", "Invites 0"]);
-    expect(html).toMatch(/Applicants<span class="segmented-count">4<\/span>/);
-    expect(html).toMatch(/Invites<span class="segmented-count">0<\/span>/);
+    expect(html).toMatch(/Applicants <span class="segmented-count">4<\/span>/);
+    expect(html).toMatch(/Invites <span class="segmented-count">0<\/span>/);
   });
 
   it("marks only the current page, and the job page's segment has no count", () => {

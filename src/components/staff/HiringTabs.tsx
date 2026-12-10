@@ -28,7 +28,8 @@ export function HiringTabs({
       {tabs.map((t) => (
         <Link key={t.key} href={t.href} aria-current={t.key === current ? "page" : undefined}>
           {t.label}
-          {t.n !== undefined && <span className="segmented-count">{t.n}</span>}
+          {/* A real space, not only a CSS gap: a screen reader reads "Applicants 4", not "Applicants4". */}
+          {t.n !== undefined && <>{" "}<span className="segmented-count">{t.n}</span></>}
         </Link>
       ))}
     </nav>

@@ -2607,7 +2607,7 @@ COMMIT;
 --   * Job.activity: what the work is (the founder's eight activities).
 --   * Job.workMode: FIELD, or REMOTE / ONSITE for phone work.
 --
--- Job.type (PETITION / CANVASS) stays: it is how the work is counted.
+-- Job.type (PETITION / CANVASS, and PHONE from pb1-phone-banking.sql) stays: it is how the work is counted.
 -- Existing jobs are labelled from it and nothing else about them changes.
 --
 -- Only the two live activities can be stored. The check at the end is the

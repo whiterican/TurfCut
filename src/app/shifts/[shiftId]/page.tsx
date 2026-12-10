@@ -47,6 +47,7 @@ const EVENT_LABELS: Record<string, string> = {
   SIGNATURE_UNDONE: "Signature taken back",
   LOCATION_SHARING: "Area sharing",
   DOOR_KNOCK: "Doors logged",
+  CALL: "Calls logged",
   CONTACT: "Contacts logged",
   APP_COUNTS: "App totals entered",
   BATCH_COUNT: "Batch counted",
@@ -75,6 +76,7 @@ function eventDetail(type: string, payload: unknown): string {
       return `${p.packetId} · ${p.sheetsReturned} sheets · ${p.signatures} signatures claimed`;
     case "SIGNATURE_SUBMITTED":
     case "DOOR_KNOCK":
+    case "CALL":
     case "CONTACT":
       return `+${p.count ?? 1}${p.area ? " · area shared" : ""}`;
     case "LOCATION_SHARING":

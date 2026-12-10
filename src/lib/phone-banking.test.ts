@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { computeShiftPay } from "@/lib/pay";
 import { verifiedWork } from "@/lib/scorecard";
-import { shiftState, timelineProblem, workerAction, ENTERABLE, correctionAction, type FieldEvent, type ShiftFacts } from "@/lib/field-day";
+import { shiftState, timelineProblem, workerAction, ENTERABLE, correctionAction, CONVERSATIONS_OVER_CALLS, type FieldEvent, type ShiftFacts } from "@/lib/field-day";
 import { availableColumns, defaultColumns } from "@/lib/applicants";
 import { sharingFromRow, DEFAULT_SHARING } from "@/lib/sharing";
 import { JOB_TYPES, payParts, validateJob } from "@/lib/jobs";
@@ -23,7 +23,8 @@ const log = (unit: "signatures" | "doors" | "calls" | "contacts", count = 1) => 
 describe("phone banking: what a worker logs", () => {
   it("a phone shift logs calls made and conversations reached", () => {
     expect(workerAction(onShift(), log("calls", 12), at(30))).toEqual({ ok: true, event: { type: "CALL", payload: { count: 12 } } });
-    expect(workerAction(onShift(), log("contacts", 3), at(30))).toEqual({ ok: true, event: { type: "CONTACT", payload: { count: 3 } } });
+    const dialed = shift([ev("CHECK_IN", 0, { locationChecked: false }), ev("CALL", 10, { count: 12 })]);
+    expect(workerAction(dialed, log("contacts", 3), at(30))).toEqual({ ok: true, event: { type: "CONTACT", payload: { count: 3 } } });
   });
 
   it("a phone shift refuses doors and signatures; other shifts refuse calls", () => {
@@ -128,5 +129,30 @@ describe("phone banking stays off", () => {
   it("calls logged offline sync like any other count", () => {
     const clientId = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
     expect(readQueued({ clientId, at: T0.getTime(), action: { kind: "log", unit: "calls", count: 4 } })?.action).toEqual({ kind: "log", unit: "calls", count: 4 });
+  });
+});
+
+describe("phone banking: review fixes", () => {
+  it("a supervisor can correct a call's count and time", () => {
+    const s = shift([ev("CHECK_IN", 0), ev("CALL", 30, { count: 800 }), ev("CHECK_OUT", 120)]);
+    const r = correctionAction(s, { kind: "correct_event", eventId: "CALL-30", count: 80, at: at(40), reason: "Typo: 80 dials" }, "sup", at(200));
+    expect(r.ok).toBe(true);
+  });
+
+  it("conversations can't run ahead of the calls logged", () => {
+    expect(workerAction(onShift(), log("contacts", 500), at(30))).toEqual({ ok: false, reason: CONVERSATIONS_OVER_CALLS });
+    const dialed = shift([ev("CHECK_IN", 0, { locationChecked: false }), ev("CALL", 10, { count: 3 }), ev("CONTACT", 11, { count: 2 })]);
+    expect(workerAction(dialed, log("contacts", 1), at(30)).ok).toBe(true);
+    expect(workerAction(dialed, log("contacts", 2), at(30))).toEqual({ ok: false, reason: CONVERSATIONS_OVER_CALLS });
+    const s = { startsAt: T0, endsAt: at(240), workType: "PHONE" as const };
+    expect(timelineProblem([ev("CHECK_IN", 0), ev("CALL", 10, { count: 2 }), ev("CONTACT", 11, { count: 400 }), ev("CHECK_OUT", 120)], s)).toBe(CONVERSATIONS_OVER_CALLS);
+    const r = correctionAction(shift([ev("CHECK_IN", 0), ev("CALL", 10, { count: 2 }), ev("CONTACT", 11, { count: 1 }), ev("CHECK_OUT", 120)]), { kind: "correct_event", eventId: "CONTACT-11", count: 400, reason: "Recount from the call sheet" }, "sup", at(200));
+    expect(r).toEqual({ ok: false, reason: CONVERSATIONS_OVER_CALLS });
+    // Canvass contacts are not tied to calls.
+    expect(workerAction(onShift("CANVASS"), log("contacts", 5), at(30)).ok).toBe(true);
+  });
+
+  it("a unit named like an object property is refused, not thrown", () => {
+    for (const unit of ["constructor", "toString", "__proto__"]) expect(workerAction(onShift(), { kind: "log", unit: unit as never, count: 1 }, at(30))).toEqual({ ok: false, reason: "Pick what to log." });
   });
 });

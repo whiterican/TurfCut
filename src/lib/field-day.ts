@@ -444,6 +444,8 @@ const COUNTED_WORK: Record<"SIGNATURE_SUBMITTED" | "DOOR_KNOCK" | "CALL" | "CONT
 };
 const LOG_EVENT: Record<LogUnit, keyof typeof COUNTED_WORK> = { signatures: "SIGNATURE_SUBMITTED", doors: "DOOR_KNOCK", calls: "CALL", contacts: "CONTACT" };
 
+export const CONVERSATIONS_OVER_CALLS = "Conversations can't be more than calls made. Log the calls first.";
+
 /** Why this kind of work can't go on this shift, or null. */
 function wrongWork(type: keyof typeof COUNTED_WORK, workType: ShiftFacts["workType"]): string | null {
   if (COUNTED_WORK[type].includes(workType)) return null;
@@ -506,10 +508,12 @@ export function workerAction(s: ShiftFacts, a: WorkerAction, now: Date): Outcome
       if (!active) return no("Check in before logging work.");
       if (st.paused) return no("End your break before logging work.");
       if (!Number.isInteger(a.count) || a.count < 1 || a.count > 500) return no("Enter a count from 1 to 500.");
+      if (!Object.hasOwn(LOG_EVENT, a.unit)) return no("Pick what to log.");
       const type = LOG_EVENT[a.unit];
-      if (!type) return no("Pick what to log.");
       const wrong = wrongWork(type, s.workType);
       if (wrong) return no(wrong);
+      // Every conversation was a call: paid per conversation, the count can't run ahead of the dials logged.
+      if (s.workType === "PHONE" && type === "CONTACT" && st.contacts + a.count > st.calls) return no(CONVERSATIONS_OVER_CALLS);
       // The area rides along only while the worker shares it, snapped to its grid cell (whatever the phone sent).
       const area = a.unit === "signatures" && st.sharingArea ? snapArea(a.area) : null;
       return { ok: true, event: { type, payload: area ? { count: a.count, area } : { count: a.count } } };
@@ -688,6 +692,8 @@ export function timelineProblem(events: FieldEvent[], s: Pick<ShiftFacts, "start
   let paused = false;
   const out = new Set<string>();
   const held = new Set<string>();
+  let calls = 0;
+  let conversations = 0;
   for (const e of sorted) {
     const p = (e.payload ?? {}) as Record<string, unknown>;
     switch (e.type) {
@@ -719,6 +725,8 @@ export function timelineProblem(events: FieldEvent[], s: Pick<ShiftFacts, "start
         if (!intIn(p.count, 1, 500)) return "Counts are whole numbers from 1 to 500.";
         const wrong = wrongWork(e.type, s.workType);
         if (wrong) return wrong;
+        if (e.type === "CALL") calls += p.count as number;
+        if (e.type === "CONTACT") conversations += p.count as number;
         break;
       }
       // LOCATION_SHARING isn't checked here on purpose: it isn't work, and what staff see depends only on whether a
@@ -761,6 +769,8 @@ export function timelineProblem(events: FieldEvent[], s: Pick<ShiftFacts, "start
       }
     }
   }
+  // Phone banking: every conversation was a call (pay is per conversation, so it can't run ahead of the dials).
+  if (s.workType === "PHONE" && conversations > calls) return CONVERSATIONS_OVER_CALLS;
   return null;
 }
 

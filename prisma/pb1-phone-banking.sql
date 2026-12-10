@@ -1,8 +1,8 @@
 -- Turfcut PB1 migration — phone banking, switched off. Run BEFORE deploying
 -- the code that knows the value. Paste into the Supabase SQL editor. Safe to
 -- run again: the value is skipped when it already exists. Run it as its own
--- paste: it adds an enum value, which Postgres won't use in the same
--- transaction. Then re-run p3-sectors.sql (its trigger now names PHONE).
+-- paste: it adds an enum value. Then re-run p3-sectors.sql (its trigger now
+-- names PHONE; it compares the type as text, so the order isn't critical).
 -- (Fresh databases: supabase-manual-setup.sql already includes both.)
 --
 -- Change (approved by Caden, Dec 2026: "Approve, allow per-call pay", paid

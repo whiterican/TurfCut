@@ -57,8 +57,8 @@ export const AFFILIATIONS = ["nonpartisan", ...PARTIES] as const;
 
 /**
  * How a job's work is counted. JOB_TYPES is what the forms and filters offer; PHONE (phone banking: calls made and
- * conversations reached) is stored only once phone banking is live (PHONE_BANKING_LIVE below, and the database's
- * "Job_activity_live" check), so it is a type here before it is an option there.
+ * conversations reached) can't be stored until phone banking is switched on: no form offers it (JOB_TYPES),
+ * checkTaxonomy has no live phone activity, and the database's "Job_activity_live" check refuses it.
  */
 export type JobType = (typeof JOB_TYPES)[number]["value"] | "PHONE";
 export type CompensationMethod = (typeof COMPENSATION_METHODS)[number]["value"];
@@ -282,7 +282,7 @@ function parseJob(raw: Record<string, unknown>): { errors: Record<string, string
     payRateCents = null;
     if (rate !== "" && Number(rate) !== 0) errors.payRate = "A volunteer job has no pay rate. Leave it empty.";
     if (!volunteeringLive()) errors.compensationMethod = VOLUNTEERING_NOT_YET;
-    else if (type === "PETITION") errors.compensationMethod = "Volunteer jobs are door-to-door canvassing only for now.";
+    else if (type !== "CANVASS") errors.compensationMethod = "Volunteer jobs are door-to-door canvassing only for now.";
   } else if (!/^\d+(\.\d{1,2})?$/.test(rate) || Number(rate) <= 0 || Number(rate) > 10_000) {
     errors.payRate = "Enter the gross rate in dollars, e.g. 25 or 25.50.";
   } else payRateCents = Math.round(Number(rate) * 100);
@@ -693,7 +693,7 @@ export function publishBlockerList(f: PublishFacts, now: Date = new Date()): Pub
   if (isVolunteer(f.job.compensationMethod)) {
     // Unpaid by its nature, and door canvassing only (the database refuses both too: prisma/v1-volunteers.sql).
     if (f.job.payRateCents) job("A volunteer job has no pay rate. Remove it.", "payRate");
-    if (f.job.type === "PETITION") job("Volunteer jobs are door-to-door canvassing only for now.", "compensationMethod");
+    if (f.job.type !== "CANVASS") job("Volunteer jobs are door-to-door canvassing only for now.", "compensationMethod");
   } else if (!f.job.payRateCents || f.job.payRateCents <= 0) job("Set the gross pay rate.", "payRate");
   if (!f.job.headcount || f.job.headcount < 1) job("Set the headcount.", "headcount");
   if (!f.job.startsAt || !f.job.endsAt) job("Set the start and end dates.", "startsAt");
@@ -847,7 +847,7 @@ export function jobCardAnswers(job: {
 }) {
   const creds = jobCredentials(job);
   const contacts = readSupportContacts(job.supportContacts);
-  const unit = job.type === "PETITION" ? "signature" : "completed contact";
+  const unit = job.type === "PETITION" ? "signature" : job.type === "PHONE" ? "conversation" : "completed contact";
   return {
     who: job.orgName,
     paidFor: payText(job.compensationMethod, job.payRateCents),

@@ -6,7 +6,7 @@ import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "mapli
 import { useFieldLive } from "@/components/staff/FieldLive";
 import { AssignThisTurfButton, useTurfPick } from "@/components/staff/TurfPick";
 import { fillOpacity, zoneFill, type ZoneSummary } from "@/lib/field-live";
-import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
+import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
 
 const token = (name: string, fallback: string) => (typeof document === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 
@@ -65,6 +65,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
         m = new gl.Map({
           container: el.current,
           style: MAP_STYLE,
+          transformStyle: MAP_TRANSFORM,
           ...MAP_TILT,
           center: US_CENTER,
           zoom: 3,

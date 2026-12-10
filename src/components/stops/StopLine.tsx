@@ -1,4 +1,4 @@
-import { Navigation } from "lucide-react";
+import { GoTo } from "@/components/stops/GoTo";
 import { OutcomeChip } from "@/components/stops/Outcomes";
 import { answerWords, outcomeLook, UNVISITED_COLOR, UNVISITED_INK, type StopState } from "@/lib/stop-outcomes";
 
@@ -25,8 +25,6 @@ export interface StopView {
 
 export const streetOf = (s: StopView) => (s.purged ? `Stop ${s.stopNumber}` : `${s.line1}${s.unit ? `, ${s.unit}` : ""}`);
 export const placeOf = (s: StopView) => (s.purged ? "Address deleted" : `${s.city}, ${s.state} ${s.zip}`);
-/** The phone's own maps app, opened by the reader tapping it; the address goes nowhere until then. */
-export const directionsTo = (s: StopView) => `https://maps.apple.com/?q=${encodeURIComponent(`${s.line1}, ${placeOf(s)}`)}`;
 
 /** The stop's colour: its outcome's, or the book's own purple while it is still to do. */
 export const stopColor = (s: StopView) => (s.result.outcome ? outcomeLook(s.result.outcome).color : UNVISITED_COLOR);
@@ -56,18 +54,9 @@ export function StopFace({ stop, extra, waiting = false }: { stop: StopView; ext
   );
 }
 
+/** The arrow at the end of a stop's row: opens the ways to get there (Apple Maps, Google Maps, copy the address). */
 export function DirectionsLink({ stop }: { stop: StopView }) {
   // Nowhere to go once the address is deleted; keep the row's width so stops line up.
   if (stop.purged) return <span aria-hidden className="size-11 shrink-0" />;
-  return (
-    <a
-      href={directionsTo(stop)}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="no-print grid size-11 shrink-0 place-items-center rounded-full text-link hover:bg-surface-2 focus-visible:outline-2"
-      aria-label={`Directions to stop ${stop.stopNumber}, ${streetOf(stop)}`}
-    >
-      <Navigation aria-hidden className="size-5" />
-    </a>
-  );
+  return <GoTo stopNumber={stop.stopNumber} street={streetOf(stop)} place={placeOf(stop)} destination={`${stop.line1}, ${placeOf(stop)}`} />;
 }

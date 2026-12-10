@@ -8,7 +8,7 @@ const turfA = { type: "Polygon" as const, coordinates: [[[-73.9, 40.7], [-73.8, 
 const turfB = { type: "Polygon" as const, coordinates: [[[-74.1, 40.6], [-74.0, 40.6], [-74.0, 40.7], [-74.1, 40.6]]] as [number, number][][] };
 
 const st = (s: Partial<ShiftState> = {}): ShiftState => ({
-  cancelled: false, checkedInAt: null, checkedOutAt: null, paused: false, packetsOut: [], packetsReturned: [], packetsHeld: [], signatures: 0, doors: 0, contacts: 0, batchCounted: false, appCounts: null, closeout: null, atStaging: null, sharingArea: false, area: null, ...s,
+  cancelled: false, checkedInAt: null, checkedOutAt: null, paused: false, packetsOut: [], packetsReturned: [], packetsHeld: [], signatures: 0, doors: 0, calls: 0, contacts: 0, batchCounted: false, appCounts: null, closeout: null, atStaging: null, sharingArea: false, area: null, ...s,
 });
 
 const row = (id: string, o: Partial<LiveRow> & { s?: Partial<ShiftState> } = {}): LiveRow => {

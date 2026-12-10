@@ -38,7 +38,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ shiftId
         r = { kind: b.kind };
         break;
       case "log":
-        if (b.unit !== "signatures" && b.unit !== "doors" && b.unit !== "contacts") return Response.json({ error: "unit must be signatures, doors or contacts." }, { status: 400 });
+        if (b.unit !== "signatures" && b.unit !== "doors" && b.unit !== "calls" && b.unit !== "contacts") return Response.json({ error: "unit must be signatures, doors, calls or contacts." }, { status: 400 });
         r = { kind: "log", unit: b.unit, count: n(b.count) };
         break;
       case "share_area":

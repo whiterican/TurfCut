@@ -268,7 +268,8 @@ export function sharingFromRow(row: {
   credentialsAudience: ShareAudience;
   readReceipts: boolean;
   findable: boolean;
-  workTypes: WorkType[];
+  /** As stored (JobType[]). Only the types this page offers are kept; phone banking is not one yet. */
+  workTypes: readonly string[];
   homeArea: string | null;
   travelMiles: number | null;
 }): SharingChoices {
@@ -283,7 +284,7 @@ export function sharingFromRow(row: {
     },
     readReceipts: row.readReceipts,
     findable: row.findable,
-    workTypes: [...row.workTypes].sort(),
+    workTypes: row.workTypes.filter((t): t is WorkType => (WORK_TYPES as readonly string[]).includes(t)).sort(),
     homeArea: row.homeArea,
     travelMiles: row.travelMiles,
   };

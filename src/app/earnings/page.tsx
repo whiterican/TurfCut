@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireWorker } from "@/lib/worker-session";
 import { loadWorkerEarnings, type EarningShift } from "@/lib/pay-data";
 import { PayBadge } from "@/components/Moments";
-import { approvedPhrase, money, payoutReadiness, statusLabel, type PayoutReadiness } from "@/lib/pay";
+import { approvedPhrase, jobTotalsLine, money, payoutReadiness, statusLabel, type PayoutReadiness } from "@/lib/pay";
 import { StatusChip } from "@/components/StatusBadge";
 import { LocalTime } from "@/components/LocalTime";
 import { clockParts } from "@/lib/dispute-sla";
@@ -136,7 +136,7 @@ function ShiftRow({ s, orgName, payouts }: { s: EarningShift; orgName: string; p
       {s.canDispute && (
         <details className="group">
           <summary className="link cursor-pointer list-none text-xs font-semibold">
-            <span className="group-open:hidden">{s.disputes.length ? "Dispute again" : "Something wrong? Dispute this pay"}</span>
+            <span className="group-open:hidden">{s.disputes.length ? "Dispute again" : "Dispute this pay"}</span>
             <span className="hidden group-open:inline">Never mind</span>
           </summary>
           <div className="pt-3">
@@ -191,7 +191,7 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
               <span className="text-xs text-subtle">{c.orgName}</span>
             </div>
             <p className="text-muted-sm">
-              {money(c.totals.paid)} paid · {money(c.totals.onTheWay)} {approvedPhrase(payouts)} · {money(c.totals.awaiting)} awaiting approval
+              {jobTotalsLine(c.totals, payouts)}
               {c.totals.onTheWay > 0 && payouts === "setup" && (
                 <>
                   {" · "}

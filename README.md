@@ -150,6 +150,11 @@ exercise the locks, triggers and data rules, not the RLS policies.
    - Then `prisma/f2-location-sharing.sql` (the counter's opt-in "Share my
      area"), the same way: its own paste, before the build that records it,
      and no rolling back past it once a worker has turned sharing on.
+   - Then `prisma/pb1-phone-banking.sql` (phone banking, still switched
+     off), as its own paste because it adds an enum value, and then
+     `prisma/p3-sectors.sql` again (its trigger now names phone banking).
+     Both are safe to run again. Until it runs, nothing breaks: no build
+     sends PHONE to the database while phone banking is off.
    - Storage → New bucket **`campaign-media`**, set to **public**, with a
      file size limit of **2 MB** and allowed MIME types **image/png,
      image/jpeg**. Campaign avatars and header images go there. The app
@@ -456,7 +461,8 @@ and anywhere in `DATABASE_URL`, whatever `TURFCUT_DEMO_PROJECT_REF` says.
    `prisma/m10-roles.sql`, `prisma/p1-discovery.sql`,
    `prisma/p2-channels.sql`, `prisma/p2-threads.sql`,
    `prisma/p2-dm-mentions.sql`, `prisma/m10-roles.sql`,
-   `prisma/p2-channels.sql` (again, last on purpose), `prisma/p3-sectors.sql`.
+   `prisma/p2-channels.sql` (again, last on purpose), `prisma/pb1-phone-banking.sql`,
+   `prisma/p3-sectors.sql`.
    Don't run `npm run db:push` against it (some indexes and triggers exist
    only in the SQL files), and don't run the `m1-`…`m7-` upgrade files: they
    are for databases that predate the snapshot. The setup file creates the

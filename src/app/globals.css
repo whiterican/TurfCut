@@ -3642,7 +3642,7 @@ body {
   word-break: normal;
 }
 /* A short screen: pinching zooms, so the zoom buttons give their room to the map. */
-@media (max-height: 40rem) {
+@media (max-height: 40rem) and (pointer: coarse) {
   .walk-map[data-full] .maplibregl-ctrl-top-left {
     display: none;
   }

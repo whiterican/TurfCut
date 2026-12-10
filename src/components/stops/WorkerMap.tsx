@@ -151,6 +151,7 @@ export function WorkerMap({ userId, stops, className, name, record }: { userId: 
       if (card.current && !shell.current?.contains(document.activeElement)) card.current.focus({ preventScroll: true });
     });
     // Sent at once when there is signal; the list beside the map keeps trying when there isn't.
+    setProblem(null);
     void flush(userId).then((r) => {
       if (r.busy) return;
       setProblem(r.problem);
@@ -378,7 +379,7 @@ function DoorCard({
         <div className="flex flex-wrap items-center gap-2">
           {fields.map((f) =>
             f.kind === "bool" ? (
-              <button key={f.key} type="button" className="walk-chip" aria-pressed={!!flags[f.key]} onClick={() => setFlags({ ...flags, [f.key]: !flags[f.key] })}>
+              <button key={f.key} type="button" className="walk-chip" aria-pressed={!!flags[f.key]} onClick={() => !quiet() && setFlags({ ...flags, [f.key]: !flags[f.key] })}>
                 {flags[f.key] && <Check aria-hidden className="size-4" />}
                 {f.label}
               </button>

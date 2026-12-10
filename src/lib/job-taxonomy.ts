@@ -57,10 +57,12 @@ export const activityInfo = (id: WorkActivity): Activity | undefined => BY_ID.ge
 export const sectorLabel = (id: Sector): string => SECTORS.find((s) => s.id === id)?.label ?? id;
 
 /** The activity a counting type means, for a job written without one (the database does the same). */
-export const activityForType = (type: JobType): WorkActivity => (type === "PETITION" ? "PETITION_CIRCULATION" : "DOOR_CANVASSING");
+export const activityForType = (type: JobType): WorkActivity => (type === "PETITION" ? "PETITION_CIRCULATION" : type === "PHONE" ? "PHONE_BANKING" : "DOOR_CANVASSING");
 
 /** A job's activity: the one it names, else the one its type means. */
 export const activityOf = (job: { activity?: WorkActivity | null; type: JobType }): WorkActivity => job.activity ?? activityForType(job.type);
+
+const COUNTED_AS: Record<JobType, string> = { PETITION: "signatures", CANVASS: "doors", PHONE: "calls and conversations" };
 
 export type TaxonomyCheck = { ok: true } | { ok: false; reason: string };
 
@@ -77,6 +79,6 @@ export function checkTaxonomy(j: { sector: Sector; activity: WorkActivity; workM
   if (!a.live) return { ok: false, reason: `${a.label} isn't available yet.` };
   if (j.sector !== a.live.sector) return { ok: false, reason: a.sectors.includes(j.sector) ? `${a.label} isn't available for ${sectorLabel(j.sector).toLowerCase()} work yet.` : `${a.label} isn't ${sectorLabel(j.sector).toLowerCase()} work.` };
   if (j.workMode !== a.live.mode) return { ok: false, reason: `${a.label} is done ${WORK_MODE_LABELS[a.live.mode].toLowerCase()}.` };
-  if (j.type !== a.live.type) return { ok: false, reason: `${a.label} is counted as ${a.live.type === "PETITION" ? "signatures" : "doors"}.` };
+  if (j.type !== a.live.type) return { ok: false, reason: `${a.label} is counted as ${COUNTED_AS[a.live.type]}.` };
   return { ok: true };
 }

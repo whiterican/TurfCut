@@ -32,7 +32,8 @@ export type ApplicantColumn =
   | "showRate"
   | "shifts";
 
-type JobType = "PETITION" | "CANVASS";
+/** PHONE has no rate columns yet: its calls and conversations land with the phone-banking record slice. */
+type JobType = "PETITION" | "CANVASS" | "PHONE";
 
 const COLUMN_DEFS: Record<ApplicantColumn, { label: string; numeric?: boolean; types?: JobType[] }> = {
   applied: { label: "Applied" },
@@ -95,8 +96,8 @@ export function availableColumns(job: ApplicantJob): ApplicantColumn[] {
 }
 
 export function defaultColumns(job: ApplicantJob): ApplicantColumn[] {
-  const main = job.type === "PETITION" ? "signaturesPerActiveHour" : "doorsPerActiveHour";
-  const want: ApplicantColumn[] = ["applied", "free", "credentials", main, "showRate", "stage"];
+  const main: ApplicantColumn[] = job.type === "PETITION" ? ["signaturesPerActiveHour"] : job.type === "CANVASS" ? ["doorsPerActiveHour"] : [];
+  const want: ApplicantColumn[] = ["applied", "free", "credentials", ...main, "showRate", "stage"];
   const ok = availableColumns(job);
   return want.filter((c) => ok.includes(c));
 }

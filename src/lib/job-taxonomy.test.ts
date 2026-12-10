@@ -81,9 +81,10 @@ describe("sector, activity and place of work", () => {
   it("a job written without an activity gets the one its type means, here and in the database", () => {
     expect(activityForType("PETITION")).toBe("PETITION_CIRCULATION");
     expect(activityForType("CANVASS")).toBe("DOOR_CANVASSING");
+    expect(activityForType("PHONE")).toBe("PHONE_BANKING");
     expect(activityOf({ type: "CANVASS", activity: null })).toBe("DOOR_CANVASSING");
     expect(activityOf({ type: "PETITION" })).toBe("PETITION_CIRCULATION");
-    expect(sql).toMatch(/WHEN 'PETITION' THEN 'PETITION_CIRCULATION' ELSE 'DOOR_CANVASSING' END/);
+    expect(sql).toMatch(/WHEN 'PETITION' THEN 'PETITION_CIRCULATION' WHEN 'PHONE' THEN 'PHONE_BANKING' ELSE 'DOOR_CANVASSING' END/);
   });
 
   it("the category list people read covers every activity, and marks as built only what is live", () => {

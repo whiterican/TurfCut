@@ -47,6 +47,7 @@ const EVENT_LABELS: Record<string, string> = {
   SIGNATURE_UNDONE: "Signature taken back",
   LOCATION_SHARING: "Area sharing",
   DOOR_KNOCK: "Doors logged",
+  CALL: "Calls logged",
   CONTACT: "Contacts logged",
   APP_COUNTS: "App totals entered",
   BATCH_COUNT: "Batch counted",
@@ -75,6 +76,7 @@ function eventDetail(type: string, payload: unknown): string {
       return `${p.packetId} · ${p.sheetsReturned} sheets · ${p.signatures} signatures claimed`;
     case "SIGNATURE_SUBMITTED":
     case "DOOR_KNOCK":
+    case "CALL":
     case "CONTACT":
       return `+${p.count ?? 1}${p.area ? " · area shared" : ""}`;
     case "LOCATION_SHARING":
@@ -494,7 +496,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
               </ActionButton>
             )}
             {live && !petition && <p className="text-muted-sm">The worker is on shift. Review opens when they check out.</p>}
-            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} petition={petition} packetsOut={st.packetsOut} />}
+            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} workType={f.workType} packetsOut={st.packetsOut} />}
             <p className="text-hint">Every entry is permanent and records who made it. A later review, recount or correction supersedes an earlier one.</p>
           </div>
         </section>

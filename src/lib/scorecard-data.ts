@@ -10,15 +10,21 @@ import {
   type WorkType,
 } from "@/lib/scorecard";
 
+const SCORECARD_WORK_TYPES: WorkType[] = ["PETITION", "CANVASS"];
+
 /**
  * Loads every shift the worker was engaged on — with its work events,
  * validations, job type and jurisdiction state — as scorecard input. Reads
  * work_events and validations only, never ProfileMetric, so the numbers
  * can't drift from the ledger or be hand-edited.
+ *
+ * Petition and canvass shifts only. Phone banking has no scorecard measures
+ * yet (calls and conversations land with its record slice), so a phone shift
+ * is left out rather than counted as a canvass shift with no doors.
  */
 export async function loadScorecardShifts(workerId: string): Promise<ScorecardShift[]> {
   const shifts = await db().shift.findMany({
-    where: { engagement: { workerId } },
+    where: { engagement: { workerId, job: { type: { in: SCORECARD_WORK_TYPES } } } },
     select: {
       id: true,
       status: true,
@@ -52,7 +58,7 @@ export async function loadScorecardShifts(workerId: string): Promise<ScorecardSh
     id: s.id,
     engagementId: s.engagement.id,
     engagementStatus: s.engagement.status,
-    workType: s.engagement.job.type,
+    workType: s.engagement.job.type as WorkType, // narrowed by the where above
     state: s.engagement.job.jurisdiction.state,
     status: s.status,
     startsAt: s.startsAt,

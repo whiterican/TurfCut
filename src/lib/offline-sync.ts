@@ -90,7 +90,7 @@ export function readQueued(raw: unknown): QueuedAction | null {
       action = { kind: a.kind };
       break;
     case "log":
-      if (a.unit !== "signatures" && a.unit !== "doors" && a.unit !== "contacts") return null;
+      if (a.unit !== "signatures" && a.unit !== "doors" && a.unit !== "calls" && a.unit !== "contacts") return null;
       {
         // A malformed area is dropped, not the signature: the count matters more than where.
         const area = a.unit === "signatures" ? snapArea(a.area) : null;

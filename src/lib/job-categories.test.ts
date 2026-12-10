@@ -24,7 +24,7 @@ describe("job categories (data honesty: built / in development / planned)", () =
   });
 
   it("only live job types are built; a planned category is never a job type", () => {
-    const live = new Set(JOB_TYPES.map((t) => t.value));
+    const live = new Set<string>(JOB_TYPES.map((t) => t.value));
     for (const c of JOB_CATEGORIES) expect(c.status === "planned" ? c.type === undefined : live.has(c.type!)).toBe(true);
   });
 

@@ -2,10 +2,11 @@
 
 import { OPEN_PIN_EVENT } from "@/lib/map-events";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { LocateFixed } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
-import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
+import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
 
 type Point = { lat: number; lng: number };
 export interface MapPin {
@@ -65,6 +66,7 @@ export function TurfMap({
   className = "h-72",
   center = null,
   focus = null,
+  locate = false,
   label,
   noun = "turf",
 }: {
@@ -90,6 +92,12 @@ export function TurfMap({
   /** Open close on this point (a walkbook's next door) instead of fitting everything, and follow it when it changes.
    *  An "All" button on the map then shows everything. */
   focus?: { lat: number; lng: number } | null;
+  /**
+   * A button that shows where the reader is, as a dot on this map. The phone asks first; the position is drawn on
+   * this screen and its coordinates are never sent anywhere. The map moves to the dot only when the button is
+   * tapped (it then asks the map's hosts for those map squares, as any move of the map does).
+   */
+  locate?: boolean;
   /** The map's accessible name when it shows something other than a turf (a walkbook's stops). */
   label?: string;
   /** What is being drawn, in the controls' words: "turf" unless the map draws something else ("area"). */
@@ -186,6 +194,7 @@ export function TurfMap({
         m = new gl.Map({
           container: el.current,
           style: STYLE,
+          transformStyle: MAP_TRANSFORM,
           ...view,
           center: near ? [near.lng, near.lat] : initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
           zoom: near ? Z.focus : initial.length === 1 ? Z.point : centerRef.current ? Z.city : Z.country,
@@ -271,6 +280,11 @@ export function TurfMap({
           });
         }
         m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
+        // The reader's own dot (empty until they ask): dark with a soft ring, unlike any door's colour.
+        m.addSource("tc-me", { type: "geojson", data: collection([]) });
+        // Under the doors, so it never covers the number of the door they are standing at; its ring still shows round it.
+        m.addLayer({ id: "tc-me-ring", type: "circle", source: "tc-me", paint: { "circle-radius": 18, "circle-color": INK, "circle-opacity": 0.16 } }, "tc-pins");
+        m.addLayer({ id: "tc-me", type: "circle", source: "tc-me", paint: { "circle-radius": 6, "circle-color": INK, "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } }, "tc-pins");
         // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
         void addHouses(m as unknown as HouseMap, styleLayers, "tc-line", () => !cancelled && map.current === m);
         setReady(true);
@@ -336,6 +350,58 @@ export function TurfMap({
     source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next, ...(pin.mark ? { mark: pin.mark } : {}), ...(pin.markInk ? { ink: pin.markInk } : {}) }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
   }, [ready, pins]);
 
+  // Where the reader is, once they ask: watched by the phone, drawn here, sent nowhere.
+  const [me, setMe] = useState<"off" | "on" | "refused">("off");
+  const watch = useRef<number | null>(null);
+  const here = useRef<[number, number] | null>(null);
+  const meData = (at: [number, number] | null) => (map.current?.getSource("tc-me") as GeoJSONSource | undefined)?.setData(collection(at ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: at } }] : []));
+  const stopWatching = () => {
+    if (watch.current !== null) navigator.geolocation?.clearWatch(watch.current);
+    watch.current = null;
+  };
+  const goToMe = () => map.current?.easeTo({ center: here.current!, zoom: Math.max(map.current.getZoom(), 16), duration: 700 });
+  function startWatching() {
+    if (watch.current !== null || !navigator.geolocation) return;
+    watch.current = navigator.geolocation.watchPosition(
+      (p) => {
+        const first = !here.current;
+        here.current = [p.coords.longitude, p.coords.latitude];
+        meData(here.current);
+        setMe("on");
+        // Only the first fix moves the map (they just asked); after that the dot moves and the map stays put.
+        if (first) goToMe();
+      },
+      (err) => {
+        // Only a refusal ends it. No fix for a moment (indoors, between fixes) is routine: the watch carries on.
+        if (err.code !== err.PERMISSION_DENIED) return;
+        stopWatching();
+        here.current = null;
+        meData(null);
+        setMe("refused");
+      },
+      { enableHighAccuracy: true, maximumAge: 5000 }
+    );
+  }
+  function findMe() {
+    if (!navigator.geolocation) return setMe("refused");
+    if (here.current && watch.current !== null) return goToMe();
+    // A tap after a refusal asks again: they may have switched location on for the site since.
+    startWatching();
+  }
+  // The phone's GPS rests while the page is not looked at (a walkbook stays open all shift), and picks up again after.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stopWatching();
+      else if (here.current) startWatching();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopWatching();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Tilted or flat, by the button on the map.
   const tiltTo = (on: boolean) => {
     setTilted(on);
@@ -371,6 +437,12 @@ export function TurfMap({
             <button type="button" className="turf-map-tilt" onClick={() => tiltTo(!tilted)}>
               {tilted ? "Flat" : "3D"}
               <span className="sr-only">{tilted ? ": look straight down" : ": tilt the map so buildings stand up"}</span>
+            </button>
+          )}
+          {ready && locate && (
+            <button type="button" className="turf-map-tilt turf-map-me" onClick={findMe} data-refused={me === "refused" || undefined} data-on={me === "on" || undefined}>
+              <LocateFixed aria-hidden className="size-5" />
+              <span className="sr-only">{me === "refused" ? "Location is off for Turfcut on this phone. Tap to ask again" : "Show where I am"}</span>
             </button>
           )}
           {ready && focus && pins.length > 1 && (

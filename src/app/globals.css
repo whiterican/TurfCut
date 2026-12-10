@@ -1426,6 +1426,33 @@ body {
   .chip:has(input:disabled) {
     @apply cursor-not-allowed border-dashed text-subtle;
   }
+  /* The same switch as a button (role="switch", aria-checked), for forms where a checkbox would be reset when the
+     form is sent and its state travels in a hidden field instead. */
+  .switch-btn {
+    @apply relative inline-flex min-h-11 cursor-pointer items-center gap-3 pl-[3.25rem] text-left text-sm font-semibold text-fg;
+  }
+  .switch-btn::before {
+    content: "";
+    @apply absolute left-0 h-6 w-10 rounded-full border transition;
+    background: var(--border-strong);
+    border-color: var(--muted);
+  }
+  .switch-btn::after {
+    content: "";
+    @apply absolute left-[3px] size-[1.125rem] rounded-full transition;
+    background: var(--surface);
+  }
+  .switch-btn[aria-checked="true"]::before {
+    background: var(--switch-on);
+  }
+  .switch-btn[aria-checked="true"]::after {
+    transform: translateX(1rem);
+    background: var(--on-primary);
+  }
+  .switch-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
   /* On/off switch: a real checkbox (role="switch") drawn as a track + knob. */
   .toggle {
     @apply inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-fg;
@@ -1991,10 +2018,10 @@ body {
     @apply flex gap-1 rounded-[var(--radius-sm)] p-1;
     background: var(--surface-2);
   }
-  .segmented > a {
+  .segmented > :is(a, button) {
     @apply flex min-h-11 flex-1 items-center justify-center rounded-[var(--radius-xs)] px-3 text-sm font-semibold text-muted transition hover:text-fg;
   }
-  .segmented > a[aria-current] {
+  .segmented > :is(a[aria-current], button[aria-pressed="true"]) {
     background: var(--tab-active-bg);
     color: var(--tab-active-fg);
   }
@@ -4402,7 +4429,7 @@ html:has(.more-sheet[open])::view-transition {
   }
   /* Field mode is used outdoors and one-handed: every control is at least 48px
      tall (compact ones 44px), so a gloved or hurried thumb still lands. */
-  .sun :where(.btn, .btn-primary, .btn-secondary, .btn-ghost, .filter-chip, .row-link, .segmented > a, .field:not(textarea)) {
+  .sun :where(.btn, .btn-primary, .btn-secondary, .btn-ghost, .filter-chip, .row-link, .segmented > :is(a, button), .field:not(textarea)) {
     min-height: 3rem;
   }
   .sun .btn-sm {

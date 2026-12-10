@@ -521,11 +521,21 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   // Renumbering, each way it is done. Six stops, from the middle and from the end.
   const ids = async (id: string) => (await loadWalkbookForStaff(ORG, id))!.stops.map((x) => x.id);
   const numbered = async (id: string) => (await loadWalkbookForStaff(ORG, id))!.stops.every((x, k) => x.stopNumber === k + 1);
+  // Two books of `per` and `rows - per` stops, from one file. A cut evens its books out, so the uneven pair is made the
+  // way staff would make it: one book split where it should end, or (past 500 doors) two books, a split and a join.
   const pair = async (rows: number, per: number, street: string) => {
     const f = await importAddresses(owner, META, "address,city,state,zip\n" + Array.from({ length: rows }, (_, k) => `${k + 1} ${street},Denver,CO,80202`).join("\n") + "\n");
-    const two = f.ok && (await cutWalkbooks(owner, job.id, f.importId, String(per))).ok ? await p.walkbook.findMany({ where: { importId: f.importId }, orderBy: { number: "asc" }, select: { id: true } }) : [];
-    if (two.length !== 2) throw new Error(`the stage for ${street} isn't set`);
-    return [two[0].id, two[1].id] as const;
+    const made = f.ok && (await cutWalkbooks(owner, job.id, f.importId, "500")).ok ? await p.walkbook.findMany({ where: { importId: f.importId }, orderBy: { number: "asc" }, select: { id: true, _count: { select: { stops: true } } } }) : [];
+    const fail = () => new Error(`the stage for ${street} isn't set`);
+    if (made.length === 1) {
+      const cut = await splitWalkbook(owner, made[0].id, per);
+      if (!cut.ok) throw fail();
+      return [made[0].id, cut.newId] as const;
+    }
+    if (made.length !== 2) throw fail();
+    const cut = await splitWalkbook(owner, made[1].id, per - made[0]._count.stops);
+    if (!cut.ok || !(await joinWalkbooks(owner, made[0].id, made[1].id)).ok) throw fail();
+    return [made[0].id, cut.newId] as const;
   };
   const [six, sixTo] = await pair(8, 6, "Six St");
   const sixBefore = await ids(six);

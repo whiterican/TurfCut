@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { canUse } from "@/lib/access";
 import { HiringTabs } from "@/components/staff/HiringTabs";
+import { BackLink } from "@/components/staff/BackLink";
+import { pipeline } from "@/lib/hiring";
 import { hiringCounts } from "@/lib/invitations-data";
 import { ACCEPTED_STATUSES, inviteLapsed, offerLapsed, type EngagementStatus, type HiringSnapshot } from "@/lib/engagements";
 import { loadPipelineFacts } from "@/lib/engagements-data";
@@ -113,12 +115,16 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const saved = isWorker ? (await loadMarks(session.workerId!)).saved.has(job.id) : false;
   const head = (
     <>
-    <div className="job-photo-head">
-      <JobPhoto type={job.type} src={photo} sizes="(min-width: 48rem) 720px, 100vw" priority />
-      <JobHeadActions jobId={job.id} back="/jobs" saved={saved} canSave={isWorker} title={job.title} />
-    </div>
+    {/* The photograph is the worker's page; the organization manages the job, so it opens on the job, not a picture. */}
+    {!isOwnOrg && (
+      <div className="job-photo-head">
+        <JobPhoto type={job.type} src={photo} sizes="(min-width: 48rem) 720px, 100vw" priority />
+        <JobHeadActions jobId={job.id} back="/jobs" saved={saved} canSave={isWorker} title={job.title} />
+      </div>
+    )}
     {isOwnOrg ? (
       <Masthead
+        back={<BackLink href="/jobs">Jobs</BackLink>}
         className="job-head"
         eyebrow={`${jobDiscoveryLabel(job.type, job.campaignDisclosure)} · ${jobRulesLabel(job.geography, job.jurisdiction)}`}
         title={job.title}
@@ -572,19 +578,39 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canField, canReadS
   // The server refuses an offer while hiring is paused (hiringPausedReasons), so the applicants' rows don't show one.
   const hiringPaused = live ? hiringPausedReasons(job.org, job.jurisdiction, now) : [];
 
+  // Where the hiring stands, in the Pipeline's own figures (lib/hiring pipeline): nothing here is a score.
+  const stand = canHire && job.status !== "DRAFT"
+    ? pipeline([{ id: job.id, title: job.title, status: job.status === "PAUSED" ? "PAUSED" : "PUBLISHED", headcount: job.headcount, startsAt: job.startsAt }], engagements, now)[0]
+    : null;
+
   return (
     <>
+      {stand && (
+        <section aria-labelledby="job-hiring-heading">
+          <h2 id="job-hiring-heading" className="sr-only">Hiring at a glance</h2>
+          <dl className="summary-band">
+            <div><dt>{stand.applied === 1 ? "application waiting" : "applications waiting"}</dt><dd>{stand.applied}</dd></div>
+            <div><dt>{stand.offered === 1 ? "offer out" : "offers out"}</dt><dd>{stand.offered}</dd></div>
+            <div><dt>invited</dt><dd>{stand.invited}</dd></div>
+            <div><dt>working</dt><dd>{stand.engaged}</dd></div>
+            {stand.headcount !== null && <div><dt>filled</dt><dd>{stand.engaged + stand.completed} of {stand.headcount}</dd></div>}
+          </dl>
+        </section>
+      )}
       {job.status !== "DRAFT" && canEdit && (job.status !== "CLOSED" || changes.length > 0) && (
         <section className="section">
           <h2 className="section-title">Terms</h2>
           {job.status !== "CLOSED" && (
             <>
               <JobChangedNotice />
-              <p className="text-muted-sm">
-                Edits to a live job are recorded and everyone on it is told. After a change to the {materialText()}, hired workers may leave within{" "}
-                {RELEASE_HOURS} hours with no penalty.
-              </p>
-              <Link transitionTypes={["nav-forward"]} href={`/jobs/${job.id}/edit`} className="btn-secondary">Edit job</Link>
+              <Link transitionTypes={["nav-forward"]} href={`/jobs/${job.id}/edit`} className="btn-secondary w-fit">Edit job</Link>
+              <details className="text-muted-sm">
+                <summary className="cursor-pointer font-semibold text-fg">How edits to a live job work</summary>
+                <p className="mt-2">
+                  Edits to a live job are recorded and everyone on it is told. After a change to the {materialText()}, hired workers may leave within{" "}
+                  {RELEASE_HOURS} hours with no penalty.
+                </p>
+              </details>
             </>
           )}
           <ChangeList jobId={job.id} viewer="org" changes={changes} />
@@ -617,20 +643,6 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canField, canReadS
         </section>
       )}
 
-      {canEdit && (job.status === "PUBLISHED" || job.status === "PAUSED") && (
-        <section className="section">
-          <h2 className="section-title">Close this job</h2>
-          <p className="text-muted-sm">When you&apos;re done hiring. People already hired stay hired, and you can keep scheduling their shifts.</p>
-          <ActionButton
-            action={closeJobAction}
-            fields={{ jobId: job.id }}
-            label="Close job"
-            pendingLabel="Closing…"
-            variant="btn-secondary"
-            confirm={{ text: "Close this job? Nobody can apply or be invited afterwards. Open applications, offers and invitations end now, and each worker is told the job closed. It can't be reopened.", label: "Yes, close it" }}
-          />
-        </section>
-      )}
 
       {canHire && job.status !== "DRAFT" && (
         <section className="section">
@@ -692,6 +704,21 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canField, canReadS
           <h2 className="section-title">Walkbooks</h2>
           <p className="text-muted-sm">Address lists, cut into numbered walkbooks for the people hired here.</p>
           <Link href={`/jobs/${job.id}/walkbooks`} className="btn-secondary">Open walkbooks</Link>
+        </section>
+      )}
+      {/* Last, and quiet: ending the hiring is not what a manager does most. */}
+      {canEdit && (job.status === "PUBLISHED" || job.status === "PAUSED") && (
+        <section className="section">
+          <h2 className="section-title">Close this job</h2>
+          <p className="text-muted-sm">When you&apos;re done hiring. People already hired stay hired, and you can keep scheduling their shifts.</p>
+          <ActionButton
+            action={closeJobAction}
+            fields={{ jobId: job.id }}
+            label="Close job"
+            pendingLabel="Closing…"
+            variant="btn-secondary"
+            confirm={{ text: "Close this job? Nobody can apply or be invited afterwards. Open applications, offers and invitations end now, and each worker is told the job closed. It can't be reopened.", label: "Yes, close it" }}
+          />
         </section>
       )}
     </>

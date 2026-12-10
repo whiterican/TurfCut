@@ -148,6 +148,11 @@ describe("phone banking: review fixes", () => {
     expect(timelineProblem([ev("CHECK_IN", 0), ev("CALL", 10, { count: 2 }), ev("CONTACT", 11, { count: 400 }), ev("CHECK_OUT", 120)], s)).toBe(CONVERSATIONS_OVER_CALLS);
     const r = correctionAction(shift([ev("CHECK_IN", 0), ev("CALL", 10, { count: 2 }), ev("CONTACT", 11, { count: 1 }), ev("CHECK_OUT", 120)]), { kind: "correct_event", eventId: "CONTACT-11", count: 400, reason: "Recount from the call sheet" }, "sup", at(200));
     expect(r).toEqual({ ok: false, reason: CONVERSATIONS_OVER_CALLS });
+    // A supervisor's entries are judged on the shift's totals, not their order: a conversation timed before its call is fine.
+    expect(timelineProblem([ev("CHECK_IN", 0), ev("CONTACT", 9, { count: 1 }), ev("CALL", 10, { count: 1 }), ev("CHECK_OUT", 120)], s)).toBeNull();
+    // Lowering the calls below the conversations is refused: lower the conversations first.
+    const lower = correctionAction(shift([ev("CHECK_IN", 0), ev("CALL", 10, { count: 5 }), ev("CONTACT", 11, { count: 4 }), ev("CHECK_OUT", 120)]), { kind: "correct_event", eventId: "CALL-10", count: 3, reason: "Recount from the call sheet" }, "sup", at(200));
+    expect(lower).toEqual({ ok: false, reason: CONVERSATIONS_OVER_CALLS });
     // Canvass contacts are not tied to calls.
     expect(workerAction(onShift("CANVASS"), log("contacts", 5), at(30)).ok).toBe(true);
   });

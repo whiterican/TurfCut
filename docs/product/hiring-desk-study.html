@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TurfCut Hiring desk design study</title>
+<style>
+:root{color-scheme:light;--canvas:#eeeae3;--paper:#f8f5ee;--ink:#25221f;--mute:#675f58;--rule:#d6cec3;--frame:#261b30;--frame-text:#e8dded;--green:#185137;--soft:#e3ebdb;--amber:#865123}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.4 system-ui,-apple-system,sans-serif}button{font:inherit}
+.shell{min-height:100dvh;display:grid;grid-template-columns:215px 1fr}
+.rail{background:var(--frame);color:var(--frame-text);padding:30px 20px 26px;display:flex;flex-direction:column}
+.brand{font-weight:820;letter-spacing:-.06em;font-size:24px;display:flex;gap:11px;align-items:center;color:#fff}
+.brand-mark{height:25px;width:25px;display:inline-grid;place-items:center;background:#a6bf8f;color:var(--frame);border-radius:3px;font:bold 15px/1 Georgia}
+.org{margin:32px 0 30px;border-top:1px solid #52475a;border-bottom:1px solid #52475a;padding:14px 2px;font-size:13px;font-weight:700;display:flex;justify-content:space-between}
+.rail nav{display:grid;gap:4px}.rail nav div{border-radius:4px;padding:10px 12px;color:#d8cddd;font-size:14px}.rail nav .current{box-shadow:inset 2px 0 #b1c99d;background:#3b2e48;color:#fff;font-weight:700}
+.rail-label,.eyebrow{font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}.rail-label{color:#b6a7bd;margin:0 0 7px 12px}
+.rail-foot{margin-top:auto;color:#bdacc6;font-size:12px;padding:40px 9px 0}
+main{min-width:0;padding:35px 50px 48px;max-width:1240px;width:100%;margin:auto}
+.crumb{display:flex;align-items:center;gap:9px;color:var(--mute);font-size:12px}
+.crumb span+span::before{content:'/';color:#8d837b;margin-right:9px}
+.head{display:flex;justify-content:space-between;gap:18px;align-items:end;padding:22px 0 25px;border-bottom:1px solid #bfb4a8}
+h1{margin:0;font-weight:750;letter-spacing:-.075em;font-size:clamp(43px,5.5vw,76px);line-height:1}
+.subtitle{margin:12px 0 0;color:var(--mute);font-size:15px}
+.primary,.rowbutton{min-height:44px;padding:0 15px;white-space:nowrap;border-radius:5px;align-content:center;text-align:center;font-weight:700}
+.primary{background:var(--green);color:#fff;font-size:14px}.rowbutton{font-size:13px;border:1px solid #bcb5a9;color:var(--ink);min-height:38px}
+.desk{margin-top:24px;background:var(--paper);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.sectionhead{padding:20px 24px 14px;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:end;gap:14px}
+.kicker{color:var(--green);margin:0 0 4px;line-height:1.4}.sectionhead h2,.job-top h2{margin:0;font-weight:760;font-size:27px;line-height:1.15;letter-spacing:-.048em}
+.countnote{color:var(--mute);font:12px/1.3 system-ui;white-space:nowrap;margin:0 0 2px;font-variant-numeric:tabular-nums}
+.queue{padding:0;list-style:none;margin:0}
+.queue li{display:grid;grid-template-columns:minmax(90px,122px) minmax(140px,1fr) auto;align-items:center;gap:16px;padding:14px 24px;border-bottom:1px solid var(--rule);min-height:68px}
+.queue li:last-child{border-bottom:0}.bucket{font-size:12px;color:var(--mute);font-weight:650}.soon{color:var(--amber)}
+.name{font-size:15px;font-weight:740;margin:0 0 2px;line-height:1.3}.detail{font-size:12px;color:var(--mute);margin:0}
+.job-section{margin-top:28px}.job-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px}
+.select{font-size:12px;border:1px solid #bdb3a7;border-radius:4px;padding:7px 9px;color:var(--mute);white-space:nowrap}
+.table{border-top:1px solid #bfb4a8;width:100%;border-collapse:collapse;table-layout:fixed}
+.table th{color:var(--mute);text-align:left;padding:10px 6px;border-bottom:1px solid var(--rule);font-size:11px;letter-spacing:.065em;text-transform:uppercase}
+.table td{border-bottom:1px solid var(--rule);padding:12px 6px;vertical-align:middle;font-size:13px;font-variant-numeric:tabular-nums}
+.table th:first-child,.table td:first-child{width:48%;padding-left:0}.table th:last-child,.table td:last-child{text-align:right;padding-right:0}
+.table .short{color:var(--amber);font-weight:750}.table .ok{color:var(--green);font-weight:750}
+.table .link{color:#352b3c;font-weight:720}.table .link span{display:inline-block;width:6px;height:6px;border-right:1px solid #675572;border-top:1px solid #675572;transform:rotate(45deg);margin:0 2px 2px 3px}
+.note{color:var(--mute);font-size:11px;margin-top:22px}
+@media(max-width:760px){
+  .shell{display:block}.rail{display:flex;align-items:center;justify-content:space-between;flex-direction:row;padding:14px 17px}.brand{font-size:21px}.brand-mark{height:22px;width:22px}
+  .rail nav,.rail-label,.rail-foot{display:none}.org{padding:0;border:0;margin:0;gap:11px;font-size:12px}
+  main{padding:22px 17px 25px}.head{flex-wrap:wrap;gap:13px;padding:17px 0 17px}.subtitle{margin-top:8px;font-size:13px}.head .primary{min-height:44px;display:inline-grid;place-items:center}
+  .desk{margin-top:18px}.sectionhead{padding:15px 13px 10px}.sectionhead h2,.job-top h2{font-size:23px}.countnote{font-size:11px}
+  .queue li{grid-template-columns:1fr auto;gap:4px 8px;padding:10px 13px}.bucket{grid-column:1 / -1;font-size:11px}.rowbutton{min-height:44px;padding:0 9px;font-size:12px}
+  .name{font-size:14px}.detail{font-size:11px}.job-section{margin-top:22px}.table th:first-child,.table td:first-child{width:47%}.table .exceptions{display:none}
+}
+</style></head><body>
+<div class="shell">
+<aside class="rail" aria-label="Sample organization navigation">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">T</span>TurfCut</div>
+  <div class="org">Front Range Field <span aria-hidden="true">⌄</span></div>
+  <p class="rail-label">Workspace</p>
+  <nav aria-label="Sections"><div>Overview</div><div class="current" aria-current="page">Hiring</div><div>Field</div><div>Messages</div><div>Pay</div></nav>
+  <div class="rail-foot">DESIGN STUDY · SAMPLE DATA</div>
+</aside>
+<main>
+  <div class="crumb"><span>Front Range Field</span><span>Hiring</span></div>
+  <header class="head"><div><h1>Hiring desk</h1><p class="subtitle">Decide who’s next. Get crews ready for the field.</p></div><div class="primary">+ Create job</div></header>
+  <section class="desk" aria-labelledby="queue-title">
+    <div class="sectionhead"><div><div class="eyebrow kicker">01 / Decisions</div><h2 id="queue-title">Needs attention</h2></div><p class="countnote">3 jobs to act on</p></div>
+    <ul class="queue">
+      <li><div class="bucket soon">Starts tomorrow</div><div><p class="name">Lakewood weekend canvass</p><p class="detail">2 spots still open · 4 applications to review</p></div><div class="rowbutton">Review 4</div></li>
+      <li><div class="bucket">Offers out</div><div><p class="name">Denver district canvass</p><p class="detail">3 awaiting a response · next offer expires Friday</p></div><div class="rowbutton">See offers</div></li>
+      <li><div class="bucket">Applications</div><div><p class="name">Aurora relief crew</p><p class="detail">6 applications · starts in 5 days</p></div><div class="rowbutton">Review 6</div></li>
+    </ul>
+  </section>
+  <section class="job-section" aria-labelledby="job-title">
+    <div class="job-top"><div><div class="eyebrow kicker">02 / Staffing</div><h2 id="job-title">Open jobs</h2></div><div class="select">Soonest start ↓</div></div>
+    <table class="table"><thead><tr><th>Job</th><th>Staffed</th><th class="exceptions">Decisions</th><th>Next step</th></tr></thead>
+    <tbody>
+      <tr><td><p class="name">Lakewood weekend canvass</p><p class="detail">Lakewood, CO · Fri, Dec 11</p></td><td><span class="short">6 / 8</span></td><td class="exceptions">4 to review</td><td class="link">Applicants <span aria-hidden="true"></span></td></tr>
+      <tr><td><p class="name">Denver district canvass</p><p class="detail">Denver, CO · Sat, Dec 12</p></td><td>9 / 12</td><td class="exceptions">3 offers out</td><td class="link">Offers <span aria-hidden="true"></span></td></tr>
+      <tr><td><p class="name">Aurora relief crew</p><p class="detail">Aurora, CO · Tue, Dec 15</p></td><td>4 / 10</td><td class="exceptions">6 to review</td><td class="link">Applicants <span aria-hidden="true"></span></td></tr>
+      <tr><td><p class="name">South Broadway outreach</p><p class="detail">Englewood, CO · Sat, Dec 19</p></td><td><span class="ok">8 / 8</span></td><td class="exceptions">None</td><td class="link">Walkbooks <span aria-hidden="true"></span></td></tr>
+    </tbody></table>
+  </section>
+  <p class="note">Design study. Fictional jobs and example counts. Not a live TurfCut screen.</p>
+</main></div>
+</body></html>

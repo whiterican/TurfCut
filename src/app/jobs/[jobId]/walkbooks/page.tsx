@@ -268,11 +268,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                 <p className={`text-sm font-semibold ${i.purgedAt ? "text-muted" : "text-fg"}`}>
                   {i.purgedAt ? (
                     <>
-                      Data deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. Stops and outcomes remain.
+                      Deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. Stops and outcomes remain.
                     </>
                   ) : (
                     <>
-                      Data deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner
+                      Deletes <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner
                     </>
                   )}
                 </p>

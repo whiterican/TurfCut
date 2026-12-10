@@ -3,6 +3,12 @@
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+// Explicit window/download destinations stay native, just like modified clicks.
+function browserOwnsLink(link: Element): boolean {
+  const target = link.getAttribute("target");
+  return link.hasAttribute("download") || (!!target && target.toLowerCase() !== "_self");
+}
+
 /**
  * Opens a row in the inspector instead of its own page, on screens wide
  * enough to show one (redesign §4.3: from 1280 beside the organization
@@ -28,6 +34,7 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       const a = (ev.target as Element | null)?.closest?.("a[href]");
       const href = a?.getAttribute("href") ?? "";
       if (!a?.closest("[data-inspector-source]") || !href.startsWith(`${rowHref}/`)) return;
+      if (browserOwnsLink(a)) return;
       const id = href.slice(rowHref.length + 1).split(/[/?#]/)[0];
       if (!id) return;
       ev.preventDefault();
@@ -75,10 +82,10 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
     };
     const onClose = (ev: MouseEvent) => {
       if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-      if ((ev.target as Element | null)?.closest?.("[data-inspector-close]")) {
-        ev.preventDefault();
-        back();
-      }
+      const close = (ev.target as Element | null)?.closest?.("[data-inspector-close]");
+      if (!close || (close.matches("a[href]") && browserOwnsLink(close))) return;
+      ev.preventDefault();
+      back();
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("click", onClose, true);

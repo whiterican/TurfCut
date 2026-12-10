@@ -21,7 +21,6 @@ export async function loadMapGl() {
   // The library reads map squares in a background worker and looks for that file beside its own, which a bundled
   // app doesn't have: this hands it the copy the build puts out with the app's own files (same origin).
   if (!gl.getWorkerUrl()) gl.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
-  // The houses (below) come as one big file read a few squares at a time; this teaches the map to read it.
   // The houses (below) come as one big file read a few squares at a time; this teaches the map to read it. Started
   // here and not waited for: the map never waits on its houses.
   housesReader ??= import("pmtiles").then(
@@ -97,12 +96,12 @@ export interface HouseMap {
  * houses are on screen, and come back for good if the houses can't be fetched: the picture only ever gains
  * buildings. Never throws.
  */
-export async function addHouses(m: HouseMap, layers: { id: string; type: string }[], before: string, alive: () => boolean, set: Promise<string> = latestHouses()): Promise<void> {
+export async function addHouses(m: HouseMap, layers: { id: string; type: string }[], before: string, alive: () => boolean, set?: Promise<string>): Promise<void> {
   try {
     const own = layers.filter((l) => l.type === "fill-extrusion").map((l) => l.id);
     // A blank map (no signal) has nothing to stand houses on, and nothing to fetch them with.
     if (!own.length || !(await housesReader)) return;
-    const name = await set;
+    const name = await (set ?? latestHouses());
     // The app's own layers are on the map by now; without the one to go under, houses would cover its outlines.
     if (!alive() || m.getSource("tc-houses") || !m.getLayer(before)) return;
     let shown = false;
@@ -123,9 +122,10 @@ export async function addHouses(m: HouseMap, layers: { id: string; type: string 
     m.on("sourcedata", ((e: HouseEvent) => {
       if (over || e.sourceId !== "tc-houses" || !e.isSourceLoaded || !alive()) return;
       failed = 0;
-      // Zoomed out, no house has been asked for yet (they stand from HOUSES_FROM): the map's own buildings stay
-      // until houses are really there to take their place.
-      if (shown || m.getZoom() < HOUSES_FROM) return;
+      // Only once a square of houses has really come (`tile`), at a zoom where they stand: zoomed out, or on the
+      // very frame the map zooms in, the source says "loaded" with nothing asked for yet, and the map's own
+      // buildings must stay until houses are there to take their place.
+      if (shown || !e.tile || m.getZoom() < HOUSES_FROM) return;
       shown = true;
       show(false);
     }) as (e: never) => void);

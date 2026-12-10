@@ -139,6 +139,7 @@ export function TurfMap({
   }, [centerLat, centerLng]);
   const [ready, setReady] = useState(false);
   const focusRef = useRef(focus);
+  const showAllRef = useRef(() => {});
   const focusLat = focus?.lat ?? null;
   const focusLng = focus?.lng ?? null;
   // The next door changed (the last one was recorded): the map moves on to it, keeping a closer zoom if the reader
@@ -150,7 +151,10 @@ export function TurfMap({
     if (followed.current === key) return;
     followed.current = key;
     const m = map.current;
-    if (m && focusLat !== null && focusLng !== null) m.easeTo({ center: [focusLng, focusLat], zoom: Math.max(m.getZoom(), Z.focus - 1), duration: 700 });
+    if (!m) return;
+    if (focusLat !== null && focusLng !== null) m.easeTo({ center: [focusLng, focusLat], zoom: Math.max(m.getZoom(), Z.focus - 1), duration: 700 });
+    // The last door was recorded: back out to every door.
+    else showAllRef.current();
   }, [focusLat, focusLng]);
   // The map's code or tiles can't load (no signal on a page saved offline).
   const [failed, setFailed] = useState(false);
@@ -248,7 +252,7 @@ export function TurfMap({
         m.addLayer({ id: "tc-dash", type: "line", source: "tc-shapes", filter: ["all", ["!=", ["geometry-type"], "Point"], ["has", "dash"]], paint: { "line-color": ["case", ["has", "ink"], INK, STROKE], "line-width": 2, "line-dasharray": [3, 3] } }, overBuildings);
         // Dots sit flat to the screen and are drawn after the buildings, so a block in front never hides a door.
         m.addLayer({ id: "tc-corner", type: "circle", source: "tc-shapes", filter: ["has", "corner"], paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": STROKE, "circle-stroke-width": 2 } });
-        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", paint: { "circle-radius": ["case", ["get", "next"], 12, 8], "circle-color": ["get", "color"], "circle-stroke-color": ["case", ["get", "next"], INK, "#ffffff"], "circle-stroke-width": ["case", ["get", "next"], 3, 2] } });
+        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", paint: { "circle-radius": ["case", ["==", ["get", "next"], true], 12, 8], "circle-color": ["get", "color"], "circle-stroke-color": ["case", ["==", ["get", "next"], true], INK, "#ffffff"], "circle-stroke-width": ["case", ["==", ["get", "next"], true], 3, 2] } });
         m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
         // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
         void addHouses(m as unknown as HouseMap, styleLayers, "tc-line", () => !cancelled && map.current === m);
@@ -263,7 +267,8 @@ export function TurfMap({
         m.resize();
         if (!sized) {
           sized = true;
-          if (near) m.jumpTo({ center: [near.lng, near.lat], zoom: Z.focus });
+          const to = focusRef.current;
+          if (to) m.jumpTo({ center: [to.lng, to.lat], zoom: Z.focus });
           else if (initial.length > 1) m.fitBounds(box(), { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, duration: 0, ...view });
           else if (emptyRef.current && centerRef.current) m.jumpTo({ center: [centerRef.current.lng, centerRef.current.lat], zoom: Z.city });
         }
@@ -329,6 +334,10 @@ export function TurfMap({
     const on = m.getPitch() > 0;
     m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: fitPadding(el.current, on, 32), maxZoom: Z.fit, pitch: m.getPitch(), bearing: m.getBearing(), duration: 700 });
   };
+
+  useEffect(() => {
+    showAllRef.current = showAll;
+  });
 
   const turfJson = toTurf(points);
 

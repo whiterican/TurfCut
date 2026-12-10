@@ -38,11 +38,9 @@ export function WalkbookStops({ stops, record }: { stops: StopView[]; record?: {
 export const hasMapPoints = (stops: StopView[]) => stops.some((s) => s.lat !== null && s.lng !== null);
 
 /** The stops whose file gave a point, on a map, each pin in its stop's colour. Renders nothing when none have one. */
-export function WalkbookMap({ stops, className = "h-64", openOnTap = false }: { stops: StopView[]; className?: string; /** The worker's own book: tapping a pin opens that stop's panel in the list. */ openOnTap?: boolean }) {
-  // The worker's own map opens close on the door to knock next (the first in walking order with nothing recorded,
-  // then the first to come back to) and moves on as doors are recorded. With every door settled it shows them all.
+export function WalkbookMap({ stops, className = "h-64", openOnTap = false, nextId = null }: { stops: StopView[]; className?: string; /** The worker's own book: tapping a pin opens that stop's panel in the list. */ openOnTap?: boolean; /** The door to knock next (components/stops/WorkerMap): the map opens close on it, rings its dot and follows it. Not on the map: no ring, and the map shows every door. */ nextId?: string | null }) {
   const placed = stops.filter((s) => s.lat !== null && s.lng !== null);
-  const next = openOnTap ? (placed.find((s) => !s.result.outcome) ?? placed.find((s) => s.result.outcome === "COME_BACK")) : undefined;
+  const next = nextId ? placed.find((s) => s.id === nextId) : undefined;
   const pins: MapPin[] = placed.map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { opens: true } : {}), ...(s.id === next?.id ? { next: true } : {}) }));
   if (!pins.length) return null;
   return (

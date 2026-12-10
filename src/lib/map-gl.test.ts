@@ -93,7 +93,7 @@ describe("addHouses", () => {
     };
     return { m: m as unknown as HouseMap, added, hidden, layers, fire: (t: string, e: object) => handlers[t]?.forEach((f) => f(e)), setZoom: (z: number) => void (zoom = z), hasSource: () => source };
   };
-  const loaded = { sourceId: "tc-houses", isSourceLoaded: true };
+  const loaded = { sourceId: "tc-houses", isSourceLoaded: true, tile: {} };
   beforeEach(async () => void (await loadMapGl()));
 
   it("puts every house layer under the app's first outline, so a turf's edge is never behind a house", async () => {
@@ -117,7 +117,9 @@ describe("addHouses", () => {
     f.fire("sourcedata", loaded);
     expect(f.hidden.size).toBe(0);
     f.setZoom(15);
-    f.fire("sourcedata", { sourceId: "other", isSourceLoaded: true });
+    f.fire("sourcedata", { sourceId: "other", isSourceLoaded: true, tile: {} });
+    // The frame the map zooms in: "loaded", with no square of houses asked for yet.
+    f.fire("sourcedata", { sourceId: "tc-houses", isSourceLoaded: true });
     expect(f.hidden.size).toBe(0);
     f.fire("sourcedata", loaded);
     expect(f.hidden.get("building-3d")).toBe("none");

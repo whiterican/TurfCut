@@ -143,9 +143,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                       <Link href={`/jobs/${job.id}/walkbooks/${b.id}`} className="flex min-h-11 items-center font-bold text-fg underline-offset-2 hover:underline">
                         {b.name}
                       </Link>
-                      <p className="text-muted-sm">
-                        {b.stops} {b.stops === 1 ? "stop" : "stops"}
-                      </p>
+                      {/* The bar's own line says how many stops ("0 of 8 settled"). */}
                       <ProgressBar progress={b.progress} />
                       <p className={`text-sm font-semibold ${b.holder ? (b.holder.stillHired ? "text-success-msg" : "text-danger-msg") : "text-muted"}`}>
                         {b.holder ? (
@@ -262,17 +260,19 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               <li key={i.id} className="card space-y-1">
                 <p className="font-bold text-fg">{i.fileName}</p>
                 <p className="text-muted-sm">
-                  Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} of {i.rowCount.toLocaleString("en-US")} rows kept
-                  {!i.expired && !i.purgedAt && <> · {i.unassigned.toLocaleString("en-US")} not yet on this job&apos;s walkbooks</>}
+                  Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} {i.keptCount === 1 ? "address" : "addresses"}
+                  {/* Rows left out are said only when there are some; so are doors still to cut. */}
+                  {i.keptCount !== i.rowCount && <> of {i.rowCount.toLocaleString("en-US")} rows</>}
+                  {!i.expired && !i.purgedAt && i.unassigned > 0 && <> · {i.unassigned.toLocaleString("en-US")} not on a walkbook here yet</>}
                 </p>
                 <p className={`text-sm font-semibold ${i.purgedAt ? "text-muted" : "text-fg"}`}>
                   {i.purgedAt ? (
                     <>
-                      The file&apos;s data (addresses, record IDs and the other columns) deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. The stops and outcomes remain, and each book keeps the street names in its name.
+                      Deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. Stops and outcomes remain.
                     </>
                   ) : (
                     <>
-                      Its data is deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner.
+                      {i.expired ? "Due for deletion since" : "Deletes"} <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />{!i.expired && ", or sooner"}
                     </>
                   )}
                 </p>
@@ -318,10 +318,10 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                   <ActionButton
                     action={deleteFileDataAction}
                     fields={{ importId: i.id, jobId: job.id }}
-                    label="Delete this file's data now"
+                    label="Delete data now"
                     pendingLabel="Deleting…"
                     variant="btn-secondary"
-                    ariaLabel={`Delete the data of ${i.fileName} now`}
+                    ariaLabel={`Delete data now: ${i.fileName}`}
                     confirm={{ text: "The addresses, record IDs and other columns of this file are deleted for good. Walkbooks already cut keep their stops, outcomes and names, but lose their addresses, and importing the file again won't put them back: it would add its doors as new stops. This can't be undone.", label: "Delete them now" }}
                   />
                 )}

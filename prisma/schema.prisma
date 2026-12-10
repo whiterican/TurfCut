@@ -1351,6 +1351,7 @@ enum NotificationKind {
   ORG_APPROVED
   ORG_APPROVAL_REVOKED
   ORG_JOBS_FROZEN // M10.3: a jurisdiction rule change or a withdrawn approval froze some of the organization's jobs
+  WALKBOOK_ASSIGNED // W6: to the worker, about their engagement: staff handed them a walkbook on that job
 }
 
 /// C3.5: an in-app notice for one person about one engagement. readAt is the
@@ -1690,7 +1691,7 @@ model ImportedAddress {
   city           String
   state          String // two letters
   zip            String // five digits
-  lat            Float? // only when the file supplied it; there is no geocoder
+  lat            Float? // from the file, or from the Census geocoder when staff ask for map points (never for Arizona)
   lng            Float?
   /// The source system's own id for the row (Ecanvasser Contact ID, VanID), so a return file can be matched.
   sourceRecordId String?

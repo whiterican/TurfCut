@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UNVISITED_COLOR, UNVISITED_INK, answerWords, fieldsFor, latestByStop, OUTCOME_KINDS, OUTCOMES, outcomeLook, progressOf, settledPercent, UNVISITED, validateOutcome } from "@/lib/stop-outcomes";
+import { UNVISITED_COLOR, UNVISITED_INK, answerWords, fieldsFor, latestByStop, OUTCOME_KINDS, OUTCOMES, outcomeLook, progressOf, progressWords, settledPercent, UNVISITED, validateOutcome } from "@/lib/stop-outcomes";
 
 describe("the color code", () => {
   it("has a word, a hint, a glyph and a colour for every outcome, and no two share a colour", () => {
@@ -90,6 +90,12 @@ describe("state and progress", () => {
     expect(p.byKind.DONE).toBe(2);
     expect(settledPercent(p)).toBe(60);
     expect(settledPercent(progressOf([]))).toBe(0);
+  });
+  it("says progress in a sentence, naming the doors still worth a visit", () => {
+    const st = (outcome: "COME_BACK" | "DONE" | "NOT_HOME" | "DO_NOT_KNOCK") => ({ outcome, answers: {} });
+    expect(progressWords(progressOf([UNVISITED, st("DONE")]))).toBe("1 of 2 settled");
+    expect(progressWords(progressOf([st("COME_BACK"), st("NOT_HOME"), st("NOT_HOME"), st("DO_NOT_KNOCK"), st("DONE")]))).toBe("4 of 5 settled (2 not home, 1 don't knock) · 1 to come back to");
+    expect(progressWords(progressOf([]))).toBe("0 of 0 settled");
   });
 });
 

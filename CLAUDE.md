@@ -49,3 +49,19 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   Don't delete it.
 - Vercel's free plan allows 100 deployments a day across both projects, and
   each push to a PR branch uses two. Batch pushes.
+- Maps are MapLibre over OpenFreeMap (`src/lib/map-gl.ts`): free, no key,
+  buildings stand up when tilted. The library's background worker file is
+  handed over by URL there (`setWorkerUrl`); without it the map stays blank
+  under Turbopack. A tall building hides anything drawn before the map's
+  own building layer, so outlines go after it (`layerSlots`). Maps where a
+  tap draws or places a point open flat.
+- The houses on the map are Overture Maps' buildings (`addHouses` in
+  `src/lib/map-gl.ts`), read through the `pmtiles` package: OpenStreetMap
+  alone is missing most houses in many US suburbs. Overture names each
+  monthly release in the file's address and takes old ones down, so the
+  newest is looked up when a map opens; `HOUSES_FALLBACK_RELEASE` is used
+  when that lookup fails and should be moved forward now and then. If the
+  houses can't be fetched the street map's own buildings stay. A map now
+  asks three outside hosts for map squares, by where it looks and with no
+  app data: `tiles.openfreemap.org`, `tiles.overturemaps.org` and
+  `stac.overturemaps.org` (the list of releases).

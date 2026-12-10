@@ -14,6 +14,8 @@ databases):
 1. `prisma/w1-walkbooks.sql`
 2. `prisma/w2-stop-outcomes.sql`
 3. `prisma/w5-polls.sql`
+4. `prisma/w6-walkbook-notice.sql` (a notice type; run it before the code
+   that hands out walkbooks deploys, or hand-overs fail until it is run)
 
 `w1-walkbooks.sql` already includes the keep-every-column and purge changes and
 also upgrades a database that ran its first version. Add `CRON_SECRET` to the
@@ -203,6 +205,40 @@ the organization deletes the job's data. Schema approved.
 | Polling | `src/lib/poll.ts`, `src/lib/poll-data.ts`, `src/components/staff/PollSetup.tsx`, `src/components/stops/{PollFields,WorkerPollForm,StaffPollForm,PollConsole}.tsx`, `prisma/w5-polls.sql` |
 | Screens | `src/components/stops/`, `src/components/staff/Walkbook*.tsx`, `src/components/WalkbookStops.tsx` |
 | Acceptance checks | `tests/acceptance/w1-walkbooks.ts`, `w2-stop-outcomes.ts`, `w3-console.ts`, `w5-polls.ts` (`run.sh w1 w2 w3 w5`) |
+
+## Recording with no signal
+
+A worker's Save never waits for the network. The door goes to a list on the
+phone first (`src/lib/stop-outbox.ts`, localStorage, per signed-in user) and is
+sent from there to `POST /api/walkbooks/outcomes`, up to 25 doors a request:
+at once when there is signal, and again when the phone comes back online, when
+the walkbooks page, Today or a shift page is opened, and every 20 seconds while
+any wait on the walkbooks page.
+
+- **What the phone keeps:** the stop's id, the outcome and the three fields.
+  Never an address or anything else of the walkbook. Cleared on sign-out
+  (which warns first if doors are still waiting).
+- **On screen:** the door takes its new colour at once, with "Waiting to send";
+  a line above the list counts what waits and has "Send now".
+- **Same rules as a live tap:** each door goes through `recordStopOutcome`.
+  The worker must hold the book when the door arrives; the id is made on the
+  phone and records once however often it is sent; a refusal comes back with
+  its reason and stays on the door until dismissed.
+- **Only the last word for a door is kept:** a new Save of a stop replaces
+  whatever the phone held for it. The same thing saved twice (a double tap) is
+  one door.
+- **A door refused after the book was taken back** has no stop left to show
+  it: the walkbooks page says so at its top until dismissed.
+- **The time recorded is the server's,** when the door arrives, in the order
+  the phone recorded them. A door knocked at 2 pm with no signal and sent at
+  4 pm reads 4 pm.
+- **The page itself is not saved for offline use:** the walkbook has to be open
+  already. If the phone reloads the page with no signal the list is gone until
+  signal returns; the waiting doors are still kept and are sent then.
+- **Polls need signal:** a poll is asked at a door the server has as Done, so
+  its form opens once that door has been sent.
+- The progress bar and the map follow the server, so they catch up when the
+  doors are sent.
 
 ## Known limits
 

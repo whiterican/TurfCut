@@ -16,6 +16,15 @@ import {
   splitHouseNumber,
   validateImportMeta,
   walkOrder,
+  handOutPlan,
+  stranded,
+  takeBackWords,
+  handOutWords,
+  HAND_OUT_AT_ONCE,
+  walkOrderByMap,
+  CALIFORNIA_POLL_NOTICE,
+  POLL_NOTICE_STATES,
+  pollNoticeStates,
 } from "@/lib/walkbooks";
 
 describe("parseCsv", () => {
@@ -408,3 +417,107 @@ describe("final review: headers", () => {
     if (!r.ok) expect(r.reason).toMatch(/columns/);
   });
 });
+
+describe("the California poll notice", () => {
+  it("is called for by California addresses and by no other state today", () => {
+    expect(pollNoticeStates(["CO", "CA", "AZ"])).toEqual(["CA"]);
+    expect(pollNoticeStates(["AZ", "NH", "CO"])).toEqual([]);
+    expect(POLL_NOTICE_STATES).toEqual(["CA"]);
+  });
+  it("names the rule, what it bars and that it is not legal advice; a file reports its states for it", () => {
+    expect(CALIFORNIA_POLL_NOTICE).toMatch(/§§ 19003 and 19004/);
+    expect(CALIFORNIA_POLL_NOTICE).toMatch(/survey of voters' opinions/);
+    expect(CALIFORNIA_POLL_NOTICE).toMatch(/not legal advice/);
+    const r = readAddressFile("address,city,state,zip\n1 Main St,Fresno,CA,93701\n2 Oak St,Denver,CO,80203\n");
+    expect(r.ok && pollNoticeStates(r.file.states)).toEqual(["CA"]);
+  });
+});
+
+describe("walking order with map points", () => {
+  const at = (id: string, line1: string, lat: number | null, lng: number | null) => ({ id, line1, unit: null, zip: "80203", lat, lng });
+  // Three parallel streets west to east: Ash (west), Zed (middle), Birch (east). The alphabet would walk Ash, Birch, Zed.
+  const grid = [at("a1", "1 Ash St", 39.74, -104.99), at("a3", "3 Ash St", 39.741, -104.99), at("b1", "1 Birch St", 39.74, -104.97), at("b2", "2 Birch St", 39.741, -104.97), at("z1", "1 Zed St", 39.74, -104.98), at("z3", "3 Zed St", 39.741, -104.98)];
+  it("walks the street beside the last one, not the next in the alphabet, each street in its own house order", () => {
+    expect(walkOrderByMap(grid).map((x) => x.id)).toEqual(["a1", "a3", "z1", "z3", "b1", "b2"]);
+    expect(walkOrder(grid).map((x) => x.id)).toEqual(["a1", "a3", "b1", "b2", "z1", "z3"]);
+  });
+  it("is the same whatever order the file was in, and keeps every stop exactly once", () => {
+    const again = walkOrderByMap([...grid].reverse());
+    expect(again.map((x) => x.id)).toEqual(["a1", "a3", "z1", "z3", "b1", "b2"]);
+    expect(new Set(again.map((x) => x.id)).size).toBe(grid.length);
+  });
+  it("puts a street with no point last, and falls back to the street names when too few stops have points", () => {
+    const withBlank = [...grid, at("m1", "1 Maple St", null, null)];
+    expect(walkOrderByMap(withBlank).map((x) => x.id)).toEqual(["a1", "a3", "z1", "z3", "b1", "b2", "m1"]);
+    const sparse = [at("a1", "1 Ash St", 39.74, -104.99), at("b1", "1 Birch St", null, null), at("z1", "1 Zed St", null, null)];
+    expect(walkOrderByMap(sparse).map((x) => x.id)).toEqual(["a1", "b1", "z1"]);
+    expect(walkOrderByMap([])).toEqual([]);
+  });
+  it("keeps one street together when two spellings of another sort as the same", () => {
+    const mixed = [at("p5", "5 01st St", 39.74, -104.99), at("q7", "7 1st St", 39.75, -104.95), at("p9", "9 01st St", 39.741, -104.99)];
+    const ids = walkOrderByMap(mixed).map((x) => x.id);
+    expect(Math.abs(ids.indexOf("p5") - ids.indexOf("p9"))).toBe(1);
+  });
+});
+
+describe("books stuck with someone who left", () => {
+  const b = (n: number, holder: null | boolean) => ({ number: n, holder: holder === null ? null : { engagementId: `e${n}`, stillHired: holder } });
+  it("are the ones whose holder is no longer hired, lowest number first, capped", () => {
+    expect(stranded([b(3, false), b(1, true), b(2, null), b(4, false)]).map((x) => x.number)).toEqual([3, 4]);
+    expect(stranded([b(2, false), b(1, false)], 1).map((x) => x.number)).toEqual([1]);
+    expect(stranded([b(1, true), b(2, null)])).toEqual([]);
+  });
+  it("the take-back says the rule and how many, and to press again at the cap", () => {
+    expect(takeBackWords(1)).toBe("Every walkbook held by someone no longer hired on this job comes back (1 right now), so it can be handed out again. Recorded doors stay.");
+    expect(takeBackWords(7)).toMatch(/\(7 right now\)/);
+    expect(takeBackWords(HAND_OUT_AT_ONCE)).toMatch(/\(the first 50\).*Press again for any left\.$/);
+    expect(takeBackWords(0)).toBe("");
+  });
+});
+
+describe("handing out the rest", () => {
+  const b = (n: number, holder: string | null) => ({ id: `b${n}`, number: n, holder: holder ? { engagementId: holder } : null });
+  const h = (id: string) => ({ engagementId: id });
+  it("gives unheld books, lowest number first, one each to hired workers holding none, in the order they joined", () => {
+    const plan = handOutPlan([b(3, null), b(1, "e1"), b(2, null), b(4, null)], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[2, "e2"], [3, "e3"]]);
+  });
+  it("with more free workers than books, the first to join get them; a holder who is no longer hired keeps the book", () => {
+    const plan = handOutPlan([b(1, null), b(2, "gone")], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[1, "e1"]]);
+  });
+  it("never plans a book whose addresses are deleted: there is nowhere to walk to", () => {
+    const plan = handOutPlan([{ ...b(1, null), addressesGone: true }, b(2, null), { ...b(3, null), addressesGone: false }], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[2, "e1"], [3, "e2"]]);
+  });
+  it("gives at most 50 a press, and the words say exactly what will happen", () => {
+    const many = handOutPlan(Array.from({ length: 80 }, (_, i) => b(i + 1, null)), Array.from({ length: 80 }, (_, i) => h(`e${i}`)));
+    expect(many).toHaveLength(HAND_OUT_AT_ONCE);
+    const named = (n: number) => Array.from({ length: n }, (_, i) => ({ book: { number: i + 2 }, to: { name: `W${i}` } }));
+    expect(handOutWords(named(1))).toBe("Book 2 goes to W0. You can take it back.");
+    expect(handOutWords(named(2))).toBe("Books 2, 3 go, one each, to the first 2 hired workers who hold none, in the order they joined this job: 2 to W0; 3 to W1. You can take any of them back.");
+    expect(handOutWords(named(50))).toBe("50 books, the lowest numbers nobody holds that still have addresses (2 to 51), go one each to the first 50 hired workers who hold none, in the order they joined this job. You can take any of them back. Press again for any left.");
+    expect(handOutWords(named(7))).not.toMatch(/Press again/);
+  });
+  it("is empty when every book is held or nobody is free", () => {
+    expect(handOutPlan([b(1, "e1")], [h("e1"), h("e2")])).toEqual([]);
+    expect(handOutPlan([b(1, null)], [])).toEqual([]);
+    expect(handOutPlan([b(1, "e1"), b(2, null)], [h("e1")])).toEqual([]);
+  });
+});
+
+describe("cutting inside a drawn area", () => {
+  it("the choice travels in a hidden field that follows the state, never a checkbox a sent form resets", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/staff/WalkbookCut.tsx", "utf8");
+    expect(src).toMatch(/<input type="hidden" name="inArea" value=\{inArea \? "on" : ""\} \/>/);
+    // The file too: a select is reset the same way, and the cut must go to the file whose dots are on the map.
+    expect(src).toMatch(/<input type="hidden" name="importId" value=\{chosen\?\.id \?\? ""\} \/>/);
+    expect(src).not.toMatch(/<select[^>]*name=/);
+    expect(src).not.toMatch(/type="checkbox"/);
+    const action = readFileSync("src/app/jobs/[jobId]/walkbooks/actions.ts", "utf8");
+    // Ticked with nothing drawn is refused before any cut.
+    expect(action).toMatch(/if \(area === ""\) return \{ ok: false/);
+  });
+});
+

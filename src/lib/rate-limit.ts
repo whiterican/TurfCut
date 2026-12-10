@@ -57,6 +57,12 @@ export const LIMITS = {
   "walkbook-export-denied": { max: 20, windowMs: 60 * 60_000 },
   /** Stop outcomes and poll saves per worker per minute (W2, W5): every one is a row that is never deleted, so a script can't mint them without end. A fast canvasser is a few a minute. */
   "stop-record": { max: 60, windowMs: 60_000 },
+  /** Batches of doors a phone sends per worker per minute (W2: up to 25 doors each, saved while there was no signal). A phone retries; a script floods. */
+  "stop-sync": { max: 12, windowMs: 60_000 },
+  /** Counts of homes in a drawn area per organization per minute (each asks the Census Bureau's service). */
+  census: { max: 20, windowMs: 60_000 },
+  /** Requests to place a file's addresses on the map per organization per hour (each sends up to 1,000 addresses to the Census geocoder). */
+  "census-geocode": { max: 40, windowMs: 60 * 60_000 },
   /** Address files per organization per day (W1): each is up to 2 MB read and stored. */
   "address-file": { max: 40, windowMs: 24 * 60 * 60_000 },
 } as const satisfies Record<string, Limit>;
@@ -178,7 +184,7 @@ const store = () => (shared ??= postgresStore());
  * per-connection sign-in limit: the per-address limit still applies, and
  * otherwise anyone keeping an instance busy could block every sign-in on it.
  */
-const FAIL_OPEN: ReadonlySet<LimitName> = new Set(["sync", "stop-record"]);
+const FAIL_OPEN: ReadonlySet<LimitName> = new Set(["sync", "stop-record", "stop-sync"]);
 function failOpen(name: LimitName, e: unknown): boolean {
   if (FAIL_OPEN.has(name) || isDatabaseUnreachable(e)) return true;
   return (e as { code?: unknown })?.code === "P2024" && name === "login";

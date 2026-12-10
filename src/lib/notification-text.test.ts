@@ -33,3 +33,10 @@ describe("notification words", () => {
     expect(orgNoticeText("PAYOUT_SENT")).toBeNull();
   });
 });
+
+describe("a walkbook handed over", () => {
+  it("tells the worker which organization and job, leads to their walkbooks, and names no address", () => {
+    const n = notificationText("WALKBOOK_ASSIGNED", { id: "e", jobId: "j", status: "ACTIVE", wasOffer: false, worker: { displayName: "Sam" }, job: { title: "Parks canvass", org: { name: "Civic Works" } } }, "worker");
+    expect(n).toEqual({ text: "Civic Works handed you a walkbook for Parks canvass.", href: "/walkbooks" });
+  });
+});

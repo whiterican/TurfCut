@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, importAddresses, purgeOwnImport } from "@/lib/walkbooks-data";
-import { MAX_FILE_BYTES } from "@/lib/walkbooks";
+import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, moveStop, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { HAND_OUT_AT_ONCE, MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
 import type { ActionState } from "@/app/jobs/actions";
@@ -47,12 +47,16 @@ export async function importAddressesAction(_prev: WalkbookFormState, fd: FormDa
 
 export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData): Promise<WalkbookFormState> {
   const actor = await staff();
-  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook")));
+  // "Only doors inside an area I draw": the map's drawing travels as text. Ticked with nothing drawn is a mistake, never a whole-file cut.
+  const area = fd.get("inArea") === "on" ? str(fd, "turfArea") : null;
+  if (area === "") return { ok: false, message: "Draw the area first: tap the map at three or more corners.", errors: {} };
+  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area));
   if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
   changed(r.jobId);
   const repeats = r.repeats ? ` ${r.repeats.toLocaleString("en-US")} ${r.repeats === 1 ? "address was" : "addresses were"} already on this job's walkbooks and left out.` : "";
-  return { ok: true, message: `Cut ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "stop" : "stops"} into ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"}.${repeats}`, errors: {} };
+  const left = r.left ? ` ${r.left.toLocaleString("en-US")} outside the area or without a map point ${r.left === 1 ? "is" : "are"} left for a later cut.` : "";
+  return { ok: true, message: `Cut ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "stop" : "stops"} into ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"}.${repeats}${left}`, errors: {} };
 }
 
 export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -65,6 +69,64 @@ export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Pr
   return { ok: true, message: !r.changed ? "No change." : engagementId ? "Handed over. It's on their phone now." : "Taken back. Nobody holds it now." };
 }
 
+/** Every book held by someone no longer hired on the job comes back, so it can be handed out again. */
+export async function takeBackLeftAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook take-back", () => takeBackFromLeft(actor, str(fd, "jobId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  const n = `${r.taken} ${r.taken === 1 ? "walkbook" : "walkbooks"}`;
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was left as it was" : "were left as they were"}: things changed while this ran.` : "";
+  const more = r.taken + r.skipped >= HAND_OUT_AT_ONCE ? " Press again for any left." : "";
+  if (r.stopped) return { ok: false, message: `${r.taken ? `Took back ${n}, then stopped` : "Nothing taken back"}: ${r.stopped}${meanwhile}` };
+  return { ok: true, message: `${r.taken ? `Took back ${n}.` : "No change."}${meanwhile}${more}` };
+}
+
+/** One walkbook becomes two: the stops after the chosen one move to a new book. Only a book nobody holds. */
+export async function splitWalkbookAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook split", () => splitWalkbook(actor, str(fd, "walkbookId"), str(fd, "after")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  return { ok: true, message: `Split. ${r.moved} ${r.moved === 1 ? "stop is" : "stops are"} now Book ${r.newNumber}.` };
+}
+
+/** Another walkbook's stops onto the end of this one. */
+export async function joinWalkbooksAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook join", () => joinWalkbooks(actor, str(fd, "walkbookId"), str(fd, "fromId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  return { ok: true, message: `Joined. Book ${r.fromNumber}'s ${r.moved} ${r.moved === 1 ? "stop is" : "stops are"} now at the end of this walkbook (${r.total} in all).` };
+}
+
+/** One stop to the end of another walkbook. */
+export async function moveStopAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook stop move", () => moveStop(actor, str(fd, "walkbookId"), str(fd, "stopId"), str(fd, "toId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  changed(r.jobId);
+  return { ok: true, message: `Moved. It is now stop ${r.toStopNumber} of Book ${r.toNumber}.` };
+}
+
+/** The unheld books, one each, to the hired workers who hold none, in the order they joined the job. */
+export async function handOutRestAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const r = await orTryAgain("walkbook hand-out", () => handOutRest(actor, str(fd, "jobId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  // Always: a press that only skipped or stopped still means the page's plan was out of date.
+  changed(r.jobId);
+  const n = `${r.given} ${r.given === 1 ? "walkbook" : "walkbooks"}`;
+  const meanwhile = r.skipped ? ` ${r.skipped} ${r.skipped === 1 ? "was" : "were"} left as ${r.skipped === 1 ? "it was" : "they were"}: things changed while this ran.` : "";
+  if (r.stopped) return { ok: false, message: `${r.given ? `Handed out ${n}, then stopped` : "Nothing handed out"}: ${r.stopped}${meanwhile}` };
+  return { ok: true, message: `${r.given ? `Handed out ${n}. Each is on its worker's phone now.` : "No change."}${meanwhile}` };
+}
+
 /** The organization deletes a file's names and addresses now, instead of waiting for the 30 days. Stops, outcomes and poll answers stay. */
 export async function deleteFileDataAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const actor = await staff();
@@ -75,4 +137,23 @@ export async function deleteFileDataAction(_prev: ActionState, fd: FormData): Pr
   if (UUID_RE.test(jobId)) revalidatePath(`/jobs/${jobId}/walkbooks`, "layout");
   revalidatePath("/walkbooks");
   return { ok: true, message: r.already ? "Already deleted." : `Deleted ${r.addresses.toLocaleString("en-US")} ${r.addresses === 1 ? "address" : "addresses"} and everything stored with them.` };
+}
+
+/**
+ * Map points for a file's addresses that have none, from the Census Bureau's geocoder: up to 1,000 a press, in file
+ * order. Street, city, state and ZIP are sent; never a name or another column, and never an Arizona address.
+ */
+export async function geocodeFileAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const actor = await staff();
+  const verdict = await check("census-geocode", actor.orgId);
+  if (verdict !== "ok") return { ok: false, message: verdict === "limited" ? "That's a lot of requests this hour. Try again later." : TRY_AGAIN };
+  const r = await orTryAgain("file geocode", () => geocodeImport(actor, str(fd, "importId")));
+  if (!r) return { ok: false, message: TRY_AGAIN };
+  if (!r.ok) return { ok: false, message: r.reason };
+  const jobId = str(fd, "jobId").toLowerCase();
+  if (UUID_RE.test(jobId)) revalidatePath(`/jobs/${jobId}/walkbooks`, "layout");
+  revalidatePath("/walkbooks");
+  const n = (x: number) => x.toLocaleString("en-US");
+  if (r.placed === 0 && r.unplaced === 0) return { ok: true, message: r.skippedStates ? "Nothing to place: the rest are Arizona addresses, which aren't sent." : "Every address already has a map point." };
+  return { ok: true, message: `Placed ${n(r.placed)}${r.unplaced ? `; ${n(r.unplaced)} couldn't be found` : ""}.${r.left ? ` ${n(r.left)} more to go: press again.` : ""}` };
 }

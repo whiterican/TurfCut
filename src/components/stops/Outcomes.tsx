@@ -1,5 +1,5 @@
 import { Ban, Check, DoorClosed, RotateCcw, Truck, X, type LucideIcon } from "lucide-react";
-import { OUTCOMES, outcomeLook, UNVISITED_COLOR, type OutcomeKind, type Progress } from "@/lib/stop-outcomes";
+import { OUTCOMES, outcomeLook, progressWords, UNVISITED_COLOR, type OutcomeKind, type Progress } from "@/lib/stop-outcomes";
 
 const GLYPH: Record<string, LucideIcon> = { check: Check, rotate: RotateCcw, door: DoorClosed, ban: Ban, x: X, truck: Truck };
 
@@ -57,7 +57,7 @@ const ORDER: OutcomeKind[] = ["DONE", "NOT_HOME", "REFUSED", "MOVED_VACANT", "DO
 /** A book's progress as a segmented bar, with the sentence that says the same thing. */
 export function ProgressBar({ progress, label = true }: { progress: Progress; label?: boolean }) {
   const parts = ORDER.filter((k) => progress.byKind[k] > 0);
-  const text = `${progress.settled} of ${progress.total} settled${progress.byKind.COME_BACK ? ` · ${progress.byKind.COME_BACK} to come back to` : ""}${progress.byKind.DO_NOT_KNOCK ? ` · ${progress.byKind.DO_NOT_KNOCK} don't knock` : ""}`;
+  const text = progressWords(progress);
   return (
     <div className="space-y-1.5">
       <div role="img" aria-label={text} className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-surface-2">

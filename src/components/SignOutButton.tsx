@@ -1,6 +1,7 @@
 "use client";
 
 import { clearUser, unsentCount } from "@/lib/offline-queue";
+import { clearStopOutbox, unsentStops } from "@/lib/stop-outbox";
 import { forgetSavedPages } from "@/components/OfflineBrief";
 import { LogOut } from "lucide-react";
 
@@ -12,12 +13,13 @@ import { LogOut } from "lucide-react";
  */
 export function SignOutButton({ action, userId }: { action: () => Promise<void>; userId: string }) {
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    const waiting = unsentCount(userId);
+    const waiting = unsentCount(userId) + unsentStops(userId);
     if (waiting && !confirm(`${waiting} field ${waiting === 1 ? "entry hasn't" : "entries haven't"} synced yet. Signing out deletes ${waiting === 1 ? "it" : "them"} from this phone. Sign out anyway?`)) {
       e.preventDefault();
       return;
     }
     clearUser(userId);
+    clearStopOutbox(userId);
     forgetSavedPages();
     if ("caches" in window) void caches.keys().then((ks) => ks.filter((k) => k.startsWith("turfcut-")).forEach((k) => void caches.delete(k)));
   }

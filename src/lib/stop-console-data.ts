@@ -25,6 +25,7 @@ const stopsOf = (jobId: string) => Prisma.sql`
   FROM "public"."WalkbookStop" s
   JOIN "public"."Walkbook" w ON w."id" = s."walkbookId" AND w."jobId" = ${jobId}::uuid
   LEFT JOIN "public"."ImportedAddress" ia ON ia."id" = s."addressId"
+    AND EXISTS (SELECT 1 FROM "public"."AddressImport" f WHERE f."id" = ia."importId" AND f."deleteAfter" > (now() AT TIME ZONE 'UTC')::timestamp(3))
   LEFT JOIN LATERAL (
     SELECT o."id", o."outcome"::text AS outcome, o."createdAt"
     FROM "public"."StopOutcome" o WHERE o."stopId" = s."id"
@@ -164,7 +165,8 @@ export async function loadConsole(orgId: string, jobId: string, q: ConsoleQuery)
         JOIN "public"."Walkbook" ww ON ww."id" = ws."walkbookId" AND ww."jobId" = ${job.id}::uuid
         ORDER BY x."stopId", x."createdAt" DESC, x."id" DESC
       ) o GROUP BY o."engagementId"`,
-    db().walkbook.findMany({ where: { jobId: job.id }, orderBy: { number: "asc" }, select: { id: true, number: true, name: true } }),
+    // Not the books emptied by joining them onto another: there is nothing of theirs to filter by.
+    db().walkbook.findMany({ where: { jobId: job.id, stops: { some: {} } }, orderBy: { number: "asc" }, select: { id: true, number: true, name: true } }),
     db().$queryRaw<Raw[]>(addressSql`${SELECT} ${base} ${filter} ${q.outcome || q.bookId || q.holderId ? Prisma.sql`AND` : Prisma.sql`WHERE`} ia."lat" IS NOT NULL ORDER BY w."number", s."stopNumber" LIMIT ${CONSOLE_MAP_PINS + 1}`),
   ]);
   const total = filtered[0]?.n ?? 0;
@@ -208,7 +210,7 @@ export async function loadStopHistory(orgId: string, stopId: string, jobId?: str
       stopNumber: true,
       walkbook: { select: { id: true, number: true, name: true, jobId: true } },
       // Explicit fields: the file's other columns and its record ID are never read for the inspector. Null once the address is deleted.
-      address: { select: { line1: true, unit: true, city: true, state: true, zip: true } },
+      address: { select: { line1: true, unit: true, city: true, state: true, zip: true, import: { select: { deleteAfter: true } } } },
       outcomes: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: HISTORY_SHOWN + 1,
@@ -221,7 +223,8 @@ export async function loadStopHistory(orgId: string, stopId: string, jobId?: str
     id: stop.id,
     stopNumber: stop.stopNumber,
     book: stop.walkbook,
-    address: stop.address,
+    // Gone once deleted, and from the moment its file is past its date, deleted yet or not.
+    address: stop.address && stop.address.import.deleteAfter.getTime() > Date.now() ? { line1: stop.address.line1, unit: stop.address.unit, city: stop.address.city, state: stop.address.state, zip: stop.address.zip } : null,
     historyTruncated: stop.outcomes.length > HISTORY_SHOWN,
     history: stop.outcomes.slice(0, HISTORY_SHOWN).map((o) => ({
       id: o.id,

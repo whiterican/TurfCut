@@ -50,14 +50,14 @@ export function SignupForm() {
         <label className="block space-y-1.5">
           <span className="label">Mobile number {optional}</span>
           <input className="field" type="tel" name="phone" inputMode="tel" autoComplete="tel" placeholder="(303) 555-0100" defaultValue={state.values.phone} />
-          <span className="text-hint block">For shift reminders and day-of changes once text alerts launch. Never shown to organizations.</span>
+          <span className="text-hint block">For shift reminders. Never shown to organizations.</span>
           {err("phone")}
         </label>
       )}
       <label className="block space-y-1.5">
         <span className="label">Password</span>
         <input className="field" type="password" name="password" required minLength={8} autoComplete="new-password" />
-        <span className="text-hint block">At least 8 characters. You can also sign in later with an emailed link.</span>
+        <span className="text-hint block">At least 8 characters.</span>
         {err("password")}
       </label>
       {state.message && <p role="alert" className="text-danger-msg">{state.message}</p>}

@@ -45,7 +45,7 @@ describe("picking a turf that is already on the map", () => {
   });
   it("a zone looks tappable only on a map marked pickable", () => {
     const css = readFileSync("src/app/globals.css", "utf8");
-    expect(css).toMatch(/\.coverage-map:not\(\[data-pickable\]\) \.coverage-zone \{\s*cursor: inherit;\s*\}/);
+    expect(css).toMatch(/\.coverage-map\[data-pickable\]\[data-over-zone\] \.maplibregl-canvas \{\s*cursor: pointer;\s*\}/);
     const zones = [{ id: zoneId(turf), turf, total: 2, onGround: 1 }];
     const plain = renderToStaticMarkup(<CoverageMap initial={zones} />);
     expect(plain).not.toContain("data-pickable");

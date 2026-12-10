@@ -3,7 +3,7 @@ import { num, percent, plural } from "@/lib/format";
 import type { CampaignHistory, Period } from "@/lib/scorecard";
 import type { AverageKey, SharedMetric, SharedScorecard, SharedSegment } from "@/lib/shared-scorecard";
 import { NotSharedChip } from "@/components/staff/NotSharedChip";
-import { CircleCheck } from "lucide-react";
+import { ChevronDown, CircleCheck } from "lucide-react";
 
 const WORK_TYPE_LABELS = { PETITION: "Petition circulation", CANVASS: "Door-to-door canvass" } as const;
 const WORK_TYPE_BADGE = { PETITION: "tag-butter", CANVASS: "tag-solid" } as const;
@@ -120,7 +120,7 @@ function Segment({ seg, ringScope }: { seg: SharedSegment; ringScope?: string })
  * fill from what this phone last saw. Organization views and previews pass
  * none, so one worker's rings never start from another's.
  */
-export function ScorecardPanel({ periods, history, ringScope }: { periods: Record<Period, SharedScorecard>; history?: CampaignHistory[]; ringScope?: string }) {
+export function ScorecardPanel({ periods, history, ringScope, collapseMath = false }: { periods: Record<Period, SharedScorecard>; history?: CampaignHistory[]; ringScope?: string; /** The worker's own profile: the formulas and evidence wait behind one line, a tap away (rule 5: every number still explains itself). */ collapseMath?: boolean }) {
   const lifetime = periods.lifetime;
   const sharesHistory = lifetime.shared.history;
   const sumOf = (s: SharedScorecard, pick: (x: NonNullable<SharedSegment["history"]>) => number) =>
@@ -145,58 +145,8 @@ export function ScorecardPanel({ periods, history, ringScope }: { periods: Recor
     ...[...new Set(lifetime.segments.flatMap((x) => x.history?.statesWorked ?? []))].map((st) => ({ label: `Worked in ${st}`, tone: "tag-butter" })),
   ];
 
-  return (
-    <div className="space-y-8">
-      <ul className="grid grid-cols-2 gap-3">
-        {tiles.map((tile) => (
-          <li key={tile.label} className="stat">
-            {tile.value === null ? (
-              <p className="py-1.5"><NotSharedChip what={tile.label.toLowerCase()} /></p>
-            ) : (
-              <p className="text-3xl font-bold tracking-[-0.02em] text-fg tabular-nums">{tile.value}</p>
-            )}
-            <p className="mt-1 text-sm font-medium text-muted">{tile.label}</p>
-            {tile.value !== null && <p className="text-hint mt-1">{tile.evidence}</p>}
-          </li>
-        ))}
-      </ul>
-      {strengths.length > 0 && (
-        <section className="space-y-3">
-          <h3 className="font-bold text-fg">Verified strengths</h3>
-          <p className="flex flex-wrap gap-2">
-            {strengths.map((x) => <span key={x.label} className={`${x.tone} px-2.5 py-1 text-sm`}>{x.label}</span>)}
-          </p>
-        </section>
-      )}
-
-      {history && (
-        <section className="space-y-3">
-          <h3 className="font-bold text-fg">Recent history</h3>
-          {history.length === 0 ? (
-            <p className="text-muted-sm">Campaigns appear here once a supervisor approves one of your shifts.</p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {history.map((h) => (
-                <li key={h.jobId} className="flex items-center gap-3 py-3">
-                  <CircleCheck aria-hidden className="size-5 shrink-0 text-fg" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-fg">{h.title}</span>
-                    <span className="block text-sm text-muted">
-                      {plural(h.verifiedShifts, "verified shift")}
-                      {h.workType === "PETITION"
-                        ? h.reviewed > 0 ? ` · ${percent(h.accepted / h.reviewed)} accepted` : ""
-                        : ` · ${num(h.doors)} doors`}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="text-hint">Only you see this list of Turfcut jobs. Organizations you share hours and history with see the totals, not the list.</p>
-        </section>
-      )}
-
-      <h3 className="font-bold text-fg">The math behind every number</h3>
+  const math = (
+    <>
       {!sharesHistory && lifetime.segments.some((x) => Object.values(x.averages).some(Boolean)) && (
         <p className="text-hint">Each shared rate shows its value and formula. The counts behind it, and dates and states, belong to hours and history, which aren&apos;t shared.</p>
       )}
@@ -254,6 +204,74 @@ export function ScorecardPanel({ periods, history, ringScope }: { periods: Recor
         {lifetime.lastUpdated && `, last updated ${lifetime.lastUpdated.slice(0, 10)}`}. Paused time is excluded
         from active hours. No overall score is computed.
       </p>
+    </>
+  );
+
+  return (
+    <div className="space-y-8">
+      <ul className="grid grid-cols-2 gap-3">
+        {tiles.map((tile) => (
+          <li key={tile.label} className="stat">
+            {tile.value === null ? (
+              <p className="py-1.5"><NotSharedChip what={tile.label.toLowerCase()} /></p>
+            ) : (
+              <p className="text-3xl font-bold tracking-[-0.02em] text-fg tabular-nums">{tile.value}</p>
+            )}
+            <p className="mt-1 text-sm font-medium text-muted">{tile.label}</p>
+            {tile.value !== null && <p className="text-hint mt-1">{tile.evidence}</p>}
+          </li>
+        ))}
+      </ul>
+      {strengths.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-bold text-fg">Verified strengths</h3>
+          <p className="flex flex-wrap gap-2">
+            {strengths.map((x) => <span key={x.label} className={`${x.tone} px-2.5 py-1 text-sm`}>{x.label}</span>)}
+          </p>
+        </section>
+      )}
+
+      {history && (
+        <section className="space-y-3">
+          <h3 className="font-bold text-fg">Recent history</h3>
+          {history.length === 0 ? (
+            <p className="text-muted-sm">Campaigns appear here once a supervisor approves one of your shifts.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {history.map((h) => (
+                <li key={h.jobId} className="flex items-center gap-3 py-3">
+                  <CircleCheck aria-hidden className="size-5 shrink-0 text-fg" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold text-fg">{h.title}</span>
+                    <span className="block text-sm text-muted">
+                      {plural(h.verifiedShifts, "verified shift")}
+                      {h.workType === "PETITION"
+                        ? h.reviewed > 0 ? ` · ${percent(h.accepted / h.reviewed)} accepted` : ""
+                        : ` · ${num(h.doors)} doors`}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-hint">Only you see this list. Organizations see totals.</p>
+        </section>
+      )}
+
+      {collapseMath ? (
+        <details className="group space-y-8">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-bold text-fg">
+            The math behind every number
+            <ChevronDown aria-hidden className="size-5 shrink-0 text-muted transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-4 space-y-8">{math}</div>
+        </details>
+      ) : (
+        <>
+          <h3 className="font-bold text-fg">The math behind every number</h3>
+          {math}
+        </>
+      )}
     </div>
   );
 }

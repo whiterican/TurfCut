@@ -23,7 +23,7 @@ import { stripeProvider } from "@/lib/payout-provider";
 import { PayoutSetupCta } from "@/components/PayoutSetupCta";
 import { cookies } from "next/headers";
 import { loadSharing } from "@/lib/sharing-data";
-import { noteDismissedBy, RELATIONSHIP_PHRASE, SHARING_NOTE_COOKIE } from "@/lib/sharing";
+import { noteDismissedBy, SHARING_NOTE_COOKIE } from "@/lib/sharing";
 import { DismissibleNote } from "@/components/DismissibleNote";
 import { loadCredentials } from "@/lib/credentials-data";
 import { credentialName, expiryReminder, expiryState, expiryToday } from "@/lib/credentials";
@@ -40,11 +40,12 @@ import { roleName } from "@/lib/org-roles";
 import type { Role } from "@/lib/auth";
 import { Masthead } from "@/components/Masthead";
 import { ListPage } from "@/components/layout/Page";
-import { ChevronRight, Clock, MapPin } from "lucide-react";
+import { ChevronRight, Clock, MapPin, Phone } from "lucide-react";
 import { Elapsed } from "@/components/Elapsed";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { cache } from "react";
-import { laterShifts, pickHero } from "@/lib/home-hero";
+import { hasCredentialNeeds, laterShifts, missingForShift, nextShiftAction, phoneIn, pickHero, readinessFacts } from "@/lib/home-hero";
+import { readSupportContacts } from "@/lib/jobs";
 
 const ROLE_LABELS: Record<string, string> = {
   WORKER: "Field worker",
@@ -77,7 +78,19 @@ function NavCard({ href, title, body }: { href: string; title: string; body: str
 const homeShifts = cache(async (workerId: string) => {
   const now = new Date();
   const mine = { engagement: { workerId } };
-  const job = { engagement: { select: { job: { select: { title: true, type: true, compensationMethod: true, payRateCents: true, org: { select: { name: true } } } } } } };
+  // What the hero needs to say whether the worker is ready (M2): the job's credential needs and who to call.
+  const job = {
+    engagement: {
+      select: {
+        job: {
+          select: {
+            title: true, type: true, compensationMethod: true, payRateCents: true, org: { select: { name: true } },
+            requirements: true, geography: true, providesTraining: true, supportContacts: true, jurisdiction: { select: { rules: true } },
+          },
+        },
+      },
+    },
+  };
   const [live, overdue, scheduled] = await Promise.all([
     db().shift.findFirst({
       where: { ...mine, status: { not: "CANCELLED" }, checkInAt: { not: null }, checkOutAt: null, endsAt: { gte: now } },
@@ -195,7 +208,8 @@ async function WorkerHero({ workerId }: { workerId: string }) {
             <div><dt className="work-fact-label order-2">{isLive ? "Checked in" : "Ends"}</dt><dd className="work-fact-figure"><LocalTime iso={(isLive && shift.checkInAt ? shift.checkInAt : shift.endsAt).toISOString()} mode="time" /></dd></div>
             <div><dt className="work-fact-label order-2">Gross rate</dt><dd className="work-fact-figure">{payShort(job.compensationMethod, job.payRateCents, job.type)}</dd></div>
           </dl>
-          <Link transitionTypes={["nav-forward"]} href={`/shifts/${shift.id}`} className="btn-primary btn-lg w-full">{isLive ? "Open field day" : "View shift details"}</Link>
+          <Readiness workerId={workerId} shift={shift} isLive={isLive} />
+          <Link transitionTypes={["nav-forward"]} href={`/shifts/${shift.id}`} className="btn-primary btn-lg w-full">{isLive ? "Open field day" : nextShiftAction(shift.startsAt, now).label}</Link>
           <p className="text-xs text-subtle">{job.org.name}{isLive ? " · time since check-in, not verified pay time" : ""}</p>
         </section>
       </>
@@ -227,9 +241,69 @@ async function WorkerHero({ workerId }: { workerId: string }) {
         )}
       </p>
       <h2 className="t-headline text-fg">{next.job.title}</h2>
-      <p className="text-sm text-muted">{payText(next.job.compensationMethod, next.job.payRateCents)} · the organization schedules your shifts; they&apos;ll appear here.</p>
+      <p className="text-sm text-muted">{payText(next.job.compensationMethod, next.job.payRateCents)} · your shifts will appear here.</p>
       <Link transitionTypes={["nav-forward"]} href={`/jobs/${next.job.id}`} className="btn-secondary w-full">View job</Link>
     </section>
+  );
+}
+
+type HeroShift = NonNullable<Awaited<ReturnType<typeof homeShifts>>["live"]>;
+
+/**
+ * Before you go (M2): whether the worker's credentials for this job are still current on the shift's day, and who
+ * to call in an emergency. Only what the job asks for and the organization wrote; nothing is inferred. Credentials
+ * were checked at hiring; this catches one that expires or is removed before the shift. A shift under way shows
+ * only the contact: it's too late to fix a credential, and the shift page says what to do.
+ */
+async function Readiness({ workerId, shift, isLive }: { workerId: string; shift: HeroShift; isLive: boolean }) {
+  const job = shift.engagement.job;
+  const contacts = readSupportContacts(job.supportContacts);
+  const facts = readinessFacts(job);
+  const needsAny = !isLive && hasCredentialNeeds(facts);
+  const missing = needsAny
+    ? missingForShift(
+        facts,
+        await db().workerCredential.findMany({
+          where: { workerId },
+          select: { id: true, kind: true, label: true, state: true, expiresOn: true, supersedesId: true, removed: true, createdAt: true },
+        }),
+        shift.endsAt
+      )
+    : [];
+  if (!needsAny && !contacts) return null;
+  const phone = contacts && phoneIn(contacts.emergency);
+  return (
+    <div className="space-y-2 border-t border-[var(--border)] pt-3">
+      <h3 className="label">Before you go</h3>
+      <ul className="space-y-2 text-sm">
+        {needsAny && (
+          <li className={missing.length ? "text-danger-msg" : "text-fg"}>
+            {missing.length ? (
+              <>
+                Missing or expired by the end of this shift: {missing.join(", ")}.{" "}
+                <Link transitionTypes={["nav-forward"]} href="/profile/credentials" className="link">Update credentials</Link>
+              </>
+            ) : (
+              "Your credentials for this job are current through the end of this shift."
+            )}
+          </li>
+        )}
+        {contacts && (
+          <li className="flex items-center justify-between gap-3 text-fg">
+            <span className="min-w-0 break-words">
+              <span className="text-muted">Emergencies:</span> {contacts.emergency}
+            </span>
+            {phone && (
+              // The number it dials, said aloud and shown on hover: a contact can name more than one.
+              <a href={phone.href} className="btn-secondary btn-sm min-h-11 shrink-0" aria-label={`Call ${phone.display}, for emergencies`} title={`Call ${phone.display}`}>
+                <Phone aria-hidden className="btn-icon" />
+                Call
+              </a>
+            )}
+          </li>
+        )}
+      </ul>
+    </div>
   );
 }
 
@@ -262,10 +336,10 @@ async function SharingNote({ workerId }: { workerId: string }) {
     <DismissibleNote action={dismissSharingNote} title={never ? "You choose who sees what" : "Check who sees what"}>
       <p className="text-muted-sm">
         {never
-          ? `Choose who sees your profile and whether organizations can find you. Until you do, organizations you ${RELATIONSHIP_PHRASE} see it, and nobody can find you.`
-          : "We've updated how we explain who sees what. Your choices are unchanged; please confirm them. If you let organizations find you, they can't until you confirm."}
+          ? "Choose who sees your profile. Until then, only organizations you apply to or work with do."
+          : "The wording changed. Your choices are kept; confirm them. Organizations can't find you until you do."}
       </p>
-      <Link transitionTypes={["nav-forward"]} href="/profile/setup" className="btn-secondary btn-sm">{never ? "Set it up (4 short steps)" : "Check your choices"}</Link>
+      <Link transitionTypes={["nav-forward"]} href="/profile/setup" className="btn-secondary btn-sm">{never ? "Set it up" : "Check your choices"}</Link>
     </DismissibleNote>
   );
 }

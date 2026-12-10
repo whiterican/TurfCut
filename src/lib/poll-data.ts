@@ -165,6 +165,8 @@ async function record(who: Who, stopIdRaw: unknown, clientIdRaw: unknown, raw: R
       const stop = await tx.walkbookStop.findUnique({ where: { id: stopId }, select: { id: true, walkbookId: true, walkbook: { select: { jobId: true, job: { select: { orgId: true, type: true } } } } } });
       if (!stop) return gone;
       await lock(tx, `walkbook:${stop.walkbookId}`);
+      // A stop can move to another book (a split) between that read and this lock: then it isn't this book's any more.
+      if ((await tx.walkbookStop.findUnique({ where: { id: stop.id }, select: { walkbookId: true } }))?.walkbookId !== stop.walkbookId) return gone;
       // A question being changed now finishes first, so an answer is never written against wording just replaced.
       // Lock order: the walkbook, then the job's poll (shared); adding or changing a question takes only the poll.
       await lockShared(tx, `poll:${stop.walkbook.jobId}`);

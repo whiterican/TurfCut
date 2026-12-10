@@ -34,6 +34,8 @@ export const MAX_VALUE_CHARS = 500;
 export const MAX_SOURCE_DATA_BYTES = 15_000;
 /** Days until a file's names and addresses are deleted. */
 export const RETENTION_DAYS = 30;
+/** Books on one page of a job's walkbooks list, and on one page of its walk sheets: the two page numbers mean the same books. */
+export const BOOKS_PER_PAGE = 25;
 
 // ---------------------------------------------------------------------------
 // CSV
@@ -538,6 +540,19 @@ export type SourceSystem = (typeof SOURCE_SYSTEMS)[number]["value"];
 /** Arizona law limits voter-list data to political use and bars posting it online (A.R.S. 16-168); an Arizona file needs its own acknowledgement. */
 export const NEEDS_STATE_ACK = ["AZ"] as const;
 
+/**
+ * States whose voter-data rules limit polling that uses the data. California (2 CCR § 19004) bars "any survey of
+ * opinions of voters" outside the purposes § 19003 permits, by any medium, a door included. A file with these
+ * addresses, and a poll on a job whose walkbooks have them, gets a notice (docs/compliance/
+ * VOTER_DATA_AND_POLLING_LEGAL_NOTES.md). A notice, not a block: whether a poll fits a permitted purpose is the
+ * organization's to judge, and this is not legal advice.
+ */
+export const POLL_NOTICE_STATES = ["CA"] as const;
+export const pollNoticeStates = (states: readonly string[]): string[] => states.filter((s) => (POLL_NOTICE_STATES as readonly string[]).includes(s));
+/** The notice's words, the same wherever it shows. */
+export const CALIFORNIA_POLL_NOTICE =
+  "California limits what voter registration data may be used for (Cal. Code Regs. tit. 2, §§ 19003 and 19004): election, scholarly, journalistic, political or governmental purposes. It bars any survey of voters' opinions outside those purposes, at a door as much as by phone. A poll that uses these addresses has to serve one of them. This is a notice, not legal advice.";
+
 export interface ImportMeta {
   fileName: string;
   recordSource: string;
@@ -575,6 +590,9 @@ export interface Walkable {
   line1: string;
   unit: string | null;
   zip: string;
+  /** The address's map point, when it has one (from the file, or the Census geocoder). */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 /** A leading house number ("123", "123A", "123-B", "123 1/2", "12-14": 12) and the street after it. */
@@ -606,6 +624,59 @@ export function walkOrder<T extends Walkable>(stops: readonly T[]): T[] {
     .map((k) => k.s);
 }
 
+/** The share of stops that must have a map point before the map decides which street follows which. */
+export const MAP_ORDER_SHARE = 0.8;
+
+/**
+ * Walking order for stops with map points: each street is walked as walkOrder walks it (odd side up, even side
+ * back), but the street that comes next is the nearest one not yet walked, not the next in the alphabet. So a
+ * book cut from this order holds streets that are beside each other. It starts at the north-west corner. Streets
+ * with no point at all come last, in walkOrder's own order. Below MAP_ORDER_SHARE of stops with points it is
+ * walkOrder unchanged: too few points to trust the map over the street names.
+ *
+ * Only where a door is decides this; nothing about who lives there is read (rule 4).
+ */
+export function walkOrderByMap<T extends Walkable>(stops: readonly T[]): T[] {
+  const ordered = walkOrder(stops);
+  const has = (s: Walkable) => typeof s.lat === "number" && typeof s.lng === "number" && Number.isFinite(s.lat) && Number.isFinite(s.lng);
+  if (!ordered.length || ordered.filter(has).length < ordered.length * MAP_ORDER_SHARE) return ordered;
+  // Streets, in walkOrder's order, each with the middle of its points.
+  // Keyed, not "while the street stays the same": two spellings that sort as equal ("01ST ST", "1ST ST") interleave.
+  const byStreet = new Map<string, { stops: T[]; lat: number; lng: number; placed: boolean }>();
+  for (const s of ordered) {
+    const k = `${s.zip}|${splitHouseNumber(s.line1).street}`;
+    if (!byStreet.has(k)) byStreet.set(k, { stops: [], lat: 0, lng: 0, placed: false });
+    byStreet.get(k)!.stops.push(s);
+  }
+  const streets = [...byStreet.values()];
+  for (const st of streets) {
+    const pts = st.stops.filter(has);
+    st.placed = pts.length > 0;
+    if (st.placed) {
+      st.lat = pts.reduce((n, p) => n + p.lat!, 0) / pts.length;
+      st.lng = pts.reduce((n, p) => n + p.lng!, 0) / pts.length;
+    }
+  }
+  const left = streets.filter((st) => st.placed);
+  const out: T[] = [];
+  if (left.length) {
+    // East-west degrees are shorter than north-south ones away from the equator.
+    const shrink = Math.cos((left.reduce((n, st) => n + st.lat, 0) / left.length) * (Math.PI / 180));
+    const apart = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => (a.lat - b.lat) ** 2 + ((a.lng - b.lng) * shrink) ** 2;
+    // The north-west corner first; then always the nearest street left (the earliest in walkOrder on a tie).
+    let at = left.reduce((best, st) => (st.lat - st.lng * shrink > best.lat - best.lng * shrink ? st : best));
+    for (;;) {
+      left.splice(left.indexOf(at), 1);
+      out.push(...at.stops);
+      if (!left.length) break;
+      const from = at;
+      at = left.reduce((best, st) => (apart(from, st) < apart(from, best) ? st : best));
+    }
+  }
+  for (const st of streets) if (!st.placed) out.push(...st.stops);
+  return out;
+}
+
 export function readStopsPerBook(raw: unknown): { ok: true; value: number } | { ok: false; reason: string } {
   const t = String(raw ?? "").trim();
   const n = Number(t);
@@ -629,6 +700,46 @@ export function cutBooks<T extends Walkable>(ordered: readonly T[], perBook: num
     books.push({ number, name: bookName(number, stops), stops });
   }
   return books;
+}
+
+/** The most books one press of "Hand out" gives: each is its own small transaction, and a press has a minute. */
+export const HAND_OUT_AT_ONCE = 50;
+
+/**
+ * "Hand out": which book goes to whom when staff ask for the unheld books to be given out in one go. Books nobody
+ * holds, lowest number first, one each to the hired workers who hold no book on this job, in the order they
+ * joined it (the order `hired` arrives in). A book whose addresses are deleted is never in it: there is nowhere to
+ * walk to. It stops when either runs out, or at HAND_OUT_AT_ONCE. An order of
+ * arrival, stated on the button: nothing about a worker is weighed (rule 5).
+ */
+export function handOutPlan<B extends { id: string; number: number; holder: { engagementId: string } | null; addressesGone?: boolean }, H extends { engagementId: string }>(books: readonly B[], hired: readonly H[], max = HAND_OUT_AT_ONCE): Array<{ book: B; to: H }> {
+  const holding = new Set(books.map((b) => b.holder?.engagementId).filter((x): x is string => !!x));
+  const free = hired.filter((h) => !holding.has(h.engagementId));
+  const unheld = books.filter((b) => !b.holder && !b.addressesGone).sort((a, b) => a.number - b.number);
+  return unheld.slice(0, Math.min(free.length, max)).map((book, i) => ({ book, to: free[i] }));
+}
+
+/** Books held by someone no longer hired on the job, lowest number first, at most HAND_OUT_AT_ONCE: what "Take back" would take back. */
+export function stranded<B extends { number: number; holder: { engagementId: string; stillHired: boolean } | null }>(books: readonly B[], max = HAND_OUT_AT_ONCE): B[] {
+  return books.filter((b) => b.holder && !b.holder.stillHired).sort((a, b) => a.number - b.number).slice(0, max);
+}
+
+/** What "Take back" says before it runs. It names the rule, not book numbers: the press takes whatever is stranded then. */
+export function takeBackWords(count: number): string {
+  if (count <= 0) return "";
+  const capped = count >= HAND_OUT_AT_ONCE;
+  const n = capped ? `the first ${HAND_OUT_AT_ONCE}` : count === 1 ? "1 right now" : `${count} right now`;
+  return `Every walkbook held by someone no longer hired on this job comes back (${n}), so it can be handed out again. Recorded doors stay.${capped ? " Press again for any left." : ""}`;
+}
+
+/** What the button's second step says before anything is handed over: exactly which books, to whom, in what order. */
+export function handOutWords(plan: ReadonlyArray<{ book: { number: number }; to: { name: string } }>): string {
+  if (plan.length === 0) return "";
+  if (plan.length === 1) return `Book ${plan[0].book.number} goes to ${plan[0].to.name}. You can take it back.`;
+  const who = `the first ${plan.length} hired workers who hold none, in the order they joined this job`;
+  const more = plan.length === HAND_OUT_AT_ONCE ? " Press again for any left." : "";
+  if (plan.length <= 6) return `Books ${plan.map((p) => p.book.number).join(", ")} go, one each, to ${who}: ${plan.map((p) => `${p.book.number} to ${p.to.name}`).join("; ")}. You can take any of them back.`;
+  return `${plan.length} books, the lowest numbers nobody holds that still have addresses (${plan[0].book.number} to ${plan[plan.length - 1].book.number}), go one each to ${who}. You can take any of them back.${more}`;
 }
 
 /** "Book 3 · Elm St to Oak Ave": the first and last streets, so a book can be told apart at a glance. */

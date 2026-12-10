@@ -47,6 +47,11 @@ with no explanation of what it means for this job.
 **Everywhere.** Empty states are plain boxes (the shared drawing and a next step exist). Page heads vary: an eyebrow,
 a title, a meta line and pills, differently on each screen.
 
+## Status (Dec 10)
+
+Done and reviewed: slices 1 to 5 (PR #267; evidence in `../../evidence/pipeline-table-2026-12-10/` and
+`../../evidence/hiring-overhaul-2026-12-10/`). Not started: 6 (the builder) and the remaining empty states in 7.
+
 ## The overhaul, in order
 
 Each is its own PR with a rule-9 review and before/after evidence for Astra; none is merged without Caden.
@@ -74,5 +79,7 @@ Each is its own PR with a rule-9 review and before/after evidence for Astra; non
 - Should the hero photo go from the organization's job page entirely, or shrink to a thin banner?
 - Is the segmented control's set (Overview, Applicants, Matches, Invites, Shifts, Walkbooks) right, or should Shifts
   and Walkbooks stay as sections?
+- The organization's job page lost its Share button with the hero photo (it was only on the photo header). Do managers
+  need to share a job's link from there?
 - Which one fact on a person's row matters most when only one fits (show rate with its sample, credentials, or
   availability)? Whichever it is, it shows its evidence and never becomes a score.

@@ -98,6 +98,8 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const paidFeed = await loadFeed(null, { pay: "paid" });
   const allFeed = await loadFeed(null, {});
   check("the feed's volunteer filter lists volunteer jobs only, and they are in the unfiltered feed too", volFeed.jobs.length > 0 && volFeed.jobs.every((j) => j.compensationMethod === "VOLUNTEER") && volFeed.jobs.some((j) => j.id === vol.id) && allFeed.jobs.some((j) => j.id === vol.id), volFeed.jobs.map((j) => j.compensationMethod));
+  const withMin = await loadFeed(null, { pay: "volunteer", minRateCents: 2000 });
+  check("a minimum rate doesn't empty the volunteer filter (it is about paid work)", withMin.jobs.length === volFeed.jobs.length, { withMin: withMin.jobs.length, vol: volFeed.jobs.length });
   check("…and the paid filter leaves every volunteer job out", paidFeed.jobs.every((j) => j.compensationMethod !== "VOLUNTEER") && paidFeed.jobs.length === allFeed.jobs.length - volFeed.jobs.length, { paid: paidFeed.jobs.length, all: allFeed.jobs.length });
 
   // --- No pay for volunteer work ---

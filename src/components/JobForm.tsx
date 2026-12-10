@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 import { autosaveDraft, forgetDraftCopies, saveJob, type JobFormState } from "@/app/jobs/actions";
-import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, isVolunteer, JOB_TYPES, PAID_METHODS, validateJob, type JobType } from "@/lib/jobs";
+import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, isVolunteer, JOB_TYPES, PAID_METHODS, validateJobInBrowser, type JobType } from "@/lib/jobs";
 import { PLANNED_CATEGORIES } from "@/lib/job-categories";
 import { BUILDER_STEPS, errorsForStep, firstStepWithErrors, isLiveEdit, REVIEW_STEP, saveLabel, stepBlurb, stepOfField } from "@/lib/job-builder";
 import { LAUNCH_MODES, readLaunch, validateLaunch } from "@/lib/job-launch";
@@ -149,7 +149,9 @@ export function JobForm({
   const unpaid = isVolunteer(method);
   // "Volunteer (unpaid)" is offered while the switch is on, and on a job already stored as one, so saving it never
   // quietly turns it into an hourly job (docs/product/VOLUNTEERS.md, slice 2).
-  const volunteering = volunteeringLive || isVolunteer(d("compensationMethod"));
+  const storedVolunteer = isVolunteer(d("compensationMethod"));
+  // Petition circulation is never volunteer work here, so the option waits for canvassing (a stored one stays shown).
+  const offerVolunteer = storedVolunteer || (volunteeringLive && kind !== "PETITION");
   const [category, setCategory] = useState(d("campaignType"));
   const modes = Array.isArray(defaults.hiringModes) ? (defaults.hiringModes as string[]) : ["application"];
   // The stored launch, read back from the builder's own fields (one parser: validateLaunch).
@@ -266,7 +268,7 @@ export function JobForm({
     if (!form.current) return;
     if (n > step) {
       // Every step on the way has to pass; the first that doesn't is shown.
-      const r = validateJob(read(), { volunteering: volunteeringLive });
+      const r = validateJobInBrowser(read(), volunteeringLive);
       const stop = r.ok ? null : [...Array(n - step).keys()].map((i) => step + i).find((i) => Object.keys(errorsForStep(r.errors, i)).length) ?? null;
       // The steps checked drop their old problems (the stop step's are replaced by fresh ones); later steps keep theirs.
       const keep = (k: string) => {
@@ -495,8 +497,19 @@ export function JobForm({
         <legend className="sr-only">Pay and hiring</legend>
         <label className="space-y-1.5">
           <span className="label">Pay</span>
-          <select name="compensationMethod" className="field" defaultValue={d("compensationMethod", "HOURLY")} onChange={(e) => setMethod(e.target.value)} {...describe("compensationMethod")}>
-            {(volunteering ? COMPENSATION_METHODS : PAID_METHODS).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          <select
+            name="compensationMethod"
+            className="field"
+            value={method}
+            onChange={(e) => {
+              setMethod(e.target.value);
+              // A rate problem means nothing once the job is unpaid (its field goes), and comes back on its own if not.
+              if (isVolunteer(e.target.value)) setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "payRate")));
+            }}
+            {...describe("compensationMethod")}
+            aria-describedby={[stepErrors.compensationMethod && "err-compensationMethod", unpaid && "volunteer-hint"].filter(Boolean).join(" ") || undefined}
+          >
+            {(offerVolunteer ? COMPENSATION_METHODS : PAID_METHODS).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
           {err("compensationMethod")}
         </label>
@@ -507,7 +520,7 @@ export function JobForm({
           {err("payRate")}
         </label>
         {unpaid && (
-          <p className="text-hint sm:col-span-1">
+          <p id="volunteer-hint" className="text-hint">
             Nobody is paid on a volunteer job, and it says so everywhere it shows. Door-to-door canvass only, and it publishes only where Turfcut has cleared volunteers for that state.
           </p>
         )}

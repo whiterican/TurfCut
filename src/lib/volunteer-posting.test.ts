@@ -4,7 +4,7 @@
  * switch never decides for the server.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseFeedFilters, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
+import { jobCardAnswers, parseFeedFilters, validateJob, validateJobInBrowser, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
 
 /** The pay step's problems only: the rest of a full job (dates, contacts, campaign) isn't what these are about. */
 const payErrors = (v: ReturnType<typeof validateJob>) => (v.ok ? {} : Object.fromEntries(Object.entries(v.errors).filter(([k]) => k === "compensationMethod" || k === "payRate")));
@@ -20,22 +20,36 @@ describe("the builder's volunteer option", () => {
   });
 
   it("the browser, told the switch is on, lets the organizer go on: no rate, canvass only", () => {
-    expect(payErrors(validateJob(form, { volunteering: true }))).toEqual({});
-    const rated = validateJob({ ...form, payRate: "20" }, { volunteering: true });
+    expect(payErrors(validateJobInBrowser(form, true))).toEqual({});
+    const rated = validateJobInBrowser({ ...form, payRate: "20" }, true);
     expect(!rated.ok && rated.errors.payRate).toMatch(/no pay rate/);
-    const petition = validateJob({ ...form, type: "PETITION" }, { volunteering: true });
+    const petition = validateJobInBrowser({ ...form, type: "PETITION" }, true);
     expect(!petition.ok && petition.errors.compensationMethod).toMatch(/canvassing only/);
   });
 
   it("told the switch is off, the browser says so before the server does", () => {
-    const v = validateJob(form, { volunteering: false });
+    const v = validateJobInBrowser(form, false);
+    expect(!v.ok && v.errors.compensationMethod).toBe(VOLUNTEERING_NOT_YET);
+  });
+
+  it("the server's check takes no switch from anyone: one argument, and the switch it reads is off", () => {
+    expect(validateJob.length).toBe(1);
+    const v = (validateJob as (...a: unknown[]) => ReturnType<typeof validateJob>)(form, { volunteering: true });
     expect(!v.ok && v.errors.compensationMethod).toBe(VOLUNTEERING_NOT_YET);
   });
 
   it("a paid job is unchanged either way", () => {
     const paid = { ...form, compensationMethod: "HOURLY", payRate: "25" };
     expect(payErrors(validateJob(paid))).toEqual({});
-    expect(payErrors(validateJob(paid, { volunteering: true }))).toEqual({});
+    expect(payErrors(validateJobInBrowser(paid, true))).toEqual({});
+  });
+});
+
+describe("a volunteer job's card", () => {
+  it("never tells a volunteer what is payable", () => {
+    const a = jobCardAnswers({ type: "CANVASS", compensationMethod: "VOLUNTEER", payRateCents: null, requirements: {}, supportContacts: {}, orgName: "Org", jurisdictionRules: {} });
+    expect(a.paidFor).toBe("Volunteer (unpaid)");
+    expect(a.payable).toMatch(/^Nothing: this is volunteer work/);
   });
 });
 

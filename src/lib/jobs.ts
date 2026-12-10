@@ -175,9 +175,17 @@ function list(raw: Record<string, unknown>, k: string): string[] | null {
  * repeated keys as arrays (see formToObject). Issue positions arrive as
  * `issue_<key>` = "support" | "oppose" | "".
  */
-/** `volunteering`: the browser's copy of the server's switch, which it can't read. The server never passes it. */
-export function validateJob(raw: Record<string, unknown>, opts: { volunteering?: boolean } = {}): Validated<JobInput> {
-  const { errors, value } = parseJob(raw, opts);
+export function validateJob(raw: Record<string, unknown>): Validated<JobInput> {
+  const { errors, value } = parseJob(raw);
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
+}
+
+/**
+ * The builder's own check in the browser, which can't read the server's volunteer switch (volunteeringLive): the page
+ * hands it over. For the browser only; the server always calls validateJob, so no request can turn the switch on.
+ */
+export function validateJobInBrowser(raw: Record<string, unknown>, volunteeringSwitch: boolean): Validated<JobInput> {
+  const { errors, value } = parseJob(raw, { volunteering: volunteeringSwitch });
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 }
 
@@ -852,8 +860,9 @@ export function jobCardAnswers(job: {
   return {
     who: job.orgName,
     paidFor: payText(job.compensationMethod, job.payRateCents),
-    payable:
-      job.compensationMethod === "HOURLY"
+    payable: isVolunteer(job.compensationMethod)
+      ? "Nothing: this is volunteer work, and nobody is paid. Your doors are still reviewed and verified."
+      : job.compensationMethod === "HOURLY"
         ? "Hours between check-in and check-out on shifts a supervisor approves."
         : job.compensationMethod === "SHIFT_RATE"
           ? "Each completed shift a supervisor approves."

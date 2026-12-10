@@ -276,7 +276,8 @@ export async function loadFeed(workerId: string | null, f: FeedFilters = {}) {
       ...(f.type ? { type: f.type } : {}),
       // The category the campaign itself disclosed, read from the stored disclosure (never inferred).
       ...(f.campaign ? { campaignDisclosure: { path: ["campaignType"], equals: f.campaign } } : {}),
-      ...(f.minRateCents ? { payRateCents: { gte: f.minRateCents } } : {}),
+      // A minimum rate means paid work, so it doesn't apply to volunteer jobs (no rate): with the volunteer filter on it is ignored, not an empty feed.
+      ...(f.minRateCents && f.pay !== "volunteer" ? { payRateCents: { gte: f.minRateCents } } : {}),
       ...(f.pay === "volunteer" ? { compensationMethod: "VOLUNTEER" as const } : f.pay === "paid" ? { compensationMethod: { not: "VOLUNTEER" as const } } : {}),
       ...(f.startsBefore ? { startsAt: { lte: f.startsBefore } } : {}),
     },

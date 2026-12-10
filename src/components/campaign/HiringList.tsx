@@ -26,8 +26,10 @@ function JobRow({ job, signedIn }: { job: HiringJob; signedIn: boolean }) {
         {dates(job)}
       </p>
       <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        {job.payRateCents ? (
-          <span className="text-sm font-semibold text-fg tabular-nums">{payShort(job.compensationMethod, job.payRateCents, job.type)} {!isVolunteer(job.compensationMethod) && <span className="font-normal text-muted">gross</span>}</span>
+        {isVolunteer(job.compensationMethod) ? (
+          <span className="text-sm font-semibold text-fg">Volunteer <span className="font-normal text-muted">unpaid</span></span>
+        ) : job.payRateCents ? (
+          <span className="text-sm font-semibold text-fg tabular-nums">{payShort(job.compensationMethod, job.payRateCents, job.type)} <span className="font-normal text-muted">gross</span></span>
         ) : (
           <span className="text-sm text-muted">Rate not set</span>
         )}

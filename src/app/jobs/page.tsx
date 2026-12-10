@@ -131,6 +131,7 @@ async function WorkerFeed({ workerId, searchParams }: { workerId: string; search
         <Sheet label="Filters" trigger={<><SlidersHorizontal aria-hidden className="size-5" /><span className="sr-only">Filters</span></>} triggerClassName="jobs-filter-btn">
           <form className="grid gap-3 sm:grid-cols-2" action="/jobs">
             {filters.q && <input type="hidden" name="q" value={filters.q} />}
+            {filters.pay && <input type="hidden" name="pay" value={filters.pay} />}
             <label className="space-y-1.5">
               <span className="label">Type</span>
               <select name="type" className="field" defaultValue={filters.type ?? ""}>

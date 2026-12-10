@@ -10,7 +10,7 @@ import { OrgProfileSections } from "@/components/OrgProfileSections";
 import { SnapshotView } from "@/components/SnapshotView";
 import { NotSharedChip } from "@/components/staff/NotSharedChip";
 import { startDirect } from "@/app/messages/actions";
-import { ChevronLeft } from "lucide-react";
+import { BackLink } from "@/components/staff/BackLink";
 import { RecordPage } from "@/components/layout/Page";
 import styles from "@/components/HiringPeople.module.css";
 
@@ -32,13 +32,15 @@ export function ApplicantRecord({ applicant, now, invitation, hiringPaused = [] 
   return (
     <div className={styles.page}>
     <RecordPage org head={<div className="space-y-3">
-      <Masthead eyebrow={`Applicant · ${job.title}`} title={e.worker.displayName} meta={<div className={styles.stage}>
-        <span>Since {e.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span>
-        <StatusBadge status={engagementStatus(e, facts, now)} />
-      </div>}>
-        <Link href={`/hiring/${job.id}/applicants`} className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Applicants</Link>
-        <Link href={`/jobs/${job.id}`} className="btn-secondary btn-sm">Job page</Link>
-      </Masthead>
+      <Masthead
+        back={<BackLink href={`/hiring/${job.id}/applicants`}>Applicants</BackLink>}
+        eyebrow={<>For <Link href={`/jobs/${job.id}`} className="link">{job.title}</Link></>}
+        title={e.worker.displayName}
+        meta={<div className={styles.stage}>
+          <span>Since {e.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span>
+          <StatusBadge status={engagementStatus(e, facts, now)} />
+        </div>}
+      />
       <div className={styles.actions}>
         <HiringActions jobId={job.id} jobStatus={job.status} engagementId={e.id} status={e.status} inReview={facts.inReview} offerExpiresAt={facts.offerExpiresAt} inviteExpiresAt={e.inviteExpiresAt} hiringPaused={hiringPaused} />
         {hired && <form action={startDirect}>

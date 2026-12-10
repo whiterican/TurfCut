@@ -1,8 +1,12 @@
 import Link from "next/link";
 
 /**
- * The views of one job's hiring (C3): Applicants, Matches and Invites, kept
- * apart — suggested workers are never mixed into the people who applied.
+ * One job's workspace (C3): the job itself, then who applied, who was
+ * suggested and who was invited. Applicants, Matches and Invites stay apart:
+ * suggested workers are never mixed into the people who applied. One
+ * segmented control on every one of these pages, so they read as one place
+ * (the Pipeline's rows link into it, and its first segment is the way to the
+ * job page, where there used to be a pill beside the title).
  */
 export function HiringTabs({
   jobId,
@@ -10,25 +14,22 @@ export function HiringTabs({
   counts,
 }: {
   jobId: string;
-  current: "applicants" | "matches" | "invites";
+  current: "job" | "applicants" | "matches" | "invites";
   counts: { applicants: number; invites: number; matches?: number };
 }) {
   const tabs = [
-    { key: "applicants" as const, label: "Applicants", n: counts.applicants },
-    { key: "matches" as const, label: "Matches", n: counts.matches },
-    { key: "invites" as const, label: "Invites", n: counts.invites },
+    { key: "job" as const, label: "Job", href: `/jobs/${jobId}`, n: undefined },
+    { key: "applicants" as const, label: "Applicants", href: `/hiring/${jobId}/applicants`, n: counts.applicants },
+    { key: "matches" as const, label: "Matches", href: `/hiring/${jobId}/matches`, n: counts.matches },
+    { key: "invites" as const, label: "Invites", href: `/hiring/${jobId}/invites`, n: counts.invites },
   ];
   return (
-    <nav aria-label="Hiring views" className="flex flex-wrap gap-2">
+    <nav aria-label="This job" className="segmented segmented-nav">
       {tabs.map((t) => (
-        <Link
-          key={t.key}
-          href={`/hiring/${jobId}/${t.key}`}
-          aria-current={t.key === current ? "page" : undefined}
-          className={`filter-chip ${t.key === current ? "filter-chip-on" : ""}`}
-        >
+        <Link key={t.key} href={t.href} aria-current={t.key === current ? "page" : undefined}>
           {t.label}
-          {t.n !== undefined && <span className="tabular-nums"> {t.n}</span>}
+          {/* A real space, not only a CSS gap: a screen reader reads "Applicants 4", not "Applicants4". */}
+          {t.n !== undefined && <>{" "}<span className="segmented-count">{t.n}</span></>}
         </Link>
       ))}
     </nav>

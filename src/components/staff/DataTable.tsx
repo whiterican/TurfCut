@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { EmptyState, type EmptyArtKind } from "@/components/EmptyState";
 import { nextSort, sortRows, splitWithheld, type SortDir, type TableColumn, type TableRow } from "@/lib/table";
+
+/** What a table with no rows says: a sentence, or a title with its sentence, a drawing and a next step. */
+export type TableEmpty = string | { title: string; body?: string; art?: EmptyArtKind; actions?: React.ReactNode };
 
 /**
  * Dense staff table: sticky header, tabular numbers, one sortable column at
@@ -13,7 +17,11 @@ import { nextSort, sortRows, splitWithheld, type SortDir, type TableColumn, type
  * belongs to the form `select.form` (bulk actions). With `stack`, below the
  * small width each row becomes a block with every figure named (#114: never
  * squeeze a desktop table into a phone); the roles keep it a table to
- * assistive tech whatever its display.
+ * assistive tech whatever its display. `figures` is `stack` for a table of one
+ * name and its counts (the pipeline): on a phone each row is the name over a
+ * grid of its figures, zeros quieter, and above the phone the count columns
+ * hug their figures. With no rows there is no table: the empty state stands
+ * alone, since a header to sort nothing by is only noise.
  */
 export function DataTable({
   caption,
@@ -23,17 +31,23 @@ export function DataTable({
   initialSort = null,
   select,
   stack = false,
+  figures = false,
+  people = false,
 }: {
   /** Read by screen readers; visually hidden. */
   caption: string;
   columns: TableColumn[];
   rows: TableRow[];
-  empty?: string;
+  empty?: TableEmpty;
   initialSort?: { key: string; dir: SortDir } | null;
   /** Checkboxes named `name` (value: the row id) in the form with id `form`, each labelled "Select <first cell>". */
   select?: { form: string; name: string };
   /** Rows as named blocks below the small width instead of a scrolling grid. */
   stack?: boolean;
+  /** A name and its counts (a pipeline): stacked on a phone as the name over a grid of figures. Implies `stack`. */
+  figures?: boolean;
+  /** People (applicants, matches): stacked on a phone as a card each: the name (with its checkbox), the stage as a chip, then the facts two across, each label over its value. Implies `stack`. */
+  people?: boolean;
 }) {
   const [sort, setSort] = useState<{ key: string | null; dir: SortDir }>(initialSort ?? { key: null, dir: "asc" });
   const shown = sortRows(rows, sort.key, sort.dir);
@@ -41,6 +55,15 @@ export function DataTable({
   const withheldFrom = sort.key ? shown.length - splitWithheld(rows, sort.key).withheld.length : shown.length;
   const sortedLabel = columns.find((c) => c.key === sort.key)?.label ?? "";
   const span = columns.length + (select ? 1 : 0);
+  if (rows.length === 0) {
+    const e = typeof empty === "string" ? { title: empty } : empty;
+    return (
+      <EmptyState art={e.art} title={e.title} actions={e.actions}>
+        {e.body}
+      </EmptyState>
+    );
+  }
+  const stacked = stack || figures || people;
   return (
     // Focusable and named, so keyboard users can scroll it even with no links inside.
     <div
@@ -60,7 +83,7 @@ export function DataTable({
       }}
     >
       {/* Three columns or fewer can fit a phone if the row label gives a little. */}
-      <table role="table" className={`${columns.length <= 3 ? "data-table data-table-compact" : "data-table"}${stack ? " data-table-stack" : ""}`}>
+      <table role="table" className={`${columns.length <= 3 ? "data-table data-table-compact" : "data-table"}${stacked ? " data-table-stack" : ""}${figures ? " data-table-figures" : ""}${people ? " data-table-people" : ""}`}>
         <caption className="sr-only">{caption}</caption>
         <thead role="rowgroup">
           <tr role="row">
@@ -72,9 +95,9 @@ export function DataTable({
               return (
                 <th key={c.key} role="columnheader" scope="col" aria-sort={ariaSort} className={c.numeric ? "text-right" : undefined}>
                   {c.sortable ? (
-                    <button type="button" className={`data-table-sort ${c.numeric ? "flex-row-reverse" : ""}`} onClick={() => setSort((s) => nextSort(s, c.key))}>
+                    <button type="button" className={c.numeric ? "data-table-sort data-table-sort-num" : "data-table-sort"} onClick={() => setSort((s) => nextSort(s, c.key))}>
                       {c.label}
-                      <Arrow aria-hidden className={`size-3.5 ${active ? "" : "opacity-50"}`} />
+                      <Arrow aria-hidden className={active ? "data-table-sort-icon size-3.5" : "data-table-sort-icon is-idle size-3.5"} />
                     </button>
                   ) : (
                     c.label
@@ -85,12 +108,7 @@ export function DataTable({
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {shown.length === 0 ? (
-            <tr role="row">
-              <td role="cell" colSpan={span} className="py-8 text-center text-muted">{empty}</td>
-            </tr>
-          ) : (
-            shown.flatMap((r, ri) => [
+          {shown.flatMap((r, ri) => [
               ...(ri === withheldFrom
                 ? [
                     <tr key="__withheld" role="row" className="data-table-group">
@@ -101,7 +119,12 @@ export function DataTable({
               <tr key={r.id} role="row">
                 {select && (
                   <td role="cell" className="data-table-select">
-                    {r.selectable && <input type="checkbox" form={select.form} name={select.name} value={r.id} aria-label={`Select ${r.cells[columns[0]?.key]?.text ?? "row"}`} className="size-4" />}
+                    {/* The label is the target: 44px on a phone (data-table-select-hit), around a 16px box. */}
+                    {r.selectable && (
+                      <label className="data-table-select-hit">
+                        <input type="checkbox" form={select.form} name={select.name} value={r.id} aria-label={`Select ${r.cells[columns[0]?.key]?.text ?? "row"}`} className="size-4" />
+                      </label>
+                    )}
                   </td>
                 )}
                 {columns.map((c, i) => {
@@ -116,12 +139,13 @@ export function DataTable({
                   return i === 0 ? (
                     <th key={c.key} role="rowheader" scope="row" className={c.numeric ? "num" : undefined}>{content}</th>
                   ) : (
-                    <td key={c.key} role="cell" data-label={c.label} className={c.numeric ? "num" : undefined}>{content}</td>
+                    // A count of nothing (data-zero) and a value that is not there (data-blank: not shared, or not measured) are
+                    // different things and never one flag: a styled table may let both recede, but never reads one as the other.
+                    <td key={c.key} role="cell" data-label={c.label} data-zero={cell?.sort === 0 ? "" : undefined} data-blank={cell?.sort === null ? "" : undefined} data-badge={c.badge ? "" : undefined} data-withheld={cell?.withheld ? "" : undefined} data-long={(cell?.text.length ?? 0) > 28 ? "" : undefined} className={c.numeric ? "num" : undefined}>{content}</td>
                   );
                 })}
               </tr>,
-            ])
-          )}
+            ])}
         </tbody>
       </table>
     </div>

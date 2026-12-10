@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { day } from "@/components/DateRangeChip";
-import { payShort } from "@/lib/jobs";
+import { isVolunteer, payShort } from "@/lib/jobs";
 import type { HiringJob } from "@/lib/campaign-social-data";
 
 /** How many jobs show before the rest fold away. */
@@ -26,7 +26,9 @@ function JobRow({ job, signedIn }: { job: HiringJob; signedIn: boolean }) {
         {dates(job)}
       </p>
       <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        {job.payRateCents ? (
+        {isVolunteer(job.compensationMethod) ? (
+          <span className="text-sm font-semibold text-fg">Volunteer <span className="font-normal text-muted">unpaid</span></span>
+        ) : job.payRateCents ? (
           <span className="text-sm font-semibold text-fg tabular-nums">{payShort(job.compensationMethod, job.payRateCents, job.type)} <span className="font-normal text-muted">gross</span></span>
         ) : (
           <span className="text-sm text-muted">Rate not set</span>

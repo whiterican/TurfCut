@@ -181,6 +181,15 @@ export function validateJob(raw: Record<string, unknown>): Validated<JobInput> {
 }
 
 /**
+ * The builder's own check in the browser, which can't read the server's volunteer switch (volunteeringLive): the page
+ * hands it over. For the browser only; the server always calls validateJob, so no request can turn the switch on.
+ */
+export function validateJobInBrowser(raw: Record<string, unknown>, volunteeringSwitch: boolean): Validated<JobInput> {
+  const { errors, value } = parseJob(raw, { volunteering: volunteeringSwitch });
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
+}
+
+/**
  * The job builder's submission with the parts a draft can keep so far: the
  * title, type and rule profile the database needs, plus every other field
  * that has no problem. A field with a problem is left out (an invalid rate
@@ -238,7 +247,7 @@ export function validateDraft(raw: Record<string, unknown>): { ok: true; draft: 
  * is only ever used through validateJob (all or nothing) or validateDraft
  * (which leaves such fields out).
  */
-function parseJob(raw: Record<string, unknown>): { errors: Record<string, string>; value: JobInput } {
+function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean } = {}): { errors: Record<string, string>; value: JobInput } {
   const errors: Record<string, string> = {};
   const need = (k: string, label: string, max: number) => {
     const v = text(raw, k);
@@ -281,7 +290,7 @@ function parseJob(raw: Record<string, unknown>): { errors: Record<string, string
     // circulation has its own state rules and is not offered.
     payRateCents = null;
     if (rate !== "" && Number(rate) !== 0) errors.payRate = "A volunteer job has no pay rate. Leave it empty.";
-    if (!volunteeringLive()) errors.compensationMethod = VOLUNTEERING_NOT_YET;
+    if (!(opts.volunteering ?? volunteeringLive())) errors.compensationMethod = VOLUNTEERING_NOT_YET;
     else if (type !== "CANVASS") errors.compensationMethod = "Volunteer jobs are door-to-door canvassing only for now.";
   } else if (!/^\d+(\.\d{1,2})?$/.test(rate) || Number(rate) <= 0 || Number(rate) > 10_000) {
     errors.payRate = "Enter the gross rate in dollars, e.g. 25 or 25.50.";
@@ -851,8 +860,9 @@ export function jobCardAnswers(job: {
   return {
     who: job.orgName,
     paidFor: payText(job.compensationMethod, job.payRateCents),
-    payable:
-      job.compensationMethod === "HOURLY"
+    payable: isVolunteer(job.compensationMethod)
+      ? "Nothing: this is volunteer work, and nobody is paid. Your doors are still reviewed and verified."
+      : job.compensationMethod === "HOURLY"
         ? "Hours between check-in and check-out on shifts a supervisor approves."
         : job.compensationMethod === "SHIFT_RATE"
           ? "Each completed shift a supervisor approves."
@@ -1018,6 +1028,8 @@ export interface FeedFilters {
   noCredentials?: boolean;
   /** Words to find in a job's title or its organization's name (#111, screen 2). */
   q?: string;
+  /** Volunteer opportunities only, or paid jobs only (docs/product/VOLUNTEERS.md, slice 2). */
+  pay?: "volunteer" | "paid";
 }
 
 /** The longest search the feed accepts; longer is cut, never refused. */
@@ -1042,5 +1054,7 @@ export function parseFeedFilters(p: URLSearchParams, now = new Date()): FeedFilt
   // (The LIKE wildcards % and _ would match everything; nobody searches for them, so they go.)
   const q = (p.get("q") ?? "").replace(/[%_]/g, "").replace(/\s+/g, " ").trim().slice(0, FEED_QUERY_MAX);
   if (q) f.q = q;
+  const pay = p.get("pay");
+  if (pay === "volunteer" || pay === "paid") f.pay = pay;
   return f;
 }

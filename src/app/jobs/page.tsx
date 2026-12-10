@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { canUse } from "@/lib/access";
 import { engagementStatus, JOB_STATUS_LABELS } from "@/lib/engagement-labels";
-import { FEED_QUERY_MAX, JOB_TYPES, exclusionReasons, parseFeedFilters, readDisclosure } from "@/lib/jobs";
+import { FEED_QUERY_MAX, JOB_TYPES, exclusionReasons, parseFeedFilters, readDisclosure, volunteeringLive } from "@/lib/jobs";
 import { CAMPAIGN_TYPES, effectivePreference } from "@/lib/political-fit";
 import { loadLatestPreference } from "@/lib/political-fit-data";
 import { plural } from "@/lib/format";
@@ -88,20 +88,23 @@ async function WorkerFeed({ workerId, searchParams }: { workerId: string; search
   };
   // The chip row (#111, screen 2): All, then one chip per live category and the worker's own quick filters. One tap on, one tap off.
   // "All" is on only when nothing narrows the list but the search itself.
-  const allOn = !filters.type && !filters.campaign && !filters.minRateCents && !filters.startsBefore && !filters.noCredentials && !savedOnly && !showHidden;
+  const allOn = !filters.type && !filters.campaign && !filters.minRateCents && !filters.startsBefore && !filters.noCredentials && !filters.pay && !savedOnly && !showHidden;
   const quick = [
     { label: "All", href: filters.q ? `/jobs?q=${encodeURIComponent(filters.q)}` : "/jobs", on: allOn },
     { label: "Petitions", href: toggle("type", "PETITION"), on: filters.type === "PETITION" },
     { label: "Canvassing", href: toggle("type", "CANVASS"), on: filters.type === "CANVASS" },
     // The campaign's own disclosed category, a filter of its own: it intersects with the work type, so "Canvassing" + this is candidate canvassing.
     { label: "Candidate campaigns", href: toggle("campaign", "candidate"), on: filters.campaign === "candidate" },
+    // Volunteer opportunities (docs/product/VOLUNTEERS.md): offered once volunteering is switched on; a filter already in the address always shows, so what narrows the list is on screen.
+    ...(volunteeringLive() || filters.pay === "volunteer" ? [{ label: "Volunteer", href: toggle("pay", "volunteer"), on: filters.pay === "volunteer" }] : []),
+    ...(filters.pay === "paid" ? [{ label: "Paid only", href: toggle("pay", "paid"), on: true }] : []),
     { label: "This week", href: toggle("week", "1"), on: params.get("week") === "1" && !params.get("startsBefore") },
     { label: "No credentials", href: toggle("noCredentials", "1"), on: !!filters.noCredentials },
     { label: "Saved", href: toggle("saved", "1"), on: savedOnly },
     // A category chosen in the sheet that has no chip of its own still shows, so what narrows the list is always on screen.
     ...(filters.campaign && filters.campaign !== "candidate" ? [{ label: `Category: ${CAMPAIGN_TYPES.find((c) => c.value === filters.campaign)?.label ?? filters.campaign}`, href: toggle("campaign", filters.campaign), on: true }] : []),
   ];
-  const anyFilter = !!(filters.type || filters.campaign || filters.minRateCents || filters.startsBefore || filters.noCredentials || filters.q || savedOnly || showHidden);
+  const anyFilter = !!(filters.type || filters.campaign || filters.minRateCents || filters.startsBefore || filters.noCredentials || filters.pay || filters.q || savedOnly || showHidden);
   // The date field shows a typed date only, not the "This week" window.
   const typedStartsBefore = parseFeedFilters(new URLSearchParams(params.get("startsBefore") ? { startsBefore: params.get("startsBefore")! } : {})).startsBefore;
   // Whether the feed has anything at all, so "no results" and "no inventory" read differently.
@@ -116,7 +119,7 @@ async function WorkerFeed({ workerId, searchParams }: { workerId: string; search
         {/* The search is its own form (the filter sheet holds another: forms never nest). */}
         <form className="flex min-w-0 flex-1" action="/jobs" role="search">
           {/* A search keeps every filter already set (the chips' and the sheet's). */}
-          {(["type", "campaign", "noCredentials", "week", "saved", "hidden", "minRate", "startsBefore"] as const).map((k) => {
+          {(["type", "campaign", "noCredentials", "week", "saved", "hidden", "minRate", "startsBefore", "pay"] as const).map((k) => {
             const v = params.get(k);
             return v ? <input key={k} type="hidden" name={k} value={v} /> : null;
           })}
@@ -128,6 +131,7 @@ async function WorkerFeed({ workerId, searchParams }: { workerId: string; search
         <Sheet label="Filters" trigger={<><SlidersHorizontal aria-hidden className="size-5" /><span className="sr-only">Filters</span></>} triggerClassName="jobs-filter-btn">
           <form className="grid gap-3 sm:grid-cols-2" action="/jobs">
             {filters.q && <input type="hidden" name="q" value={filters.q} />}
+            {filters.pay && <input type="hidden" name="pay" value={filters.pay} />}
             <label className="space-y-1.5">
               <span className="label">Type</span>
               <select name="type" className="field" defaultValue={filters.type ?? ""}>

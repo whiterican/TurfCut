@@ -45,6 +45,9 @@ export async function importAddressesAction(_prev: WalkbookFormState, fd: FormDa
   return { ok: true, message: `Imported ${r.kept.toLocaleString("en-US")} ${r.kept === 1 ? "address" : "addresses"}${r.skipped ? `; ${r.skipped.toLocaleString("en-US")} ${r.skipped === 1 ? "row" : "rows"} skipped` : ""}. Cut them into walkbooks below.`, errors: {} };
 }
 
+/** The most books "hand them out" gives straight after a cut: the cut has used part of the request's minute. */
+const HAND_OUT_WITH_CUT = 20;
+
 export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData): Promise<WalkbookFormState> {
   const actor = await staff();
   // "Only doors inside an area I draw": the map's drawing travels as text. Ticked with nothing drawn is a mistake, never a whole-file cut.
@@ -56,15 +59,20 @@ export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData)
   changed(r.jobId);
   const repeats = r.repeats ? ` ${r.repeats.toLocaleString("en-US")} ${r.repeats === 1 ? "address was" : "addresses were"} already on this job's walkbooks and left out.` : "";
   const left = r.left ? ` ${r.left.toLocaleString("en-US")} outside the area or without a map point ${r.left === 1 ? "is" : "are"} left for a later cut.` : "";
-  // "Hand them out": the same rule as the page's own button, straight after the cut. A cut that worked stays a
-  // success whatever the hand-out did; what it did is said.
+  // "Hand them out": only the books this cut made, by the page's own rule (one each, to hired workers holding
+  // none, in the order they joined), and fewer at once than the page's button since the cut shares the request.
+  // A cut that worked stays a success whatever the hand-out did; what it did is said.
   let handed = "";
   if (fd.get("handOut") === "on") {
-    const h = await orTryAgain("walkbook hand-out", () => handOutRest(actor, r.jobId));
+    const h = await orTryAgain("walkbook hand-out", () => handOutRest(actor, r.jobId, new Date(), { from: r.firstNumber, to: r.firstNumber + r.books - 1, max: HAND_OUT_WITH_CUT }));
     if (!h || !h.ok) handed = " Not handed out: use Hand out above.";
     else {
       changed(r.jobId);
-      handed = h.given ? ` ${h.given} handed out${h.stopped ? ", then it stopped: " + h.stopped : "."}` : " Nobody free to take one: hire or take a book back, then Hand out.";
+      const more = !h.stopped && h.given >= HAND_OUT_WITH_CUT && r.books > h.given ? " Use Hand out above for the rest." : "";
+      const meanwhile = h.skipped ? ` ${h.skipped} left as ${h.skipped === 1 ? "it was" : "they were"}: things changed while this ran.` : "";
+      if (h.stopped) handed = ` ${h.given ? `${h.given} handed out, then it stopped` : "None handed out"}: ${h.stopped}${meanwhile}`;
+      else if (h.given) handed = ` ${h.given} handed out.${meanwhile}${more}`;
+      else handed = h.skipped ? meanwhile : " Nobody free to take one: hire, or take a book back, then use Hand out above.";
     }
   }
   return { ok: true, message: `Made ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"} from ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "door" : "doors"}.${repeats}${left}${handed}`, errors: {} };

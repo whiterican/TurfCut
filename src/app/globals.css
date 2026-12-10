@@ -1453,6 +1453,26 @@ body {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  .switch-btn:disabled {
+    @apply cursor-default opacity-60;
+  }
+  /* Forced colours flatten backgrounds: draw the track and knob with system colours so on and off still differ. */
+  @media (forced-colors: active) {
+    .switch-btn::before {
+      background: Canvas;
+      border-color: ButtonText;
+    }
+    .switch-btn::after {
+      background: ButtonText;
+    }
+    .switch-btn[aria-checked="true"]::before {
+      background: Highlight;
+      border-color: Highlight;
+    }
+    .switch-btn[aria-checked="true"]::after {
+      background: HighlightText;
+    }
+  }
   /* On/off switch: a real checkbox (role="switch") drawn as a track + knob. */
   .toggle {
     @apply inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-fg;
@@ -4486,6 +4506,13 @@ html:has(.more-sheet[open])::view-transition {
     border-color: var(--border-strong);
   }
   .sun .toggle input:not(:checked)::after {
+    background: var(--fg);
+  }
+  .sun .switch-btn:not([aria-checked="true"])::before {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+  .sun .switch-btn:not([aria-checked="true"])::after {
     background: var(--fg);
   }
   /* Safari's native switch keeps its own look. */

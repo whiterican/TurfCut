@@ -35,7 +35,7 @@ function CutPreview({ sizes, tooBig, inArea }: { sizes: number[] | null; tooBig:
         ))}
         {sizes.length > shown.length && <span className="grid h-11 place-items-center px-1 text-xs font-semibold text-muted">+{(sizes.length - shown.length).toLocaleString("en-US")}</span>}
       </div>
-      <p className="text-sm font-semibold text-fg">{cutWords(sizes)}</p>
+      <p className="text-sm font-semibold text-fg" aria-live="polite">{cutWords(sizes)}</p>
       <p className="text-hint">In walking order, street by street.</p>
     </div>
   );
@@ -88,7 +88,13 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   const valid = /^\d+$/.test(value.trim()) && n >= 1 && n <= most;
   // The plan as it would come out for the whole file. With an area, how many doors are inside is known only once it is cut.
   const sizes = chosen && valid && !inArea ? bookSizes(chosen.unassigned, by === "doors" ? { by, doors: n } : { by, books: n }) : null;
-  const step = (d: number) => setValue(String(Math.min(most, Math.max(1, (valid ? n : 0) + d))));
+  // By fives for doors, landing on the fives (3 + 5 is 5, not 8); by ones for walkbooks.
+  const step = (d: number) => {
+    const from = valid ? n : 0;
+    const size = Math.abs(d);
+    const next = size > 1 ? (d > 0 ? Math.floor(from / size) + 1 : Math.ceil(from / size) - 1) * size : from + d;
+    setValue(String(Math.min(most, Math.max(1, next))));
+  };
   // Always on the page, whatever is shown with it: a screen reader announces a region that changes, often not one
   // that appears already holding its message. A cut that used up the last addresses still says what it did.
   const result = <p role="status" className={state.message ? (state.ok ? "text-success-msg" : "text-danger-msg") : "sr-only"}>{state.message}</p>;

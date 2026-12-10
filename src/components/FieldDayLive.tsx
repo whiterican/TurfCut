@@ -15,7 +15,7 @@ import { refreshSavedPage } from "@/components/OfflineBrief";
 export interface LiveShift {
   shiftId: string;
   userId: string;
-  workType: "PETITION" | "CANVASS";
+  workType: ShiftFacts["workType"];
   status: ShiftFacts["status"];
   startsAt: string;
   endsAt: string;
@@ -60,7 +60,7 @@ function withPending(base: ShiftFacts, pending: Pending[], offset: number, carri
 const tallySends = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** One of each counted unit, for "+1 signature". */
-const ONE = { signatures: "signature", doors: "door", contacts: "contact" } as const;
+const ONE = { signatures: "signature", doors: "door", calls: "call", contacts: "contact" } as const;
 
 /**
  * The entries waiting to be sent, as lines: a run of counts of the same unit is one line ("+12 signatures",

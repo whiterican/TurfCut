@@ -54,19 +54,27 @@ const TYPE_WORD: Record<string, string> = {
   PAUSE_END: "break end",
   SIGNATURE_SUBMITTED: "count",
   DOOR_KNOCK: "count",
+  CALL: "count",
   CONTACT: "count",
   PACKET_RETURN: "packet return",
   APP_COUNTS: "app totals",
 };
 
 /** Enter an entry the worker's phone never recorded (a missed check-out, work older than a day). */
-export function EnterEntry({ action, shiftId, petition, packetsOut }: { action: Action; shiftId: string; petition: boolean; packetsOut: string[] }) {
+/** The counted entries each kind of shift takes (the same split as lib/field-day). */
+const WORK_ENTRIES: Record<"PETITION" | "CANVASS" | "PHONE", Array<[string, string]>> = {
+  PETITION: [["SIGNATURE_SUBMITTED", "Signatures logged"]],
+  CANVASS: [["DOOR_KNOCK", "Doors logged"], ["CONTACT", "Contacts logged"]],
+  PHONE: [["CALL", "Calls made"], ["CONTACT", "Conversations reached"]],
+};
+
+export function EnterEntry({ action, shiftId, workType, packetsOut }: { action: Action; shiftId: string; workType: "PETITION" | "CANVASS" | "PHONE"; packetsOut: string[] }) {
   const [state, formAction, pending] = useActionState(action, initial);
   const types: Array<[string, string]> = [
     ["CHECK_IN", "Check-in"],
     ["PAUSE_START", "Break started"],
     ["PAUSE_END", "Break ended"],
-    ...(petition ? [["SIGNATURE_SUBMITTED", "Signatures logged"] as [string, string]] : [["DOOR_KNOCK", "Doors logged"] as [string, string], ["CONTACT", "Contacts logged"] as [string, string]]),
+    ...WORK_ENTRIES[workType],
     ...(packetsOut.length ? [["PACKET_RETURN", "Packet returned"] as [string, string]] : []),
     ["CHECK_OUT", "Check-out"],
   ];

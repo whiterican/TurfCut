@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  jobTotalsLine,
   twoPersonRemedy,
   computeShiftPay,
   hoursFlag,
@@ -401,5 +402,16 @@ describe("twoPersonRemedy: who the Pay page's two-person note offers an invitati
   });
   it("anyone else is told to ask an owner, even a custom member with pay and Members access (a delegate can't invite an owner)", () => {
     for (const role of ["FINANCE", "CUSTOM", "RECRUITER", "SUPERVISOR"]) expect(twoPersonRemedy(role)).toBe("ask-owner");
+  });
+});
+
+describe("one job's sums in a line", () => {
+  it("leaves out the sums that are zero and keeps each pay state apart", () => {
+    expect(jobTotalsLine({ paid: 0, onTheWay: 0, awaiting: 64960 }, "off")).toBe("$649.60 awaiting approval");
+    expect(jobTotalsLine({ paid: 1000, onTheWay: 2000, awaiting: 3000 }, "enabled")).toBe("$10.00 paid · $20.00 on the way · $30.00 awaiting approval");
+    expect(jobTotalsLine({ paid: 0, onTheWay: 2000, awaiting: 0 }, "setup")).toBe("$20.00 approved");
+    expect(jobTotalsLine({ paid: 0, onTheWay: 0, awaiting: 0 }, "off")).toBe("Nothing to pay yet");
+    // Pay that is held is never passed over in silence.
+    expect(jobTotalsLine({ paid: 0, onTheWay: 0, awaiting: 0, stopped: 4500 }, "off")).toBe("$45.00 on hold or disputed");
   });
 });

@@ -3435,6 +3435,10 @@ body {
   font-size: 0.8125rem;
   font-weight: 700;
 }
+/* "All" sits under the Flat/3D button. */
+.turf-map-all {
+  top: calc(0.625rem + 2.75rem + 0.5rem);
+}
 .turf-map-tilt:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

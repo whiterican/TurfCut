@@ -5,7 +5,8 @@ import { ReadingPage } from "@/components/layout/Page";
 import { Masthead } from "@/components/Masthead";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { progressOf } from "@/lib/stop-outcomes";
-import { hasMapPoints, WalkbookMap, WalkbookStops } from "@/components/WalkbookStops";
+import { hasMapPoints, WalkbookStops } from "@/components/WalkbookStops";
+import { WorkerMap } from "@/components/stops/WorkerMap";
 import { OutboxNotices } from "@/components/stops/OutboxNotices";
 import { loadTalkingPoints } from "@/lib/job-brief-data";
 import { LinkedText } from "@/components/campaign/LinkedText";
@@ -51,7 +52,7 @@ export default async function MyWalkbooksPage() {
                 <div className={hasMapPoints(b.stops) ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start" : "max-w-2xl"}>
                   {hasMapPoints(b.stops) && (
                     <div className="lg:sticky lg:top-4 lg:order-2">
-                      <WalkbookMap stops={b.stops} className="h-56 lg:h-96" openOnTap />
+                      <WorkerMap userId={userId} stops={b.stops} className="h-56 lg:h-96" />
                       {/* The key is for the pins: in the list every stop says its outcome in words. */}
                       <OutcomeLegend className="mt-2" />
                     </div>

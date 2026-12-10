@@ -35,7 +35,7 @@ import { openRelease } from "@/lib/job-changes-data";
 import { loadJobChanges } from "@/lib/jobs-data";
 import { listText as andList, materialText, RELEASE_HOURS } from "@/lib/job-changes";
 import { JobChangedNotice } from "@/components/JobChangedNotice";
-import { shiftState, shiftStatusLabel } from "@/lib/field-day";
+import { shiftState, shiftStatusLabel, type ShiftFacts } from "@/lib/field-day";
 import { listSupervisors } from "@/lib/field-day-data";
 import { LocalTime } from "@/components/LocalTime";
 import { ScheduleShiftForm } from "@/components/ScheduleShiftForm";
@@ -501,7 +501,7 @@ function ShiftList({ shifts, showWorker }: { shifts: Array<Parameters<typeof shi
 }
 
 function shiftRow(
-  s: { id: string; startsAt: Date; endsAt: Date; status: "SCHEDULED" | "ACTIVE" | "COMPLETED" | "CANCELLED"; stagingLocation: string | null; events: Array<{ type: string; payload: unknown; actorId: string | null; createdAt: Date }>; validations: Array<{ workEventId: string | null; status: "PENDING" | "APPROVED" | "REJECTED" | "FLAGGED"; reason: string | null; createdAt: Date }>; engagement: { worker: { displayName: string }; job: { type: "PETITION" | "CANVASS" } } },
+  s: { id: string; startsAt: Date; endsAt: Date; status: "SCHEDULED" | "ACTIVE" | "COMPLETED" | "CANCELLED"; stagingLocation: string | null; events: Array<{ type: string; payload: unknown; actorId: string | null; createdAt: Date }>; validations: Array<{ workEventId: string | null; status: "PENDING" | "APPROVED" | "REJECTED" | "FLAGGED"; reason: string | null; createdAt: Date }>; engagement: { worker: { displayName: string }; job: { type: ShiftFacts["workType"] } } },
   showWorker: boolean
 ) {
   const b = shiftStatusLabel(shiftState({ status: s.status, startsAt: s.startsAt, endsAt: s.endsAt, workType: s.engagement.job.type, events: s.events, validations: s.validations }), { endsAt: s.endsAt, now: new Date() });

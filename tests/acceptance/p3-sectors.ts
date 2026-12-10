@@ -25,14 +25,20 @@ const refused = async (work: () => Promise<unknown>) => work().then(() => false,
   const modes: WorkMode[] = ["FIELD", "REMOTE", "ONSITE"];
   const wrong: unknown[] = [];
   let stored = 0;
-  for (const a of ACTIVITIES) for (const sector of sectors) for (const workMode of modes) for (const type of ["PETITION", "CANVASS"] as const) {
+  for (const a of ACTIVITIES) for (const sector of sectors) for (const workMode of modes) for (const type of ["PETITION", "CANVASS", "PHONE"] as const) {
     const expected = checkTaxonomy({ sector, activity: a.id, workMode, type }).ok;
     const got = !(await refused(() => p.job.create({ data: { ...base, type, sector, activity: a.id as WorkActivity, workMode } })));
     if (got) stored++;
     if (got !== expected) wrong.push({ activity: a.id, sector, workMode, type, expected, got });
   }
-  check("the database stores exactly the combinations the app calls live (2 of 144)", wrong.length === 0 && stored === 2, { stored, wrong: wrong.slice(0, 3) });
+  check("the database stores exactly the combinations the app calls live (2 of 216)", wrong.length === 0 && stored === 2, { stored, wrong: wrong.slice(0, 3) });
   check("a sales job cannot be stored, as sales or as canvassing in the private sector", (await refused(() => p.job.create({ data: { ...base, type: "CANVASS", sector: "PRIVATE", activity: "DOOR_SALES" } }))) && (await refused(() => p.job.create({ data: { ...base, type: "CANVASS", sector: "PRIVATE" } }))));
+  // Phone banking (prisma/pb1-phone-banking.sql): the type exists, switched off. Its activity follows from the type, and the hard stop refuses it however it is written.
+  check("a phone job is refused while phone banking is off: written plainly, or as remote phone banking", (await refused(() => p.job.create({ data: { ...base, type: "PHONE" } }))) && (await refused(() => p.job.create({ data: { ...base, type: "PHONE", activity: "PHONE_BANKING", workMode: "REMOTE" } }))));
+  check("an existing job can't be turned into a phone job either", await refused(() => p.job.update({ where: { id: JOB }, data: { type: "PHONE" } })));
+  // A phone row can't be stored yet to watch the trigger fill it in, so this reads the trigger as installed.
+  const fn = await p.$queryRawUnsafe<Array<{ src: string }>>(`SELECT prosrc AS src FROM pg_proc WHERE proname = 'job_activity_from_type'`);
+  check("the trigger names phone banking as a phone job's activity", fn.length === 1 && /WHEN 'PHONE' THEN 'PHONE_BANKING'/.test(fn[0].src), fn);
   check("nor can an existing job be moved to another sector or off the field", (await refused(() => p.job.update({ where: { id: JOB }, data: { sector: "PRIVATE" } }))) && (await refused(() => p.job.update({ where: { id: JOB }, data: { workMode: "REMOTE" } }))));
 
   await p.$disconnect();

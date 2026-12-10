@@ -35,6 +35,7 @@ export const CORRECTABLE: Record<string, readonly string[]> = {
   PAUSE_END: ["at"],
   SIGNATURE_SUBMITTED: ["at", "count"],
   DOOR_KNOCK: ["at", "count"],
+  CALL: ["at", "count"],
   CONTACT: ["at", "count"],
   PACKET_RETURN: ["at", "sheetsReturned", "signatures"],
   APP_COUNTS: ["at", "doors", "contacts"],

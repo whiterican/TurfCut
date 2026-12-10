@@ -25,6 +25,7 @@ import {
   sortEvents,
   wageFlag,
   type LineState,
+  type WorkType,
   type PayEventFact,
   type PayResult,
   type Resolution,
@@ -72,7 +73,7 @@ export interface ReviewShift {
   engagement: {
     id: string;
     workerId: string;
-    job: { orgId: string; type: "PETITION" | "CANVASS"; compensationMethod: "HOURLY" | "SHIFT_RATE" | "PER_UNIT" | "VOLUNTEER"; payRateCents: number | null; jurisdiction: { version: number } };
+    job: { orgId: string; type: WorkType; compensationMethod: "HOURLY" | "SHIFT_RATE" | "PER_UNIT" | "VOLUNTEER"; payRateCents: number | null; jurisdiction: { version: number } };
   };
   events: Array<{ id: string; type: string; payload: Prisma.JsonValue; createdAt: Date }>;
   validations: Array<{ workEventId: string | null; status: "APPROVED" | "REJECTED" | "FLAGGED"; createdAt: Date }>;

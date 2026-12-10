@@ -389,6 +389,8 @@ model JurisdictionProfile {
 enum JobType {
   PETITION
   CANVASS
+  /// Phone banking (prisma/pb1-phone-banking.sql): counted as calls made and conversations reached, never doors.
+  PHONE
 }
 
 /// Who the work is for (prisma/p3-sectors.sql). One platform, three sectors;

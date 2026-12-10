@@ -25,7 +25,6 @@ export const MAP_INK = {
   highwayEdge: "#c2b5d8",
   rail: "#c8c2d4",
   building: "#e4dfee",
-  buildingEdge: "#d3cce0",
   border: "#a497bd",
   /** Street and place names. A lifted eggplant for places; a softer eggplant-grey for streets and points. */
   place: "#2b1d42",
@@ -55,7 +54,7 @@ const C = MAP_INK;
 const RULES: [RegExp, (l: Layer) => Paint | null][] = [
   [/^background$/, () => ({ "background-color": C.ground })],
   // The shaded-relief picture under the country view: nearly grey, so it carries shape and no colour of its own.
-  [/^natural_earth$/, () => ({ "raster-saturation": -0.85, "raster-opacity": 0.5 })],
+  [/^natural_earth$/, () => ({ "raster-saturation": -0.85 })],
   [/^park_outline$/, () => ({ "line-color": C.parkEdge })],
   [/^(park|landcover_wood|landcover_grass|landuse_pitch|landuse_track|landuse_cemetery)$/, () => ({ "fill-color": C.park, "fill-outline-color": C.parkEdge })],
   [/^landcover_ice$/, () => ({ "fill-color": C.road })],
@@ -71,7 +70,7 @@ const RULES: [RegExp, (l: Layer) => Paint | null][] = [
   [/^(tunnel|road|bridge)_motorway(_link)?$/, () => ({ "line-color": C.highway })],
   [/^(tunnel|road|bridge)_.*rail/, () => ({ "line-color": C.rail })],
   [/^(tunnel|road|bridge)_(service_track|link|minor|street|secondary_tertiary|trunk_primary|path_pedestrian)$/, () => ({ "line-color": C.road })],
-  [/^building$/, () => ({ "fill-color": C.building, "fill-outline-color": C.buildingEdge })],
+  [/^building$/, () => ({ "fill-color": C.building })],
   [/^building-3d$/, () => ({ "fill-extrusion-color": C.block })],
   [/^boundary_/, () => ({ "line-color": C.border })],
   [/^label_/, () => ({ "text-color": C.place, "text-halo-color": C.halo })],

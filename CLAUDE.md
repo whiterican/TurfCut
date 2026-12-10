@@ -72,4 +72,6 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   no yellow and purple"). A design guard test forbids the brand hexes in
   components, so the palette there is derived tints; don't add exceptions.
 - A worker's own-location dot (`locate` on `TurfMap`) is drawn on their
-  phone only. Never send it to the server or to a map host.
+  phone only. Never send its coordinates anywhere, and never move the map
+  to it unless they tap for it: moving the map asks the map hosts for the
+  squares it shows.

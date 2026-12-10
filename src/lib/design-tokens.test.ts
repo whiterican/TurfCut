@@ -241,7 +241,7 @@ describe.each([
     // (it would cover the layer). Where there is no gradient, the top colour is the page colour.
     // The root paints the foot of the page (an installed iPhone app shows it below a short page); the strip behind the
     // clock is --root-top, painted by html::after. The ground's wash spans the screen and the foot colour runs on.
-    expect(css).toMatch(/\nhtml \{[^}]*?\n  --root-top: var\(--page-top\);\s*--root-foot: color-mix\(in srgb, var\(--page-top\) 8%, var\(--bg\)\);\s*background: var\(--root-foot\);/);
+    expect(css).toMatch(/\nhtml \{[^}]*?\n  --root-top: var\(--page-top\);\s*--root-foot: color-mix\(in srgb, var\(--page-top\) 8%, var\(--bg\)\);[^}]*?background-color: var\(--root-top\);\s*background-image: linear-gradient\(var\(--root-foot\), var\(--root-foot\)\);/);
     expect(css).toMatch(/\nbody::before \{\s*content: "";\s*position: fixed;\s*inset: 0;\s*min-height: calc\(100lvh \+ 6rem\);\s*z-index: -1;\s*pointer-events: none;\s*background: var\(--page-wash\) no-repeat 0 0 \/ 100% 100lvh, var\(--root-foot\);\s*\}/);
     // The top of the screen is solid (Caden, Nov 14): every band that was glass is the page's top colour with no blur
     // and no mask, a blank bar leaves with its row on the way down; a job's page has its strip from the start (below).
@@ -481,15 +481,20 @@ describe("mockup surfaces", () => {
     }
     // No second face anywhere in the sheet (comments aside; "sans-serif" is the system fallback).
     expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(?<![-\w])serif|Georgia|Fraunces|Barlow|DM Mono/i);
-    // The printed scale, one weight step heavier (Nov 10): H1 28/36 800, H2 20/28 700, H3 16/24 700, Caption 14/20, Small 12/16.
-    // One step heavier throughout (Nov 10): body 500, and each named weight a step above its default.
-    expect(css).toMatch(/--font-weight-normal: 500;\s*--font-weight-medium: 600;\s*--font-weight-semibold: 700;\s*--font-weight-bold: 800;/);
+    // The printed scale (Dec 1, Caden's reference: the same face set lighter and closer): H1 28/36 700, H2 20/28 650, H3 16/24 650, Caption 14/20, Small 12/16.
+    // Body 500 and medium 600 (Nov 10); semibold 650 and bold 700 since Dec 1. The page is set closer, and controls inherit it.
+    expect(css).toMatch(/--font-weight-normal: 500;\s*--font-weight-medium: 600;\s*--font-weight-semibold: var\(--w-semibold\);\s*--font-weight-bold: var\(--w-bold\);/);
+    expect(css).toMatch(/\nbody \{[^}]*?--w-semibold: 650;\s*--w-bold: 700;/);
+    // Sunlight keeps the heavier pair: its body is 600, and a heading has to stand clear of it outdoors.
+    expect(css).toMatch(/html\.sun body \{\s*--w-semibold: 700;\s*--w-bold: 800;\s*\}/);
+    expect(css).toMatch(/\nbody \{[^}]*?letter-spacing: -0\.018em;/);
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/font-weight: 800/);
     expect(css).toMatch(/\nbody \{[^}]*?font-weight: 500;/);
     // The font files cover exactly those weights (app/fonts.ts: one variable file per subset, 500 to 800).
     expect(readFileSync(join(__dirname, "../app/fonts.ts"), "utf8").match(/weight: "500 800"/g)).toHaveLength(7);
-    expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: 800;/);
-    expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: 700;/);
-    expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: 700;/);
+    expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: var\(--w-bold\);/);
+    expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: var\(--w-semibold\);/);
+    expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: var\(--w-semibold\);/);
     expect(css).toMatch(/--text-xs: 0\.75rem;/);
     expect(css).toMatch(/--text-sm: 0\.875rem;/);
   });
@@ -830,6 +835,16 @@ describe("the shell (redesign B1.4)", () => {
     expect(css).toMatch(/html:not\(\.sun\) \.more-sheet \.rail-link:is\(\[aria-current\], :active\) \{\s*background: var\(--card-sheen\), var\(--card-bg\);\s*color: var\(--fg\);\s*box-shadow: var\(--card-edge\), var\(--shadow-depth\);/);
     expect(css).toMatch(/html:not\(\.sun\) \.more-sheet \.rail-link:active \{\s*box-shadow: var\(--card-edge\), var\(--shadow-pressed\);/);
     expect(css).toMatch(/\.rail-link\[aria-current\] \{\s*@apply font-bold;/);
+    // The menu opens underneath the page (Dec 2): the page and the dock slide aside by the drawer's width, the menu is uncovered
+    // in place (a clip, not a slide), and the screen can't be scrolled sideways while it is open.
+    expect(css).toMatch(/\nhtml:has\(\.more-sheet\[open\]\) :is\(#content, \.site-header, \.tabbar\) \{[^}]*?translate: min\(20rem, 86vw\) 0;/);
+    expect(css).toMatch(/\.more-sheet \{[^}]*?width: min\(20rem, 86vw\);/);
+    expect(css).toMatch(/@media \(width < 48rem\) \{[^{}]*html \{\s*overflow-x: hidden;\s*\}\s*body \{\s*overflow-x: clip;/);
+    expect(css).not.toMatch(/tc-drawer-in/);
+    // On its side the dock keeps its own vertical centring while it slides.
+    expect(css).toMatch(/html:has\(\.more-sheet\[open\]\) \.tabbar \{\s*translate: min\(20rem, 86vw\) -50%;/);
+    expect(css).toMatch(/\.more-sheet\[open\] \{\s*animation: tc-drawer-uncover var\(--dur-slow\) var\(--ease-out\) backwards, tc-drawer-dim var\(--dur-fast\) var\(--ease-out\) var\(--dur-slow\) backwards;/);
+    expect(css).toMatch(/@keyframes tc-drawer-uncover \{\s*from \{\s*clip-path: inset\(0 100% 0 0\);\s*\}\s*to \{\s*clip-path: inset\(0 0 0 0\);/);
     // While the drawer is open the root takes its colour (the status bar's strip in an installed app). The rule must sit outside
     // every layer, on screen only: the root's own background is unlayered and would beat a layered rule; print keeps white.
     const rootRule = css.indexOf("html:has(.more-sheet[open]) {");
@@ -1042,8 +1057,10 @@ describe("the shell (redesign B1.4)", () => {
     expect(css).toMatch(/\nhtml::after \{\s*content: "";\s*position: fixed;\s*inset: 0 0 auto;\s*height: var\(--clock-strip\);\s*z-index: 43;\s*pointer-events: none;\s*background: var\(--root-top\);/);
     // No strip under the clock on an ordinary page: the page's gradient runs up behind it. The plain colour stays for contrast settings, a chat, Sunlight and a job page.
     expect(css).toMatch(/html:not\(\.sun\):not\(:has\(\.thread-top, \.more-sheet\[open\]\)\)::after \{\s*background: none;\s*\}/);
-    // Then the status bar's own glass, where the page draws under the clock: the clock strip's height, a light tint, a modest blur, a short fade at its foot.
-    expect(css).toMatch(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\) \{\s*html:not\(\.sun\):not\(:has\(\.thread-top, \.more-sheet\[open\]\)\)::after \{\s*background: color-mix\(in srgb, var\(--root-top\) 30%, transparent\);\s*-webkit-backdrop-filter: blur\(10px\);\s*backdrop-filter: blur\(10px\);\s*-webkit-mask-image: linear-gradient\(to bottom, #000 0%, #000 75%, transparent 100%\);/);
+    // Then the status bar's own glass, where the page draws under the clock: the clock strip's height, a light tint, a modest blur, cut to its own box.
+    expect(css).toMatch(/@supports \(\(-webkit-backdrop-filter: blur\(1px\)\) or \(backdrop-filter: blur\(1px\)\)\) \{\s*html:not\(\.sun\):not\(:has\(\.thread-top, \.more-sheet\[open\]\)\)::after \{\s*background: color-mix\(in srgb, var\(--root-top\) 30%, transparent\);\s*-webkit-backdrop-filter: blur\(10px\);\s*backdrop-filter: blur\(10px\);[^}]*?clip-path: inset\(0\);\s*\}/);
+    // No mask on it (Dec 3): on an iPhone the masked strip's haze reached down over the header's buttons and the profile name.
+    expect(css.match(/html:not\(\.sun\):not\(:has\(\.thread-top, \.more-sheet\[open\]\)\)::after \{[^}]*?backdrop-filter: blur\(10px\);[^}]*\}/)?.[0]).not.toMatch(/mask-image: linear-gradient/);
     expect(css).toMatch(/@media screen and \(prefers-contrast: more\)[^{]*\{[\s\S]*?html:not\(\.sun\):not\(:has\(\.thread-top, \.more-sheet\[open\]\)\)::after \{\s*background: var\(--root-top\);\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;\s*-webkit-mask-image: none;\s*mask-image: none;\s*\}/);
     // The strip ends just under the time and battery, not at the foot of the whole safe area (Caden, Nov 15).
     expect(css).toMatch(/--clock-strip: max\(min\(env\(safe-area-inset-top\), 20px\), calc\(env\(safe-area-inset-top\) - 0\.875rem\)\);/);

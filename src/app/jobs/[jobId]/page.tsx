@@ -180,7 +180,7 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   if (isOwnOrg) {
     return (
       <RecordPage org head={head} aside={<JobFacts job={job} acceptedCount={acceptedCount} />} panelLabel="Job facts" tail={fullCard}>
-        <OrgPanel job={job} canHire={canUse(session, "hiring")} canEdit={canUse(session, "jobsEdit")} canSchedule={canUse(session, "scheduling")} canReadSettings={canUse(session, "orgSettings", "read")} userId={session.userId} />
+        <OrgPanel job={job} canHire={canUse(session, "hiring")} canEdit={canUse(session, "jobsEdit")} canSchedule={canUse(session, "scheduling")} canField={canUse(session, "field", "read")} canReadSettings={canUse(session, "orgSettings", "read")} userId={session.userId} />
         {job.description && <p className="lead">{job.description}</p>}
       </RecordPage>
     );
@@ -547,7 +547,7 @@ async function WorkerShifts({ engagementId, workerId, jobId }: { engagementId: s
   );
 }
 
-async function OrgPanel({ job, canHire, canEdit, canSchedule, canReadSettings, userId }: { job: JobWithRefs; canHire: boolean; canEdit: boolean; canSchedule: boolean; canReadSettings: boolean; userId: string }) {
+async function OrgPanel({ job, canHire, canEdit, canSchedule, canField, canReadSettings, userId }: { job: JobWithRefs; canHire: boolean; canEdit: boolean; canSchedule: boolean; canField: boolean; canReadSettings: boolean; userId: string }) {
   const blockers = job.status === "DRAFT" || job.status === "PAUSED"
     ? publishBlockerList({ job, jurisdiction: job.jurisdiction, org: job.org })
     : [];
@@ -616,17 +616,14 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canReadSettings, u
       {canEdit && (job.status === "PUBLISHED" || job.status === "PAUSED") && (
         <section className="section">
           <h2 className="section-title">Close this job</h2>
-          <p className="text-muted-sm">
-            When you&apos;re done hiring. Nobody can apply or be invited afterwards. Open applications, offers and invitations end, and
-            each worker is told the job closed. People already hired stay hired, and you can keep scheduling their shifts.
-          </p>
+          <p className="text-muted-sm">When you&apos;re done hiring. People already hired stay hired, and you can keep scheduling their shifts.</p>
           <ActionButton
             action={closeJobAction}
             fields={{ jobId: job.id }}
             label="Close job"
             pendingLabel="Closing…"
             variant="btn-secondary"
-            confirm={{ text: "Close this job? Open applications, offers and invitations end now, and it can't be reopened.", label: "Yes, close it" }}
+            confirm={{ text: "Close this job? Nobody can apply or be invited afterwards. Open applications, offers and invitations end now, and each worker is told the job closed. It can't be reopened.", label: "Yes, close it" }}
           />
         </section>
       )}
@@ -634,7 +631,7 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canReadSettings, u
       {canHire && job.status !== "DRAFT" && (
         <section className="section">
           <h2 className="section-title">Workers</h2>
-          <p className="text-muted-sm">In the order they arrived. Each shows exactly what you could see at that moment.</p>
+          <p className="text-muted-sm">In the order they arrived.</p>
           {engagements.length === 0 ? (
             <div className="empty-state">
               <p className="empty-state-title">No one yet</p>
@@ -663,12 +660,20 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canReadSettings, u
                       inviteExpiresAt={e.inviteExpiresAt}
                       hiringPaused={hiringPaused}
                     />
-                    <EngagementHistory events={f.events} />
-                    {e.applicationSnapshot ? (
-                      <SnapshotView snapshot={e.applicationSnapshot as unknown as HiringSnapshot} />
-                    ) : (
-                      <p className="text-hint">No snapshot — this engagement predates hiring snapshots.</p>
-                    )}
+                    {/* Folded: the list is for acting on people; the record behind each one is a tap away, in full. */}
+                    <details className="group">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-link underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                        History and what they shared<span className="sr-only">: {e.worker.displayName}</span>
+                      </summary>
+                      <div className="space-y-3 pt-2">
+                        <EngagementHistory events={f.events} />
+                        {e.applicationSnapshot ? (
+                          <SnapshotView snapshot={e.applicationSnapshot as unknown as HiringSnapshot} />
+                        ) : (
+                          <p className="text-hint">No snapshot — this engagement predates hiring snapshots.</p>
+                        )}
+                      </div>
+                    </details>
                   </li>
                 );
               })}
@@ -678,6 +683,13 @@ async function OrgPanel({ job, canHire, canEdit, canSchedule, canReadSettings, u
       )}
 
       {canSchedule && (job.status === "PUBLISHED" || job.status === "CLOSED") && <ShiftsSection job={job} userId={userId} />}
+      {canField && (
+        <section className="section">
+          <h2 className="section-title">Walkbooks</h2>
+          <p className="text-muted-sm">Address lists, cut into numbered walkbooks for the people hired here.</p>
+          <Link href={`/jobs/${job.id}/walkbooks`} className="btn-secondary">Open walkbooks</Link>
+        </section>
+      )}
     </>
   );
 }
@@ -716,12 +728,17 @@ async function ShiftsSection({ job, userId }: { job: JobWithRefs; userId: string
         <p className="text-muted-sm">No shifts yet.</p>
       )}
       {hired.length > 0 ? (
-        <ScheduleShiftForm jobId={job.id} workers={schedulable} supervisors={labels} launch={readLaunch(job.launch)} />
+        <details className="group">
+          <summary className="btn-secondary cursor-pointer list-none [&::-webkit-details-marker]:hidden">Schedule a shift</summary>
+          <div className="mt-3">
+            <ScheduleShiftForm jobId={job.id} workers={schedulable} supervisors={labels} launch={readLaunch(job.launch)} />
+          </div>
+        </details>
       ) : (
         <p className="text-hint">Accept a worker first — only hired workers can be scheduled.</p>
       )}
       <h3 className="pt-4 text-base font-bold text-fg">Open shifts</h3>
-      <p className="text-muted-sm">Post a shift with a number of seats; people hired on this job take one, first come, first served. Each seat becomes a shift on their calendar.</p>
+      <p className="text-muted-sm">People hired here take a seat, first come, first served.</p>
       <OpenShifts slots={slots} hired={hiredList} now={new Date()} />
       <details className="group">
         <summary className="btn-secondary cursor-pointer list-none [&::-webkit-details-marker]:hidden">Post an open shift</summary>

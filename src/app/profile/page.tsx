@@ -121,8 +121,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <p className="font-semibold text-fg">{sharing.version === null ? "Choose who sees what" : "Check who sees what"}</p>
           <p className="text-muted-sm">
             {sharing.version === null
-              ? `You're on the defaults: organizations you ${RELATIONSHIP_PHRASE} see your profile, and nobody can find you.`
-              : "We've changed how Turfcut explains who sees what since you chose. Your choices stay as they are; take a look and confirm them. If you let organizations find you, they can't until you confirm."}
+              ? "Only organizations you apply to or work with see your profile. Nobody can find you."
+              : "The wording changed since you chose. Your choices are kept; confirm them. Organizations can't find you until you do."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Link transitionTypes={["nav-forward"]} href="/profile/setup?from=profile" className="btn-primary btn-sm">{sharing.version === null ? "Set it up" : "Check your choices"}</Link>
@@ -133,14 +133,13 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
 
       <section className="section" id="record">
         <h2 className="section-title">Work record</h2>
-        <ScorecardPanel periods={shareScorecardPeriods(scorecard, ALL_SHARED)} history={history} ringScope={workerId} />
+        <ScorecardPanel periods={shareScorecardPeriods(scorecard, ALL_SHARED)} history={history} ringScope={workerId} collapseMath />
       </section>
 
       <section className="section" id="experience">
         <h2 className="section-title">Experience</h2>
         <p className="text-hint">
-          Seen by: {AUDIENCE_SHORT[sharing.choices.audiences.history]} (experience goes with hours and history). Organizations that see it
-          never see a reference&apos;s contact details, only that you gave one.{" "}
+          Seen by: {AUDIENCE_SHORT[sharing.choices.audiences.history]}. A reference&apos;s contact details are never shown.{" "}
           <Link href="/profile/sharing" className="link">Change</Link>
         </p>
         <ExperienceList

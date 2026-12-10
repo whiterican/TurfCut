@@ -25,14 +25,14 @@ export default async function FeedPage({ searchParams }: Props) {
   return (
     <ListPage gap={6}>
       {!cursor && <FeedSeen at={new Date().toISOString()} />}
-      <Masthead title="From your campaigns" meta="Posts from campaigns you follow and campaigns you work for, newest first.">
+      <Masthead title="From your campaigns" meta="Campaigns you follow or work for, newest first.">
         <Link href="/c" className="btn-ghost">All campaigns</Link>
       </Masthead>
       {feed.sources === 0 ? (
         <div className="empty-state">
           <EmptyArt kind="campaigns" />
           <p className="empty-state-title">Nothing here yet</p>
-          <p className="empty-state-body">Follow a campaign from its page, or from a job you take, and its posts show up here. Who you follow is yours alone to see.</p>
+          <p className="empty-state-body">Follow a campaign and its posts show up here. Only you see who you follow.</p>
           <span className="flex flex-wrap justify-center gap-2">
             <Link href="/c" className="btn-primary">Find campaigns</Link>
             <Link href="/jobs" className="btn-secondary">Find work</Link>

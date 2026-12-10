@@ -1,0 +1,367 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ChevronLeft } from "lucide-react";
+import { requireArea } from "@/lib/employer-session";
+import { canUse } from "@/lib/access";
+import { UUID_RE } from "@/lib/jobs";
+import { loadJobWalkbooks, purgeExpiredForOrg } from "@/lib/walkbooks-data";
+import { ReadingPage } from "@/components/layout/Page";
+import { Masthead } from "@/components/Masthead";
+import { ActionButton } from "@/components/ActionButton";
+import { LocalTime } from "@/components/LocalTime";
+import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
+import { WalkbookImport } from "@/components/staff/WalkbookImport";
+import { WalkbookCut } from "@/components/staff/WalkbookCut";
+import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction, takeBackLeftAction } from "./actions";
+import { BOOKS_PER_PAGE, HAND_OUT_AT_ONCE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, stranded, takeBackWords, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { loadPollSetup } from "@/lib/poll-data";
+import { PollSetup } from "@/components/staff/PollSetup";
+
+/** Placing a file's addresses waits on the Census Bureau's geocoder (up to 35 seconds for 1,000 addresses). */
+export const maxDuration = 60;
+
+/**
+ * A job's walkbooks (W1): bring an authorized file, cut its addresses into
+ * numbered walkbooks, hand each to a worker hired on the job. Anyone who can
+ * see the field sees this page; those who run it make the changes.
+ */
+const PAGE_SIZE = BOOKS_PER_PAGE;
+
+export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string; area?: string }> }) {
+  const { jobId } = await params;
+  const { page: pageRaw, area: areaRaw } = await searchParams;
+  if (!UUID_RE.test(jobId)) notFound();
+  const session = await requireArea("field", "read");
+  // A file past its 30 days goes now, whether or not the daily deletion ran.
+  await purgeExpiredForOrg(session.orgId);
+  // "Only doors inside an area I draw" is switched on for one file at a time; only then, and only for staff who can cut, are its points read.
+  const areaFile = canUse(session, "field") && typeof areaRaw === "string" && UUID_RE.test(areaRaw) ? areaRaw : null;
+  const data = await loadJobWalkbooks(session.orgId, jobId, { unplaced: true, cutPointsFor: areaFile });
+  if (!data) notFound();
+  const canEdit = canUse(session, "field");
+  // Paging keeps the cut-by-area switch where it is.
+  const keepArea = areaFile ? `&area=${areaFile}` : "";
+  const { job, books, imports, hired } = data;
+  // A canvass job's poll: anyone who sees the field sees the questions; job editors change them.
+  const poll = job.type === "CANVASS" ? await loadPollSetup(session.orgId, job.id) : null;
+  const pages = Math.max(1, Math.ceil(books.length / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, /^\d{1,6}$/.test(pageRaw ?? "") ? Number(pageRaw) : 1));
+  const shown = books.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const stopTotal = books.reduce((n, b) => n + b.stops, 0);
+  const settled = books.reduce((n, b) => n + b.progress.settled, 0);
+  const signatures = books.reduce((n, b) => n + b.progress.signatures, 0);
+  const handedOut = books.filter((b) => b.holder?.stillHired).length;
+  // What "Hand out the rest" would do right now, so the button can say it before it is pressed.
+  const plan = canEdit ? handOutPlan(books, hired) : [];
+  // Books stuck with someone who is no longer hired: nobody can work them until they come back.
+  const stuck = canEdit ? stranded(books) : [];
+  const importLabel = (i: (typeof imports)[number]) => `${i.fileName} (${i.recordSource})`;
+
+  return (
+    <ReadingPage
+      org
+      head={
+        <Masthead eyebrow={job.title} title="Walkbooks">
+          <Link transitionTypes={["nav-back"]} href={`/jobs/${job.id}`} className="btn-ghost">
+            <ChevronLeft aria-hidden className="size-4 shrink-0" />
+            Job
+          </Link>
+          {books.length > 0 && (
+            <Link href={`/jobs/${job.id}/walkbooks/console`} className="btn-secondary">
+              Console
+            </Link>
+          )}
+          {books.length > 0 && (
+            <Link href={`/jobs/${job.id}/walkbooks/print${page > 1 ? `?page=${page}` : ""}`} className="btn-ghost">
+              Walk sheets
+            </Link>
+          )}
+        </Masthead>
+      }
+    >
+      <section className="section">
+        <h2 className="section-title">Walkbooks on this job</h2>
+        {books.length > 0 && (
+          <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+            {[
+              ["Walkbooks", books.length],
+              ["Stops", stopTotal],
+              ["Handed out", `${handedOut} of ${books.length}`],
+              [job.type === "PETITION" ? "Signatures" : "Settled", job.type === "PETITION" ? signatures : `${stopTotal ? Math.round((settled / stopTotal) * 100) : 0}%`],
+            ].map(([label, value]) => (
+              <div key={label} className="card !p-3 flex flex-col-reverse">
+                {/* The term first, as a list is read ("Walkbooks, 25"); shown below the figure. */}
+                <dt className="text-xs text-muted sm:text-sm">{label}</dt>
+                <dd className="text-xl font-bold tabular-nums text-fg sm:text-2xl">{typeof value === "number" ? value.toLocaleString("en-US") : value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {books.length > 0 && <OutcomeLegend />}
+        {stuck.length > 0 && (
+          <ActionButton
+            action={takeBackLeftAction}
+            fields={{ jobId: job.id }}
+            label={`Take back ${stuck.length >= HAND_OUT_AT_ONCE ? `the first ${HAND_OUT_AT_ONCE}` : stuck.length} from people who left`}
+            pendingLabel="Taking back…"
+            variant="btn-secondary"
+            confirm={{
+              text: takeBackWords(stuck.length),
+              label: "Take back",
+            }}
+          />
+        )}
+        {plan.length > 0 && (
+          <ActionButton
+            action={handOutRestAction}
+            fields={{ jobId: job.id }}
+            label={`Hand out ${plan.length} ${plan.length === 1 ? "walkbook" : "walkbooks"}`}
+            pendingLabel="Handing out…"
+            variant="btn-secondary"
+            confirm={{
+              text: handOutWords(plan),
+              label: "Hand them out",
+            }}
+          />
+        )}
+        {books.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state-title">No walkbooks yet</p>
+            <p className="empty-state-body">{canEdit ? "Import an address file below, then cut it into numbered walkbooks." : "Someone who runs the field can import an address file and cut walkbooks."}</p>
+          </div>
+        ) : (
+          <ul className="space-y-3">
+            {shown.map((b) => {
+              const others = hired.filter((h) => h.engagementId !== b.holder?.engagementId);
+              return (
+                <li key={b.id} className="card space-y-3">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-2 text-base font-bold tabular-nums text-fg ring-1 ring-border" aria-hidden>
+                      {b.number}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <Link href={`/jobs/${job.id}/walkbooks/${b.id}`} className="flex min-h-11 items-center font-bold text-fg underline-offset-2 hover:underline">
+                        {b.name}
+                      </Link>
+                      {/* The bar's own line says how many stops ("0 of 8 settled"). */}
+                      <ProgressBar progress={b.progress} />
+                      <p className={`text-sm font-semibold ${b.holder ? (b.holder.stillHired ? "text-success-msg" : "text-danger-msg") : "text-muted"}`}>
+                        {b.holder ? (
+                          <>
+                            With {b.holder.name}
+                            {!b.holder.stillHired && " · no longer hired: take it back or hand it on"}
+                          </>
+                        ) : (
+                          "Not handed out"
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <div className="flex flex-wrap items-start gap-4">
+                      {/* Stays mounted once the only hired worker holds it, so the hand-over still says it worked. */}
+                      {hired.length > 0 && (
+                        <details className="group">
+                          <summary className="btn-secondary cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label={`${b.holder ? "Hand on" : "Hand out"} ${b.name}`}>
+                            {b.holder ? "Hand on" : "Hand out"}
+                          </summary>
+                          <div className="mt-2">
+                            <ActionButton action={assignWalkbookAction} fields={{ walkbookId: b.id }} label="Hand over" pendingLabel="Saving…" variant="btn-primary" ariaLabel={`Hand over ${b.name}`} disabled={others.length === 0}>
+                              <label className="space-y-1.5">
+                                <span className="label">Hired worker</span>
+                                <select name="engagementId" className="field" required defaultValue="" disabled={others.length === 0}>
+                                  <option value="" disabled>
+                                    {others.length ? "Choose…" : "Nobody else is hired here"}
+                                  </option>
+                                  {others.map((h) => (
+                                    <option key={h.engagementId} value={h.engagementId}>
+                                      {h.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </ActionButton>
+                          </div>
+                        </details>
+                      )}
+                      {b.holder && (
+                        <ActionButton
+                          action={assignWalkbookAction}
+                          fields={{ walkbookId: b.id, engagementId: "" }}
+                          label="Take back"
+                          pendingLabel="Taking back…"
+                          variant="btn-ghost"
+                          ariaLabel={`Take back ${b.name}`}
+                          confirm={{ text: `${b.holder.name} stops seeing this walkbook. Who held it, and when, stays in its history.`, label: "Take it back" }}
+                        />
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {pages > 1 && (
+          <nav aria-label="Walkbook pages" className="flex items-center justify-between gap-3">
+            {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}${keepArea}`} className="btn-secondary">Earlier books</Link> : <span />}
+            <span className="text-muted-sm">Books {(page - 1) * PAGE_SIZE + 1}–{Math.min(books.length, page * PAGE_SIZE)} of {books.length.toLocaleString("en-US")}</span>
+            {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}${keepArea}`} className="btn-secondary">Later books</Link> : <span />}
+          </nav>
+        )}
+        {canEdit && books.length > 0 && hired.length === 0 && <p className="text-hint">Hire someone on this job first: only hired workers can hold its walkbooks.</p>}
+      </section>
+
+      {poll && (
+        <section className="section">
+          <h2 className="section-title">Poll</h2>
+          <p className="text-muted-sm">Questions workers can ask at a door they mark as Done.</p>
+          <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">How polls work</summary>
+            <p className="border-t border-border p-3 text-muted-sm">
+              Each question has fixed answer choices (no free text), and a resident can decline. Answers can be changed afterwards; the earlier answer stays in the history. Staff with full access to the field area can read them, and so can the worker who recorded an answer, while they hold the book.
+            </p>
+          </details>
+          {pollNoticeStates(data.states).includes("CA") && (
+            <p role="note" className="rounded-[var(--radius-inner)] border border-border bg-surface p-3 text-sm text-fg">
+              <span className="font-semibold">This job&apos;s walkbooks have California addresses.</span> {CALIFORNIA_POLL_NOTICE}
+            </p>
+          )}
+          <PollSetup jobId={job.id} current={poll.current} earlier={poll.earlier} canEdit={canUse(session, "jobsEdit")} />
+        </section>
+      )}
+
+      {canEdit && imports.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">Cut walkbooks</h2>
+          <WalkbookCut jobId={job.id} areaFile={areaFile} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, hasPoints: i.hasPoints, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
+        </section>
+      )}
+
+      {canEdit && (
+        <section className="section">
+          <h2 className="section-title">Import an address file</h2>
+          <p className="text-muted-sm">A file your organization is authorized to use. Stored for {RETENTION_DAYS} days, then deleted. Workers see addresses only.</p>
+          <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">What is stored and who sees it</summary>
+            <p className="border-t border-border p-3 text-muted-sm">
+              Bring a file your organization is authorized to use: a voter file, a supporter list, a customer list. Each row&apos;s address, its record ID (so your return file can be matched) and its other columns (except ID numbers, birth dates, and payment and password columns) are stored for {RETENTION_DAYS} days, then deleted. Workers see the addresses of the books they hold; the record ID and the other columns are never shown to workers or used to match or rank anyone. You can delete them sooner.
+            </p>
+          </details>
+          <WalkbookImport jobId={job.id} />
+        </section>
+      )}
+
+      {imports.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">Your organization&apos;s files</h2>
+          <ul className="space-y-3">
+            {imports.map((i) => (
+              <li key={i.id} className="card space-y-1">
+                <p className="font-bold text-fg">{i.fileName}</p>
+                <p className="text-muted-sm">
+                  Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} {i.keptCount === 1 ? "address" : "addresses"}
+                  {/* Rows left out are said only when there are some; so are doors still to cut. */}
+                  {i.keptCount !== i.rowCount && <> of {i.rowCount.toLocaleString("en-US")} rows</>}
+                  {!i.expired && !i.purgedAt && i.unassigned > 0 && <> · {i.unassigned.toLocaleString("en-US")} not on a walkbook here yet</>}
+                </p>
+                <p className={`text-sm font-semibold ${i.purgedAt ? "text-muted" : "text-fg"}`}>
+                  {i.purgedAt ? (
+                    <>
+                      Deleted <LocalTime iso={i.purgedAt.toISOString()} mode="date" />. Stops and outcomes remain.
+                    </>
+                  ) : (
+                    <>
+                      {i.expired ? "Due for deletion since" : "Deletes"} <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />{!i.expired && ", or sooner"}
+                    </>
+                  )}
+                </p>
+                {i.overdue && (
+                  <p role="alert" className="text-danger-msg">
+                    This file&apos;s deletion date has passed and it hasn&apos;t been deleted yet. {canEdit ? "Delete it now" : "Ask someone who runs the field to delete it"}, and tell support: the daily deletion may not be running.
+                  </p>
+                )}
+                {canEdit && !i.purgedAt && i.withoutPoint > 0 && (
+                  <div className="space-y-1">
+                    <ActionButton
+                      action={geocodeFileAction}
+                      fields={{ importId: i.id, jobId: job.id }}
+                      label={`Add map points (${i.withoutPoint.toLocaleString("en-US")} without)`}
+                      pendingLabel="Asking the Census Bureau…"
+                      variant="btn-secondary"
+                      ariaLabel={`Add map points to the addresses of ${i.fileName}`}
+                    />
+                    <p className="text-hint">Sends street, city, state and ZIP to the U.S. Census Bureau. Never names. Up to 1,000 a press.</p>
+                  </div>
+                )}
+                {!i.purgedAt && i.firstWithoutPoint.length > 0 && (
+                  <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                      Not on the map yet<span className="sr-only">: {i.fileName}</span>
+                    </summary>
+                    <div className="space-y-2 border-t border-border p-3">
+                      <p className="text-muted-sm">These rows are still in walkbooks. If adding map points leaves one out, look for a typo in its street or ZIP.</p>
+                      <ul className="space-y-1 text-sm text-fg">
+                        {i.firstWithoutPoint.map((a) => (
+                          <li key={a.rowNumber} className="min-w-0 break-words">
+                            <span className="text-hint">Row {a.rowNumber}</span> {a.line1}{a.unit ? `, ${a.unit}` : ""}, {a.city}, {a.state} {a.zip}
+                          </li>
+                        ))}
+                      </ul>
+                      {i.withoutPoint > i.firstWithoutPoint.length && (
+                        <p className="text-hint">And {(i.withoutPoint - i.firstWithoutPoint.length).toLocaleString("en-US")} more.</p>
+                      )}
+                    </div>
+                  </details>
+                )}
+                {canEdit && !i.purgedAt && (
+                  <ActionButton
+                    action={deleteFileDataAction}
+                    fields={{ importId: i.id, jobId: job.id }}
+                    label="Delete data now"
+                    pendingLabel="Deleting…"
+                    variant="btn-secondary"
+                    ariaLabel={`Delete data now: ${i.fileName}`}
+                    confirm={{ text: "The addresses, record IDs and other columns of this file are deleted for good. Walkbooks already cut keep their stops, outcomes and names, but lose their addresses, and importing the file again won't put them back: it would add its doors as new stops. This can't be undone.", label: "Delete them now" }}
+                  />
+                )}
+                <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center px-3 text-sm font-semibold text-fg underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
+                    About this file<span className="sr-only">: {i.fileName}</span>
+                  </summary>
+                  <div className="space-y-2 border-t border-border p-3">
+                    {!i.purgedAt && (
+                      <p className="text-muted-sm">
+                        Its addresses, record IDs and other columns are deleted <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner: when you delete them, or once every job this file is cut for is closed and a week past its end date, with no book cut or job change that week.
+                      </p>
+                    )}
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                  {i.sourceSystem && (
+                    <>
+                      <dt className="text-hint">System</dt>
+                      <dd className="min-w-0 break-words text-fg">{SOURCE_SYSTEMS.find((x) => x.value === i.sourceSystem)?.label ?? i.sourceSystem}</dd>
+                    </>
+                  )}
+                  <dt className="text-hint">Source</dt>
+                  <dd className="min-w-0 break-words text-fg">{i.recordSource}</dd>
+                  <dt className="text-hint">Purpose</dt>
+                  <dd className="min-w-0 break-words text-fg">{i.purpose}</dd>
+                  <dt className="text-hint">License</dt>
+                  <dd className="min-w-0 break-words text-fg">{i.license}</dd>
+                  {i.droppedColumns.length > 0 && (
+                    <>
+                      <dt className="text-hint">Never stored</dt>
+                      <dd className="min-w-0 break-words text-fg">{i.droppedColumns.join(", ")}</dd>
+                    </>
+                  )}
+                </dl>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </ReadingPage>
+  );
+}

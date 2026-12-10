@@ -33,6 +33,7 @@ import { computeShiftPay, money, payoutCta, payoutReadiness, statusLabel } from 
 import { stripeProvider } from "@/lib/payout-provider";
 import { verifiedWork } from "@/lib/scorecard";
 import { Masthead } from "@/components/Masthead";
+import { loadWorkerWalkbookList } from "@/lib/walkbooks-worker-data";
 
 const EVENT_LABELS: Record<string, string> = {
   CHECK_IN: "Checked in",
@@ -103,6 +104,9 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
   const canField = isOrg && canUse(session, "field");
   // The campaign's pinned talking points, verbatim (S1): read for the brief only, never recorded about the reader.
   const brief = isWorker || canField ? await loadTalkingPoints(s.engagement.job.id) : null;
+  // The worker's walkbooks on this job (W1): names and stop counts only. This page is saved for offline use, and a saved copy
+  // would keep a book's addresses on the phone after the book is taken back, so the stops live on /walkbooks (never saved).
+  const walkbooks = isWorker ? await loadWorkerWalkbookList(s.engagement.workerId, s.engagement.job.id) : [];
 
   const f = facts(s);
   const st = shiftState(f);
@@ -287,10 +291,10 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             <TurfWorkbench shiftId={s.id} turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={marks.pins} canDrawDayTurf={!turf} />
           ) : (
             <>
-              <TurfMap turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={toMapPins(marks.pins)} dayTurfLabel={isWorker ? "Your turf today" : "Worker's turf today"} area={sharedArea && { lat: sharedArea.lat, lng: sharedArea.lng, label: "Worker's area (about 1 km)" }} />
+              <TurfMap turf={turf} dayTurf={marks.dayTurf} staging={staging} pins={toMapPins(marks.pins)} dayTurfLabel={isWorker ? "Your turf today" : "Worker's turf today"} area={sharedArea && { lat: sharedArea.lat, lng: sharedArea.lng, label: "Worker's area (about 2 km square)" }} />
               {sharedArea && (
                 <p className="text-muted-sm">
-                  The worker shares their area on this shift: the dotted square, about 1 km across, from their latest signature at <LocalTime iso={sharedArea.at.toISOString()} mode="time" />.
+                  The worker shares their area on this shift: the dotted square, about 2 km across, from their latest signature at <LocalTime iso={sharedArea.at.toISOString()} mode="time" />.
                 </p>
               )}
               {marks.pins.length > 0 && <PinLegend />}
@@ -305,6 +309,22 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
     <>
       {brief && (isWorker || canField) && <TalkingPoints brief={brief} />}
       {isWorker && turfSection}
+      {walkbooks.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">Your walkbooks</h2>
+          <ul className="list-card">
+            {walkbooks.map((b) => (
+              <li key={b.id}>
+                {/* The whole row is the link, at least 44px tall: it's tapped on a phone. */}
+                <Link href={`/walkbooks#book-${b.id}`} className="flex min-h-11 items-center gap-1 px-4 py-2.5 hover:bg-surface-2">
+                  <span className="font-semibold text-fg">{b.name}</span>
+                  <span className="text-muted-sm"> · {b.stops} {b.stops === 1 ? "stop" : "stops"}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {contacts && (
         <section className="section">
           <h2 className="section-title">Who handles problems</h2>

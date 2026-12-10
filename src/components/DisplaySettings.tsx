@@ -125,7 +125,7 @@ export function DisplaySettings() {
             </label>
           ))}
         </div>
-        <p className="text-hint">Sunlight is for working outdoors: black on white, bolder text. Saved on this device.</p>
+        <p className="text-hint">Sunlight: black on white, for outdoors. Saved on this device.</p>
       </fieldset>
 
       <fieldset className="space-y-3">

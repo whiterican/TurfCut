@@ -60,6 +60,6 @@ describe("opening the menu drawer with a swipe", () => {
   });
 
   it("leaves job cards, maps (before and after the map loads) and fields their own drags", () => {
-    for (const s of [".swipe-card", ".turf-map", ".leaflet-container", "input", "textarea"]) expect(SWIPE_OWNERS.split(", ")).toContain(s);
+    for (const s of [".swipe-card", ".turf-map", "input", "textarea"]) expect(SWIPE_OWNERS.split(", ")).toContain(s);
   });
 });

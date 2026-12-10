@@ -38,7 +38,7 @@ export function closesDrawer(start: Point, end: Point): boolean {
 }
 
 /** Things that own a sideways drag themselves: a swipe that begins on one never opens the drawer. */
-export const SWIPE_OWNERS = ".swipe-card, .turf-map, .leaflet-container, input, textarea, select, [contenteditable], [data-no-edge-swipe]";
+export const SWIPE_OWNERS = ".swipe-card, .turf-map, input, textarea, select, [contenteditable], [data-no-edge-swipe]";
 
 /** What the handler knows when a finger lands. */
 export interface TouchStart {

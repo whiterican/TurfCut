@@ -53,7 +53,7 @@ describe("a pressed card dips toward the finger", () => {
     for (const t of [".card", ".hero-card", ".stat-tile", ".work-card", ".shift-card", ".empty-state"]) expect(targets).toContain(t);
     for (const t of [".swipe-card", ".data-table-wrap", ".choice-list", ".card-flat", ".kv"]) expect(targets).not.toContain(t);
     // A swiped job card holds a job row, which is a target: the press is stopped by the wrapper, with maps and pickers.
-    for (const t of [".swipe-card", ".turf-map", ".leaflet-container", "select", "input[type='range']"]) expect(NO_TILT.split(", ")).toContain(t);
+    for (const t of [".swipe-card", ".turf-map", "select", "input[type='range']"]) expect(NO_TILT.split(", ")).toContain(t);
   });
 });
 

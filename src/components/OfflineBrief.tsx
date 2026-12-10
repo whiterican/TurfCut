@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { flushAll } from "@/lib/offline-queue";
+import { flush as flushStops } from "@/lib/stop-outbox";
 
 /**
  * Turns on the offline brief for a worker (public/sw.js) and tells it which
@@ -17,13 +18,16 @@ export function OfflineBrief({ userId, paths }: { userId: string; paths: string[
   const key = paths.join("|");
   useEffect(() => {
     // Shift pages saved for dead zones should show what just synced.
-    const send = () =>
+    const send = () => {
+      // Doors saved on a walkbook with no signal go from here too, not only from the walkbooks page.
+      void flushStops(userId).catch(() => {});
       void flushAll(userId)
         .then((r) => {
           if (!r.savedShifts.length) return;
           for (const p of ["/dashboard", "/shifts", ...r.savedShifts.map((id) => `/shifts/${id}`)]) refreshSavedPage(userId, p);
         })
         .catch(() => {});
+    };
     const first = setTimeout(send, 0);
     window.addEventListener("online", send);
     let cancelled = false;
@@ -37,7 +41,10 @@ export function OfflineBrief({ userId, paths }: { userId: string; paths: string[
             const reg = await navigator.serviceWorker.ready;
             if (!cancelled) reg.active?.postMessage({ type: "save-pages", user: userId, paths: key ? key.split("|") : [] });
             // Load the map's code once while there's signal, so it's saved too.
-            if (navigator.serviceWorker.controller) void import("leaflet").catch(() => {});
+            if (navigator.serviceWorker.controller) {
+              void import("maplibre-gl").catch(() => {});
+              void import("pmtiles").catch(() => {});
+            }
           })
           .catch(() => {
             // Offline brief unavailable (e.g. private browsing): the app still works online.

@@ -11,5 +11,10 @@ export function HiringDay({ iso }: { iso: string }) {
   const zone = local ? undefined : "UTC";
   const month = date.toLocaleDateString("en-US", { month: "short", timeZone: zone });
   const day = date.toLocaleDateString("en-US", { day: "numeric", timeZone: zone });
-  return <time dateTime={iso} aria-label={date.toLocaleDateString("en-US", { dateStyle: "full", timeZone: zone })}><span>{month}</span><strong>{day}</strong></time>;
+  return (
+    <time dateTime={iso}>
+      <span className="sr-only">{date.toLocaleDateString("en-US", { dateStyle: "full", timeZone: zone })}</span>
+      <span aria-hidden>{month}</span><strong aria-hidden>{day}</strong>
+    </time>
+  );
 }

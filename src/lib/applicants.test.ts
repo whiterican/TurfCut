@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applicantCells, applicantJob, availableColumns, defaultColumns, filtersActive, fitCampaignAllowed, freeCell, freeDays, heldCredentials, keepApplicant, parseColumns, parseFilters, type ApplicantFacts, type ApplicantJob } from "./applicants";
+import { pipeline } from "./hiring";
 import { EMPTY_AVAILABILITY, type Availability } from "./availability";
 import { shareScorecard, ALL_SHARED } from "./shared-scorecard";
 import { computeScorecard } from "./scorecard";
@@ -124,6 +125,23 @@ describe("applicant filters", () => {
     expect(keepApplicant(live, petition, offered, today, now)).toBe(true);
     expect(keepApplicant(expired, petition, offered, today, now)).toBe(false);
     expect(keepApplicant(expired, petition, { ...offered, stage: "all" }, today, now)).toBe(true);
+  });
+  it("shows counts equal to both destination queues across expiry and history", () => {
+    const now = new Date("2026-10-09T12:00:00Z");
+    const withExpiry = (offset: number) => ({ ...facts({ status: "OFFERED" }), offerExpiresAt: new Date(now.getTime() + offset) });
+    const candidates = [facts(), withExpiry(-1000), withExpiry(0), withExpiry(1000), facts({ status: "OFFERED" }), facts({ status: "WITHDRAWN" }), facts({ status: "DECLINED" })];
+    const [desk] = pipeline(
+      [{ id: "job", title: "Petition", headcount: 5, startsAt: petition.startsAt, status: "PUBLISHED" }],
+      candidates.map((candidate) => ({ ...candidate, jobId: "job" })),
+      now,
+    );
+    for (const stage of ["applied", "offered"] as const) {
+      const filters = parseFilters(new URLSearchParams({ stage }));
+      const queue = candidates.filter((candidate) => keepApplicant(candidate, petition, filters, today, now));
+      expect(queue).toHaveLength(1);
+      expect(desk[stage]).toBe(queue.length);
+    }
+    expect(candidates.filter((candidate) => keepApplicant(candidate, petition, parseFilters(new URLSearchParams()), today, now))).toHaveLength(7);
   });
 });
 

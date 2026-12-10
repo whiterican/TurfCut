@@ -233,7 +233,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
 
       {canEdit && imports.length > 0 && (
         <section className="section">
-          <h2 className="section-title">Cut walkbooks</h2>
+          <h2 className="section-title">Make walkbooks</h2>
           <WalkbookCut jobId={job.id} areaFile={areaFile} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, hasPoints: i.hasPoints, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
         </section>
       )}

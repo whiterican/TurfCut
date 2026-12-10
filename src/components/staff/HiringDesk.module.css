@@ -13,7 +13,7 @@
   gap: .3rem;
   padding: clamp(1rem, 3vw, 2rem);
   color: var(--hero-fg);
-  background: linear-gradient(180deg, rgba(28, 15, 46, .26), rgba(28, 15, 46, .95)), url("/photos/hero-neighborhood.jpg") center 53% / cover no-repeat, var(--hero);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hero) 26%, transparent), color-mix(in srgb, var(--hero) 95%, transparent)), url("/photos/hero-neighborhood.jpg") center 53% / cover no-repeat, var(--hero);
 }
 .coverLabel {
   display: inline-flex;
@@ -49,6 +49,9 @@
 .action > p { color: var(--muted); }
 .action > a { margin-top: .2rem; }
 .jobs { min-width: 0; }
+.comparison { min-width: 0; }
+.comparison summary { min-height: 2.75rem; align-content: center; width: fit-content; cursor: pointer; color: var(--fg); font-weight: 650; }
+.comparison > dl { margin-bottom: .8rem; }
 .sectionHead { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .45rem; }
 .sectionHead h2 { font-size: 1.2rem; font-weight: 720; letter-spacing: -.025em; }
 .rows { list-style: none; padding: 0; margin: 0; }
@@ -87,14 +90,16 @@
   accent-color: var(--accent);
 }
 .statuses { display: flex; gap: .4rem .75rem; flex-wrap: wrap; }
-.statuses a { min-height: 2.75rem; display: inline-flex; align-items: center; }
-.statuses > a:first-child { color: var(--fg); font-weight: 700; }
+.statuses a, .statuses > span, .secondary > span { min-height: 2.75rem; display: inline-flex; align-items: center; }
+.reviewCount { color: var(--fg); font-weight: 700; }
 .secondary { display: flex; flex-wrap: wrap; gap: .25rem .8rem; }
 .columnLabels { display: none; }
 @media (max-width: 45.99rem) {
   .action > a { align-self: stretch; }
 }
 @media (max-width: 55.99rem) {
+  .identity h3 a { display: inline-flex; min-height: 2.75rem; align-items: center; }
+  .sectionHead > a { min-height: 2.75rem; }
   .staffed, .statuses { margin-inline-start: 3.22rem; }
   .staffed progress { display: none; }
   .statuses { gap: 0 .75rem; }
@@ -107,5 +112,5 @@
   .row, .columnLabels { grid-template-columns: minmax(0, 2.25fr) minmax(0, .9fr) minmax(0, 1fr); }
   .columnLabels { display: grid; gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--border); color: var(--muted); font-size: .725rem; font-weight: 650; }
   .statuses { gap: 0 .75rem; flex-direction: column; align-items: start; }
-  .statuses a { min-height: 1.6rem; }
+  .statuses a, .statuses > span, .secondary > span { min-height: 1.6rem; }
 }

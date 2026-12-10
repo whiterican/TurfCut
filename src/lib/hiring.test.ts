@@ -45,7 +45,32 @@ describe("hiring pipeline", () => {
     expect(desk.upcoming.map((r) => r.jobId)).toEqual(["b", "a"]);
     expect(desk.other.map((r) => r.jobId)).toEqual(["c"]);
     expect(desk.priority?.jobId).toBe("a");
+    expect(desk.reason).toBe("firstOpening");
     expect(openSpots(desk.priority!)).toBe(4);
     expect(hiringDesk(withStart, d("2026-10-11T00:00Z")).priority).toBeNull();
+  });
+  it("holds available spots for live offers and chooses the next actionable job", () => {
+    const now = d("2026-10-01");
+    const open = jobs.map((job) => ({ ...job, status: "PUBLISHED" as const, startsAt: job.startsAt ?? d("2026-10-11") }));
+    const rows = pipeline(open, [
+      ...Array.from({ length: 5 }, () => ({ jobId: "a", status: "OFFERED" as const, offerExpiresAt: d("2026-10-20") })),
+      { jobId: "c", status: "OFFERED", offerExpiresAt: now },
+      { jobId: "c", status: "COMPLETED" },
+    ], now).map((r) => ({ ...r, startsAt: open.find((j) => j.id === r.jobId)!.startsAt, hiringPaused: false }));
+    expect(openSpots(rows.find((r) => r.jobId === "a")!)).toBe(0);
+    expect(openSpots(rows.find((r) => r.jobId === "c")!)).toBe(1);
+    expect(hiringDesk(rows, now)).toMatchObject({ priority: { jobId: "c" }, reason: "firstOpening" });
+    expect(hiringDesk(rows.filter((r) => r.jobId !== "c"), now)).toMatchObject({ priority: { jobId: "a" }, reason: "upcomingQueue" });
+  });
+  it("does not hide active review queues behind inactive upcoming work or older jobs", () => {
+    const now = d("2026-10-11");
+    const rows = pipeline(jobs, [
+      { jobId: "a", status: "APPLIED" }, { jobId: "a", status: "APPLIED" },
+      { jobId: "b", status: "APPLIED" },
+    ], now).map((r) => ({ ...r, startsAt: jobs.find((j) => j.id === r.jobId)!.startsAt ?? d("2026-10-15"), hiringPaused: false }));
+    const desk = hiringDesk(rows.map((r) => r.jobId === "c" ? { ...r, engaged: 2 } : r), now);
+    expect(desk.other.map((r) => r.jobId)).toEqual(["a", "b"]);
+    expect(desk).toMatchObject({ priority: { jobId: "a" }, reason: "otherQueue" });
+    expect(hiringDesk(rows.filter((r) => r.jobId === "b"), now).priority).toBeNull();
   });
 });

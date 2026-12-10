@@ -690,12 +690,62 @@ export interface CutBook<T> {
   stops: T[];
 }
 
-/** Cuts stops (already in walking order) into books of at most `perBook`, numbered from `firstNumber`. */
-export function cutBooks<T extends Walkable>(ordered: readonly T[], perBook: number, firstNumber: number): CutBook<T>[] {
-  if (!Number.isInteger(perBook) || perBook < 1 || perBook > MAX_STOPS_PER_BOOK) throw new Error(`cutBooks: perBook must be 1–${MAX_STOPS_PER_BOOK}`);
+/** The most walkbooks one cut may be asked for by number. */
+export const MAX_BOOKS_PER_CUT = 500;
+
+/** How a cut is sized: by the most doors a walkbook may hold, or by how many walkbooks to make. */
+export type CutPlan = { by: "doors"; doors: number } | { by: "books"; books: number };
+
+/** Reads the cut form's sizing: "books" with a count, otherwise doors per walkbook. */
+export function readCutPlan(byRaw: unknown, doorsRaw: unknown, booksRaw: unknown): { ok: true; plan: CutPlan } | { ok: false; reason: string; field: "stopsPerBook" | "bookCount" } {
+  if (byRaw === "books") {
+    const t = String(booksRaw ?? "").trim();
+    const n = Number(t);
+    if (!/^\d+$/.test(t) || n < 1 || n > MAX_BOOKS_PER_CUT) return { ok: false, field: "bookCount", reason: `Walkbooks must be a whole number from 1 to ${MAX_BOOKS_PER_CUT}.` };
+    return { ok: true, plan: { by: "books", books: n } };
+  }
+  const per = readStopsPerBook(doorsRaw);
+  return per.ok ? { ok: true, plan: { by: "doors", doors: per.value } } : { ok: false, field: "stopsPerBook", reason: per.reason };
+}
+
+/**
+ * How many doors each walkbook gets, in order. The books come out even (no two differ by more than one door), so
+ * a cut never ends in a stub of three doors after books of sixty. By doors: as few books as keep every book at
+ * or under the number asked. By books: that many, or one per door when there are fewer doors than books.
+ * Null when a book would have to hold more than MAX_STOPS_PER_BOOK.
+ */
+export function bookSizes(total: number, plan: CutPlan): number[] | null {
+  if (!Number.isInteger(total) || total < 1) return [];
+  const count = plan.by === "doors" ? Math.ceil(total / plan.doors) : Math.min(plan.books, total);
+  const base = Math.floor(total / count);
+  const extra = total % count;
+  if (base + (extra ? 1 : 0) > MAX_STOPS_PER_BOOK) return null;
+  // The first `extra` books take one more door each.
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** The plan in a few words, for the form before it is sent: "7 walkbooks · 20–21 doors each". */
+export function cutWords(sizes: readonly number[]): string {
+  if (!sizes.length) return "";
+  const most = sizes[0];
+  const least = sizes[sizes.length - 1];
+  const each = most === least ? `${most.toLocaleString("en-US")}` : `${least.toLocaleString("en-US")}–${most.toLocaleString("en-US")}`;
+  return `${sizes.length.toLocaleString("en-US")} ${sizes.length === 1 ? "walkbook" : "walkbooks"} · ${each} ${most === 1 ? "door" : "doors"}${sizes.length === 1 ? "" : " each"}`;
+}
+
+/**
+ * Cuts stops (already in walking order) into numbered books from `firstNumber`. `size` is the most doors a book
+ * may hold (the books then come out even), or the list of sizes from bookSizes.
+ */
+export function cutBooks<T extends Walkable>(ordered: readonly T[], size: number | readonly number[], firstNumber: number): CutBook<T>[] {
+  if (typeof size === "number" && (!Number.isInteger(size) || size < 1 || size > MAX_STOPS_PER_BOOK)) throw new Error(`cutBooks: perBook must be 1–${MAX_STOPS_PER_BOOK}`);
+  const sizes = typeof size === "number" ? bookSizes(ordered.length, { by: "doors", doors: size }) : size;
+  if (!sizes || sizes.some((n) => !Number.isInteger(n) || n < 1 || n > MAX_STOPS_PER_BOOK) || sizes.reduce((a, b) => a + b, 0) !== ordered.length) throw new Error("cutBooks: sizes must add up to the stops, each 1–" + MAX_STOPS_PER_BOOK);
   const books: CutBook<T>[] = [];
-  for (let i = 0; i < ordered.length; i += perBook) {
-    const stops = ordered.slice(i, i + perBook);
+  let at = 0;
+  for (const n of sizes) {
+    const stops = ordered.slice(at, at + n);
+    at += n;
     const number = firstNumber + books.length;
     books.push({ number, name: bookName(number, stops), stops });
   }

@@ -9,7 +9,7 @@ vi.mock("@/components/staff/FieldLive", () => ({ LiveGroupFigure: ({ fallback }:
 const now = Date.now();
 const state = (o: Partial<ShiftState> = {}): ShiftState => ({
   cancelled: false, checkedInAt: new Date(now - 3_600_000), checkedOutAt: null, paused: false, packetsOut: [], packetsReturned: [], packetsHeld: [],
-  signatures: 3, doors: 0, contacts: 0, batchCounted: false, appCounts: null, closeout: null, atStaging: null,
+  signatures: 3, doors: 0, calls: 0, contacts: 0, batchCounted: false, appCounts: null, closeout: null, atStaging: null,
   sharingArea: true, area: { lat: 39.735, lng: -104.995, at: new Date(now - 600_000) }, ...o,
 });
 const row = (o: Partial<ShiftState> = {}, endsAt = new Date(now + 3_600_000)): FieldRow => ({

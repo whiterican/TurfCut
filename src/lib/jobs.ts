@@ -55,7 +55,12 @@ export const HIRING_MODES = [
 /** Campaign affiliation a job discloses: a party, or none. */
 export const AFFILIATIONS = ["nonpartisan", ...PARTIES] as const;
 
-export type JobType = (typeof JOB_TYPES)[number]["value"];
+/**
+ * How a job's work is counted. JOB_TYPES is what the forms and filters offer; PHONE (phone banking: calls made and
+ * conversations reached) is stored only once phone banking is live (PHONE_BANKING_LIVE below, and the database's
+ * "Job_activity_live" check), so it is a type here before it is an option there.
+ */
+export type JobType = (typeof JOB_TYPES)[number]["value"] | "PHONE";
 export type CompensationMethod = (typeof COMPENSATION_METHODS)[number]["value"];
 /** The methods that pay. Everything about rates, pay lines and earnings is typed to these. */
 export type PaidMethod = Exclude<CompensationMethod, "VOLUNTEER">;
@@ -742,7 +747,7 @@ export function payParts(method: CompensationMethod, cents: number | null, type:
   const amount = `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
   if (method === "HOURLY") return { amount, unit: "hour", short: "hr" };
   if (method === "SHIFT_RATE") return { amount, unit: "completed shift", short: "completed shift" };
-  const unit = `accepted ${type === "PETITION" ? "signature" : "contact"}`;
+  const unit = type === "PHONE" ? "verified conversation" : `accepted ${type === "PETITION" ? "signature" : "contact"}`;
   return { amount, unit, short: unit };
 }
 

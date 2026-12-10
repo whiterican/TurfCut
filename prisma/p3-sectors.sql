@@ -59,7 +59,7 @@ CREATE OR REPLACE FUNCTION "turfcut_private"."job_activity_from_type"() RETURNS 
 BEGIN
   -- No activity named, or the counting type changed and the activity was left as it was: the activity follows the type.
   IF NEW."activity" IS NULL OR (TG_OP = 'UPDATE' AND NEW."type" IS DISTINCT FROM OLD."type" AND NEW."activity" IS NOT DISTINCT FROM OLD."activity") THEN
-    NEW."activity" := CASE NEW."type"::text WHEN 'PETITION' THEN 'PETITION_CIRCULATION' ELSE 'DOOR_CANVASSING' END::"public"."WorkActivity";
+    NEW."activity" := CASE NEW."type"::text WHEN 'PETITION' THEN 'PETITION_CIRCULATION' WHEN 'PHONE' THEN 'PHONE_BANKING' ELSE 'DOOR_CANVASSING' END::"public"."WorkActivity";
   END IF;
   RETURN NEW;
 END $$;
@@ -69,7 +69,7 @@ CREATE TRIGGER "Job_activity_from_type" BEFORE INSERT OR UPDATE OF "type", "acti
   FOR EACH ROW EXECUTE FUNCTION "turfcut_private"."job_activity_from_type"();
 
 -- Existing jobs: labelled from their type. Nothing else about them changes.
-UPDATE "public"."Job" SET "activity" = CASE "type"::text WHEN 'PETITION' THEN 'PETITION_CIRCULATION' ELSE 'DOOR_CANVASSING' END::"public"."WorkActivity" WHERE "activity" IS NULL;
+UPDATE "public"."Job" SET "activity" = CASE "type"::text WHEN 'PETITION' THEN 'PETITION_CIRCULATION' WHEN 'PHONE' THEN 'PHONE_BANKING' ELSE 'DOOR_CANVASSING' END::"public"."WorkActivity" WHERE "activity" IS NULL;
 ALTER TABLE "public"."Job" ALTER COLUMN "activity" SET NOT NULL;
 
 -- The hard stop. What can be stored today, and how type and activity go together:

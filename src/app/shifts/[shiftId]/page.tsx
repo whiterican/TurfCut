@@ -494,7 +494,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
               </ActionButton>
             )}
             {live && !petition && <p className="text-muted-sm">The worker is on shift. Review opens when they check out.</p>}
-            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} petition={petition} packetsOut={st.packetsOut} />}
+            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} workType={f.workType} packetsOut={st.packetsOut} />}
             <p className="text-hint">Every entry is permanent and records who made it. A later review, recount or correction supersedes an earlier one.</p>
           </div>
         </section>

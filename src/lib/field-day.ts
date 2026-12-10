@@ -59,7 +59,8 @@ export interface ShiftFacts {
   status: "SCHEDULED" | "ACTIVE" | "COMPLETED" | "CANCELLED";
   startsAt: Date;
   endsAt: Date;
-  workType: "PETITION" | "CANVASS";
+  /** PHONE: phone banking. Its work is calls made (CALL) and conversations reached (CONTACT), never doors or signatures. */
+  workType: "PETITION" | "CANVASS" | "PHONE";
   events: FieldEvent[];
   validations: FieldValidation[];
   /** True when the organization assigned turf for this shift. */
@@ -83,6 +84,8 @@ export interface ShiftState {
   packetsHeld: string[];
   signatures: number;
   doors: number;
+  /** Phone banking: on a phone shift `contacts` are conversations reached and `calls` are the dials made. */
+  calls: number;
   contacts: number;
   batchCounted: boolean;
   /** The canvassing app's totals for the shift (C4.4), newest entry; when set, `doors` and `contacts` are these. */
@@ -164,6 +167,7 @@ export function shiftState(s: ShiftFacts): ShiftState {
     packetsHeld: [],
     signatures: 0,
     doors: 0,
+    calls: 0,
     contacts: 0,
     batchCounted: false,
     appCounts: null,
@@ -224,6 +228,9 @@ export function shiftState(s: ShiftFacts): ShiftState {
         break;
       case "DOOR_KNOCK":
         st.doors += num(p.count) || 1;
+        break;
+      case "CALL":
+        st.calls += num(p.count) || 1;
         break;
       case "CONTACT":
         st.contacts += num(p.count) || 1;
@@ -425,11 +432,32 @@ export function shiftProgress(s: ShiftFacts, payout?: { done: boolean; detail: s
 
 export const CHECK_IN_EARLY_MIN = 60;
 
+/** What a worker logs by hand. On a phone shift "contacts" are conversations reached. */
+export type LogUnit = "signatures" | "doors" | "calls" | "contacts";
+
+/** The event each counted entry writes, and the work types it belongs to. */
+const COUNTED_WORK: Record<"SIGNATURE_SUBMITTED" | "DOOR_KNOCK" | "CALL" | "CONTACT", ReadonlyArray<ShiftFacts["workType"]>> = {
+  SIGNATURE_SUBMITTED: ["PETITION"],
+  DOOR_KNOCK: ["CANVASS"],
+  CALL: ["PHONE"],
+  CONTACT: ["CANVASS", "PHONE"],
+};
+const LOG_EVENT: Record<LogUnit, keyof typeof COUNTED_WORK> = { signatures: "SIGNATURE_SUBMITTED", doors: "DOOR_KNOCK", calls: "CALL", contacts: "CONTACT" };
+
+/** Why this kind of work can't go on this shift, or null. */
+function wrongWork(type: keyof typeof COUNTED_WORK, workType: ShiftFacts["workType"]): string | null {
+  if (COUNTED_WORK[type].includes(workType)) return null;
+  if (type === "SIGNATURE_SUBMITTED") return "Signatures are for petition shifts.";
+  if (type === "DOOR_KNOCK") return "Doors are for canvass shifts.";
+  if (type === "CALL") return "Calls are for phone banking shifts.";
+  return "Contacts are for canvass and phone banking shifts.";
+}
+
 export type WorkerAction =
   | { kind: "check_in"; location: LocationCheck }
   | { kind: "pause" }
   | { kind: "resume" }
-  | { kind: "log"; unit: "signatures" | "doors" | "contacts"; count: number; area?: { lat: number; lng: number } }
+  | { kind: "log"; unit: LogUnit; count: number; area?: { lat: number; lng: number } }
   | { kind: "undo_signature" }
   /** `consent`: the version of the words the worker saw when turning it on (a page saved offline may show older ones). */
   | { kind: "share_area"; on: boolean; consent?: number }
@@ -478,9 +506,10 @@ export function workerAction(s: ShiftFacts, a: WorkerAction, now: Date): Outcome
       if (!active) return no("Check in before logging work.");
       if (st.paused) return no("End your break before logging work.");
       if (!Number.isInteger(a.count) || a.count < 1 || a.count > 500) return no("Enter a count from 1 to 500.");
-      if (a.unit === "signatures" && s.workType !== "PETITION") return no("This isn't a petition shift.");
-      if (a.unit !== "signatures" && s.workType !== "CANVASS") return no("This isn't a canvass shift.");
-      const type = a.unit === "signatures" ? "SIGNATURE_SUBMITTED" : a.unit === "doors" ? "DOOR_KNOCK" : "CONTACT";
+      const type = LOG_EVENT[a.unit];
+      if (!type) return no("Pick what to log.");
+      const wrong = wrongWork(type, s.workType);
+      if (wrong) return no(wrong);
       // The area rides along only while the worker shares it, snapped to its grid cell (whatever the phone sent).
       const area = a.unit === "signatures" && st.sharingArea ? snapArea(a.area) : null;
       return { ok: true, event: { type, payload: area ? { count: a.count, area } : { count: a.count } } };
@@ -630,11 +659,11 @@ function takeBackProblem(before: FieldEvent[], after: FieldEvent[]): string | nu
 // ---------------------------------------------------------------------------
 
 /** Events a supervisor may enter on a worker's behalf. */
-export const ENTERABLE = ["CHECK_IN", "CHECK_OUT", "PAUSE_START", "PAUSE_END", "SIGNATURE_SUBMITTED", "DOOR_KNOCK", "CONTACT", "PACKET_RETURN"] as const;
+export const ENTERABLE = ["CHECK_IN", "CHECK_OUT", "PAUSE_START", "PAUSE_END", "SIGNATURE_SUBMITTED", "DOOR_KNOCK", "CALL", "CONTACT", "PACKET_RETURN"] as const;
 export type EnterableType = (typeof ENTERABLE)[number];
 /** An entered or corrected time must fall inside the shift ± this. */
 export const CORRECTION_WINDOW_MS = 2 * 3_600_000;
-const COUNTED = new Set(["SIGNATURE_SUBMITTED", "DOOR_KNOCK", "CONTACT"]);
+const COUNTED = new Set(Object.keys(COUNTED_WORK));
 
 export type CorrectionAction =
   | { kind: "correct_event"; eventId: string; at?: Date; count?: number; sheetsReturned?: number; signatures?: number; doors?: number; contacts?: number; reason: string }
@@ -684,12 +713,14 @@ export function timelineProblem(events: FieldEvent[], s: Pick<ShiftFacts, "start
         break;
       case "SIGNATURE_SUBMITTED":
       case "DOOR_KNOCK":
-      case "CONTACT":
+      case "CALL":
+      case "CONTACT": {
         if (!checkIn || checkOut) return "Work has to be logged while on shift.";
         if (!intIn(p.count, 1, 500)) return "Counts are whole numbers from 1 to 500.";
-        if (e.type === "SIGNATURE_SUBMITTED" && s.workType !== "PETITION") return "Signatures are for petition shifts.";
-        if (e.type !== "SIGNATURE_SUBMITTED" && s.workType !== "CANVASS") return "Doors and contacts are for canvass shifts.";
+        const wrong = wrongWork(e.type, s.workType);
+        if (wrong) return wrong;
         break;
+      }
       // LOCATION_SHARING isn't checked here on purpose: it isn't work, and what staff see depends only on whether a
       // check-out exists (visibleArea), so a corrected time can't show more; refusing would only block real corrections.
       case "SIGNATURE_UNDONE":

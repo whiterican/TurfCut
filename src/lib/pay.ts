@@ -16,7 +16,8 @@
 import type { Status } from "@/lib/status";
 
 export type CompMethod = "HOURLY" | "SHIFT_RATE" | "PER_UNIT";
-export type WorkType = "PETITION" | "CANVASS";
+/** PHONE: phone banking (prisma/pb1-phone-banking.sql). */
+export type WorkType = "PETITION" | "CANVASS" | "PHONE";
 
 /** 15% of approved pay, charged to the organization (owner decision, M5). */
 export const PLATFORM_FEE_BPS = 1500;
@@ -51,7 +52,7 @@ export interface PayBasis {
   rateCents: number;
   /** Hours (to 4 places), 1 shift, or accepted units. */
   quantity: number;
-  unit: "hour" | "shift" | "signature" | "contact";
+  unit: "hour" | "shift" | "signature" | "contact" | "conversation";
   activeMs: number;
   /** "3h 30m verified × $25.00/hr". */
   formula: string;
@@ -106,6 +107,14 @@ export function computeShiftPay(input: {
     quantity = work.accepted;
     unit = "signature";
     formula = `${work.accepted} accepted ${work.accepted === 1 ? "signature" : "signatures"} × ${money(rate)}`;
+  } else if (workType === "PHONE") {
+    // Phone banking pays per conversation reached (a CONTACT event that
+    // review kept). Dials are CALL events and are never a paid unit: paying
+    // attempts would pay for hanging up fast (Caden's decision, Dec 2026).
+    amountCents = rate * work.contacts;
+    quantity = work.contacts;
+    unit = "conversation";
+    formula = `${work.contacts} verified ${work.contacts === 1 ? "conversation" : "conversations"} × ${money(rate)}`;
   } else {
     amountCents = rate * work.contacts;
     quantity = work.contacts;

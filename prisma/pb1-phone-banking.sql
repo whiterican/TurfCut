@@ -1,0 +1,21 @@
+-- Turfcut PB1 migration — phone banking, switched off. Run BEFORE deploying
+-- the code that knows the value. Paste into the Supabase SQL editor. Safe to
+-- run again: the value is skipped when it already exists. Run it as its own
+-- paste: it adds an enum value, which Postgres won't use in the same
+-- transaction. Then re-run p3-sectors.sql (its trigger now names PHONE).
+-- (Fresh databases: supabase-manual-setup.sql already includes both.)
+--
+-- Change (approved by Caden, Dec 2026: "Approve, allow per-call pay", paid
+-- per conversation reached, never per dial). Additive; nothing existing
+-- changes:
+--   1. JobType gains PHONE: phone banking, counted as calls made (CALL) and
+--      conversations reached (CONTACT), never doors or signatures. Both event
+--      types already exist.
+--   2. p3-sectors.sql: a PHONE job's activity is PHONE_BANKING.
+--
+-- Still closed: the check "Job_activity_live" (p3-sectors.sql) refuses any
+-- PHONE job, so none can be stored until the slice that switches phone
+-- banking on widens it there. The value existing changes nothing a worker or
+-- an organization can do.
+
+ALTER TYPE "public"."JobType" ADD VALUE IF NOT EXISTS 'PHONE';

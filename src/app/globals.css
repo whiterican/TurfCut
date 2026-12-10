@@ -2308,6 +2308,11 @@ body {
     .data-table-people tbody td[data-badge]::before {
       @apply hidden;
     }
+    /* The "Not shared: ... Not ranked on this column" divider a sort on a withheld column draws is a note, not a person:
+       it keeps the full width and its own padding, not half a column of a card's grid. */
+    .data-table-people tbody tr.data-table-group {
+      @apply block py-2;
+    }
   }
   /* A share drawn under a figure (lib/table `bar`): grows from the left when the table appears. */
   .cell-barred {

@@ -94,7 +94,8 @@ describe("the staff data table", () => {
       { key: "free", label: "Free on job dates" },
     ];
     const people: TableRow[] = [
-      { id: "a", selectable: true, cells: { who: { text: "Ava" }, stage: { text: "Applied" }, creds: { text: "Training (any course): self-reported" }, free: { text: "Not shared", withheld: true } } },
+      // A real withheld cell, as the applicants page builds it: no sort value, flagged withheld.
+      { id: "a", selectable: true, cells: { who: { text: "Ava" }, stage: { text: "Applied" }, creds: { text: "Training (any course): self-reported" }, free: { text: "Not shared", sort: null, withheld: true } } },
       { id: "b", cells: { who: { text: "Ben" }, stage: { text: "Offered" }, creds: { text: "None" }, free: { text: "3 of 9 days" } } },
     ];
     const html = render({ columns: cols, rows: people, people: true, select: { form: "f", name: "engagementId" } });
@@ -102,10 +103,26 @@ describe("the staff data table", () => {
     expect(html.match(/data-badge=""/g)).toHaveLength(2); // the stage cell of each person
     expect(html.match(/data-long=""/g)).toHaveLength(1); // only the long credentials sentence
     expect(html.match(/data-withheld=""/g)).toHaveLength(1); // the one value not shared
-    // A value not shared is never also a zero or a blank.
-    expect(html).not.toMatch(/data-withheld="" data-zero|data-zero="" data-blank="" data-badge/);
+    // Cell by cell: the one not shared is withheld and blank, and is never counted as zero.
+    const cells = [...html.matchAll(/<td [^>]*>/g)].map((m) => m[0]);
+    const notShared = cells.filter((c) => c.includes("data-withheld"));
+    expect(notShared).toHaveLength(1);
+    expect(notShared[0]).toMatch(/data-blank=""/);
+    expect(notShared[0]).not.toMatch(/data-zero/);
+    expect(cells.filter((c) => c.includes("data-zero"))).toHaveLength(0);
     // The checkbox sits in a label (the 44px target on a phone), and only on a row that can be selected.
     expect(html.match(/<label class="data-table-select-hit">/g)).toHaveLength(1);
     expect(html).toMatch(/aria-label="Select Ava"/);
+  });
+
+  it("a value of 28 characters shares a row; one of 29 takes the whole row", () => {
+    const cols: TableColumn[] = [{ key: "who", label: "Applicant" }, { key: "v", label: "Value" }];
+    const mk = (n: number): TableRow[] => [{ id: "a", cells: { who: { text: "Ava" }, v: { text: "x".repeat(n) } } }];
+    expect(render({ columns: cols, rows: mk(28), people: true })).not.toMatch(/data-long/);
+    expect(render({ columns: cols, rows: mk(29), people: true })).toMatch(/data-long=""/);
+  });
+
+  it("the phone's people layout gives the sort divider the full width", () => {
+    expect(css).toMatch(/\.data-table-people tbody tr\.data-table-group \{\s*@apply block/);
   });
 });

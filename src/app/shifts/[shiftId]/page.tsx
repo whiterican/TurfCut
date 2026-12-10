@@ -21,6 +21,7 @@ import { SunlightToggle } from "@/components/SunlightToggle";
 import { ActionButton } from "@/components/ActionButton";
 import { Ban, CheckCircle2, ListChecks, Package, XCircle } from "lucide-react";
 import { FieldDayLive } from "@/components/FieldDayLive";
+import { ShiftBriefStatus } from "@/components/ShiftBriefStatus";
 import { Row } from "@/components/Row";
 import { PinLegend, TurfWorkbench } from "@/components/TurfWorkbench";
 import { toMapPins } from "@/lib/turf-pins";
@@ -272,6 +273,9 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
         {/* Outdoors in glare: the Sunlight theme, one tap away on the field-day screen (P1.5). */}
         {isWorker && <SunlightToggle />}
       </Masthead>
+      {isWorker && !st.cancelled && !st.checkedOutAt && now <= s.endsAt && (
+        <ShiftBriefStatus userId={session.userId} shiftId={s.id} />
+      )}
     </>
   );
   const hasTurf = !!(turf || staging || marks.dayTurf || marks.pins.length > 0 || marksOpen || sharedArea);

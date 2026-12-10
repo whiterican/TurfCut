@@ -7,7 +7,7 @@
  * Pure: it takes the fetched style and returns a recoloured copy, and never touches a layer it does not know.
  */
 
-/** The map's palette. Derived from the base colours in globals.css (eggplant #1c0f2e, cream #faf9f4, border #d7d2e0). */
+/** The map's palette. Tints derived from the base colours in globals.css (eggplant, cream, border); a canvas cannot read the tokens. */
 export const MAP_INK = {
   ground: "#f0edf6",
   /** Built-up land, schools, hospitals: barely off the ground, so a town reads as one surface. */
@@ -27,8 +27,8 @@ export const MAP_INK = {
   building: "#e4dfee",
   buildingEdge: "#d3cce0",
   border: "#a497bd",
-  /** Street and place names. Eggplant for places; a softer eggplant-grey for streets and points. */
-  place: "#1c0f2e",
+  /** Street and place names. A lifted eggplant for places; a softer eggplant-grey for streets and points. */
+  place: "#2b1d42",
   text: "#5a5270",
   halo: "#ffffff",
   /** Houses in 3D: a pale lilac roof over walls a shade deeper, so each house reads as a shape and no house is louder than a door. */

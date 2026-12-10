@@ -65,3 +65,11 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   asks three outside hosts for map squares, by where it looks and with no
   app data: `tiles.openfreemap.org`, `tiles.overturemaps.org` and
   `stac.overturemaps.org` (the list of releases).
+
+- The map's colours are ours, not the street map's: `src/lib/map-brand.ts`
+  recolours the fetched style (quiet eggplant tints; turf and doors are the
+  only strong colours). Caden asked for this on Dec 10 ("no brown houses,
+  no yellow and purple"). A design guard test forbids the brand hexes in
+  components, so the palette there is derived tints; don't add exceptions.
+- A worker's own-location dot (`locate` on `TurfMap`) is drawn on their
+  phone only. Never send it to the server or to a map host.

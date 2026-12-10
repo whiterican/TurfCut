@@ -65,6 +65,7 @@ export function TurfMap({
   className = "h-72",
   center = null,
   focus = null,
+  locate = false,
   label,
   noun = "turf",
 }: {
@@ -90,6 +91,11 @@ export function TurfMap({
   /** Open close on this point (a walkbook's next door) instead of fitting everything, and follow it when it changes.
    *  An "All" button on the map then shows everything. */
   focus?: { lat: number; lng: number } | null;
+  /**
+   * A button that shows where the reader is, as a dot on this map. The phone asks first, the position is drawn on
+   * this screen only, and it is never sent to Turfcut or to the map's hosts.
+   */
+  locate?: boolean;
   /** The map's accessible name when it shows something other than a turf (a walkbook's stops). */
   label?: string;
   /** What is being drawn, in the controls' words: "turf" unless the map draws something else ("area"). */
@@ -205,6 +211,8 @@ export function TurfMap({
         return;
       }
       m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-left");
+      // The reader's own dot, on request. It follows them as they walk; the map only moves to it when they ask.
+      if (locate) m.addControl(new gl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showAccuracyCircle: false, fitBoundsOptions: { maxZoom: 17 } }), "top-left");
       // closeOnClick off: the popup's own "close on any tap" would run after the tap handler below and take away
       // the label that tap had just opened. The handler closes it on a tap that hits nothing.
       popup.current = new gl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "16rem", offset: 10 });

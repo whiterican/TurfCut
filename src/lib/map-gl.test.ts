@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitPadding, layerSlots, onMapReady } from "./map-gl";
+import { fitPadding, HOUSES_FALLBACK_RELEASE, housesUrl, layerSlots, onMapReady, readRelease } from "./map-gl";
 
 describe("layerSlots", () => {
   it("puts fills just under the 3D buildings and outlines straight after them", () => {
@@ -54,5 +54,16 @@ describe("fitPadding", () => {
     expect(fitPadding(el, false, 32)).toEqual({ top: 32, bottom: 32, left: 32, right: 32 });
     expect(fitPadding(el, true, 32)).toEqual({ top: 32, bottom: 32, left: 144, right: 144 });
     expect(fitPadding(null, true, 24)).toEqual({ top: 24, bottom: 24, left: 24, right: 24 });
+  });
+});
+
+describe("the set of houses to draw", () => {
+  it("takes the newest release from Overture's list, and only a name shaped like one", () => {
+    expect(readRelease({ latest: "2027-01-20.0" })).toBe("2027-01-20.0");
+    // Anything else (a changed list, a page of HTML, a name with a path in it) falls back to the set known to work.
+    for (const bad of [null, {}, { latest: 7 }, { latest: "../../x" }, { latest: "2027-01-20.0/../evil" }, "2027-01-20.0"]) expect(readRelease(bad)).toBe(HOUSES_FALLBACK_RELEASE);
+  });
+  it("reads them from Overture's own host, one file per release", () => {
+    expect(housesUrl("2027-01-20.0")).toBe("pmtiles://https://tiles.overturemaps.org/2027-01-20.0/buildings.pmtiles");
   });
 });

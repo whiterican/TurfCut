@@ -55,3 +55,10 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   under Turbopack. A tall building hides anything drawn before the map's
   own building layer, so outlines go after it (`layerSlots`). Maps where a
   tap draws or places a point open flat.
+- The houses on the map are Overture Maps' buildings (`addHouses` in
+  `src/lib/map-gl.ts`), read through the `pmtiles` package: OpenStreetMap
+  alone is missing most houses in many US suburbs. Overture names each
+  monthly release in the file's address and takes old ones down, so the
+  newest is looked up when a map opens; `HOUSES_FALLBACK_RELEASE` is used
+  when that lookup fails and should be moved forward now and then. If the
+  houses can't be fetched the street map's own buildings stay.

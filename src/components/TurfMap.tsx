@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
-import { fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
+import { addHouses, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
 
 type Point = { lat: number; lng: number };
 export interface MapPin {
@@ -216,7 +216,10 @@ export function TurfMap({
         if (cancelled) return;
         foldCredit(el.current);
         const { stroke: STROKE, fill: FILL, ink: INK } = colors();
-        const { underBlocks, overBuildings } = layerSlots(m.getStyle().layers);
+        const styleLayers = m.getStyle().layers;
+        const { underBlocks, overBuildings } = layerSlots(styleLayers);
+        // Every house as a block, under our outlines and dots (added before them, in the same slot).
+        void addHouses(m, styleLayers, overBuildings, () => !cancelled && map.current === m);
         m.addSource("tc-shapes", { type: "geojson", data: collection([]) });
         m.addSource("tc-pins", { type: "geojson", data: collection([]) });
         m.addLayer({ id: "tc-fill", type: "fill", source: "tc-shapes", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": FILL, "fill-opacity": ["get", "opacity"] } }, underBlocks);

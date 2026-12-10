@@ -1,0 +1,213 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+const fs = require("node:fs");
+const path = require("node:path");
+const out = process.argv[2] ?? "/tmp/turfmap-shots";
+const origin = process.env.TURFMAP_FIXTURE_ORIGIN ?? "http://127.0.0.1:3126";
+fs.mkdirSync(out, { recursive: true });
+const road = (coordinates) => ({ type: "Feature", geometry: { type: "LineString", coordinates }, properties: {} });
+const building = (x,y) => ({
+  type: "Feature", geometry: { type: "Polygon", coordinates: [[[x,y],[x+.00022,y],[x+.00022,y+.00015],[x,y+.00015],[x,y]]] }, properties: {},
+});
+const featureCollection = (features) => ({ type:"FeatureCollection", features });
+const streets = [], buildings = [], main = [];
+for (let col = -14; col <= 14; col++) {
+  let x = -104.969 + .0011*col;
+  streets.push(road([[x,39.68],[x,39.716]]));
+  for (let row = -14; row <= 14; row++) {
+    const y = 39.699 + .00068*row;
+    for (const dx of [.00013,.00051]) {
+      buildings.push(building(x+dx,y+.00014),building(x+dx,y-.00029));
+    }
+  }
+}
+for (let row = -14; row <= 14; row++) {
+  const y = 39.699 + .00068*row;
+  streets.push(road([[-104.986,y],[-104.95,y]]));
+}
+main.push(road([[-104.99,39.693],[-104.948,39.706]]));
+const style = {
+  version:8,
+  sources:{
+    streets:{type:"geojson",data:featureCollection(streets),attribution:"Synthetic test cartography"},
+    buildings:{type:"geojson",data:featureCollection(buildings)},
+    main:{type:"geojson",data:featureCollection(main)},
+  },
+  layers:[
+    {id:"paper",type:"background",paint:{"background-color":"#e6e3d9"}},
+    {id:"road-edges",type:"line",source:"streets",paint:{"line-color":"#cbc5b5","line-width":8}},
+    {id:"road-fill",type:"line",source:"streets",paint:{"line-color":"#fffdf6","line-width":6}},
+    {id:"main-road",type:"line",source:"main",paint:{"line-color":"#f8edc4","line-width":9}},
+    {id:"buildings",type:"fill",source:"buildings",paint:{"fill-color":"#bfbaad","fill-outline-color":"#b0a998"}},
+  ],
+};
+async function textIn(loc, text) {
+  await loc.filter({ hasText: text }).waitFor({timeout:5000});
+}
+(async () => {
+  const chrome = (await import("@sparticuz/chromium")).default;
+  const browser = await chromium.launch({ executablePath:await chrome.executablePath(), args:chrome.args });
+  const scenarios = [];
+  try {
+    for (const [width,height] of (process.env.TURFMAP_NARROW_ONLY ? [[320,740]] : [[320,740],[390,844],[1440,960]])) for (const theme of ["light","dark"]) {
+      const isMobile = width < 500;
+      const context = await browser.newContext({ viewport:{ width, height }, hasTouch:isMobile, isMobile, colorScheme:theme, reducedMotion:"reduce", permissions:["geolocation"], geolocation:{latitude:39.705,longitude:-104.965} });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", e => errors.push(e.message));
+      await page.route("https://tiles.openfreemap.org/styles/liberty", route => route.fulfill({json:style}));
+      const route = origin + "/zz-preview/turf-editor" + (isMobile ? "?cut=1" : "");
+      await page.goto(route);
+      await page.evaluate((theme) => document.documentElement.classList.toggle("dark", theme === "dark"), theme);
+      let safeInsets = false;
+      if (isMobile) {
+        const client = await context.newCDPSession(page);
+        try {
+          await client.send("Emulation.setSafeAreaInsetsOverride", { insets:{ top:59,bottom:34,left:0,right:0 } });
+          safeInsets = true;
+        } catch {}
+      }
+      const launch = page.getByRole("button",{name:"Full screen"});
+      await launch.waitFor({timeout:20000});
+      const camera = () => page.evaluate(() => {
+        const m = window.turfFixtureMap;
+        return { center: m.getCenter().toArray(), bearing:m.getBearing(), pitch:m.getPitch(), zoom:m.getZoom() };
+      });
+      if (!isMobile) {
+        const full = await launch.boundingBox();
+        const locate = await page.getByRole("button",{name:"Show where I am"}).boundingBox();
+        assert(full.x >= locate.x+locate.width, "locate and editor controls do not overlap");
+      }
+      await page.evaluate(() => { window.fixtureMapCanvas = document.querySelector(".maplibregl-canvas"); });
+      await launch.click();
+      const dialog = page.getByRole("dialog",{name:"Area editor"});
+      await dialog.waitFor();
+      const stage = dialog.getByRole("status");
+      assert.equal(await page.evaluate(() => document.activeElement?.tagName), "H2");
+      await page.keyboard.press("Enter");
+      assert(await dialog.isVisible());
+      const hiddenCompass = dialog.locator(".maplibregl-ctrl-compass");
+      assert(await hiddenCompass.isDisabled());
+      assert(!(await hiddenCompass.isVisible()));
+      if (!isMobile) {
+        const canvas = dialog.locator(".maplibregl-canvas");
+        await canvas.focus();
+        const before = await camera();
+        await page.keyboard.press("Shift+ArrowRight");
+        await page.keyboard.press("Shift+ArrowUp");
+        await page.waitForTimeout(350);
+        assert.equal((await camera()).bearing,0);
+        assert.equal((await camera()).pitch,0);
+        await page.keyboard.press("ArrowRight");
+        await page.waitForTimeout(350);
+        assert.notDeepEqual((await camera()).center,before.center);
+        await page.keyboard.press("=");
+        await page.waitForTimeout(350);
+        assert((await camera()).zoom>before.zoom);
+      }
+      const startPosition = await camera();
+      await dialog.getByRole("button",{name:"Done",exact:true}).click();
+      await dialog.waitFor({state:"hidden"});
+      await page.getByRole("button",{name:"Full screen",expanded:false}).waitFor();
+      const returnedEmpty = await camera();
+      assert.deepEqual(returnedEmpty.center,startPosition.center);
+      assert.equal(returnedEmpty.zoom,startPosition.zoom);
+      assert(!(await page.locator(".maplibregl-ctrl-compass").isDisabled()));
+      await launch.click();
+      await dialog.waitFor();
+      assert.equal(await dialog.getByRole("button",{name:"Pan",exact:true}).getAttribute("aria-pressed"), "true");
+      const map = dialog.getByRole("region",{name:"Full-screen map for editing area"});
+      const box = await map.boundingBox();
+      assert(box.height > height/2, `usable map height ${box.height} / ${height}`);
+      if (safeInsets) {
+        const { paddingTop,paddingBottom } = await dialog.evaluate(el => { const css = getComputedStyle(el); return {paddingTop:css.paddingTop,paddingBottom:css.paddingBottom}; });
+        assert.equal(paddingTop,"59px");
+        assert.equal(paddingBottom,"34px");
+      }
+      const input = page.locator('input[name="turfArea"]');
+      const stageInput = page.locator('input[name="stagingLat"]');
+      const clickAt = async (x,y) => {
+        const b = await map.boundingBox(), p = { x:b.x+b.width*x, y:b.y+b.height*y };
+        if (isMobile) await page.touchscreen.tap(p.x,p.y);
+        else await page.mouse.click(p.x,p.y);
+      };
+      await clickAt(.42,.35);
+      assert.equal(await input.inputValue(), "");
+      await dialog.getByRole("button",{name:"Polygon",exact:true}).click();
+      await clickAt(.32,.36); await clickAt(.68,.36);
+      await dialog.getByRole("button",{name:"Add corner at center"}).click();
+      await textIn(stage,"3 corners.");
+      const polygon = await input.inputValue();
+      await dialog.getByRole("button",{name:"Add corner at center"}).click();
+      await textIn(stage,"already in this outline");
+      assert.equal(await input.inputValue(),polygon);
+      await dialog.getByRole("button",{name:"Pan",exact:true}).click();
+      await dialog.getByRole("button",{name:"Polygon",exact:true}).click();
+      assert.equal(JSON.parse(polygon).coordinates[0].length,4);
+      await page.screenshot({path:path.join(out,`turf-${width}-${theme}.png`)});
+      await dialog.getByRole("button",{name:"Undo",exact:true}).click();
+      assert.equal(await input.inputValue(),"");
+      await dialog.getByRole("button",{name:"Redo",exact:true}).click();
+      assert.equal(await input.inputValue(),polygon);
+      await dialog.getByRole("button",{name:"Rectangle",exact:true}).click();
+      await clickAt(.38,.34);
+      assert.equal(await input.inputValue(),polygon);
+      await page.keyboard.press("Escape");
+      assert(await dialog.isVisible());
+      await textIn(stage,"Pick a first corner");
+      await clickAt(.38,.34);
+      await clickAt(.60,.65);
+      await textIn(stage,"4 corners.");
+      assert.equal(JSON.parse(await input.inputValue()).coordinates[0].length,5);
+      await dialog.getByRole("button",{name:"Undo",exact:true}).click();
+      assert.equal(await input.inputValue(),polygon);
+      await dialog.getByRole("button",{name:"Clear outline"}).click();
+      assert.equal(await input.inputValue(),"");
+      await dialog.getByRole("button",{name:"Undo",exact:true}).click();
+      await dialog.getByRole("button",{name:"Fit outline or stops"}).click();
+      if (isMobile) {
+        assert.equal(await stageInput.count(),0);
+        assert.equal(await dialog.getByRole("button",{name:"Place staging point",exact:true}).count(),0);
+      } else {
+        const oldStage = await stageInput.inputValue();
+        await dialog.getByRole("button",{name:"Place staging point",exact:true}).click();
+        await clickAt(.65,.49);
+        assert.notEqual(await stageInput.inputValue(),oldStage);
+        assert(await dialog.getByRole("button",{name:"Undo",exact:true}).isDisabled());
+        assert(await dialog.getByRole("button",{name:"Redo",exact:true}).isDisabled());
+        await dialog.getByRole("button",{name:"Remove staging point"}).click();
+        assert.equal(await stageInput.inputValue(),"");
+        assert.equal(await input.inputValue(),polygon);
+      }
+      await dialog.getByRole("button",{name:"Use my location"}).click();
+      await page.waitForFunction(() => Math.abs(window.turfFixtureMap.getCenter().lat-39.705)<0.001);
+      if (isMobile) await dialog.getByRole("button",{name:"Done",exact:true}).click();
+      else await page.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+      await page.getByRole("button",{name:"Full screen",expanded:false}).waitFor();
+      assert.equal(await input.inputValue(),polygon);
+      const inView = await page.evaluate((encoded) => {
+        const m = window.turfFixtureMap, area = m.getContainer().getBoundingClientRect();
+        return JSON.parse(encoded).coordinates[0].every((p) => {
+          const xy = m.project(p);
+          return xy.x>=0 && xy.x<=area.width && xy.y>=0 && xy.y<=area.height;
+        });
+      },polygon);
+      assert(inView, "draft fits smaller map after returning from a different location");
+      assert.equal(await page.evaluate(() => window.fixtureMapCanvas === document.querySelector(".maplibregl-canvas")),true);
+      assert.equal(await launch.evaluate(el => document.activeElement === el),true);
+      await launch.click();
+      await dialog.waitFor();
+      assert.equal(await input.inputValue(),polygon);
+      await dialog.getByRole("button",{name:"Done",exact:true}).click();
+      await dialog.waitFor({state:"hidden"});
+      await page.getByRole("button",{name:"Full screen",expanded:false}).waitFor();
+      assert.equal(page.url(),route);
+      assert.deepEqual(errors,[]);
+      scenarios.push({ width,height,theme,safeInsets,touch:isMobile,checks:["Pan non-mutating","polygon taps","center vertex","undo/redo","rectangle replaces only on second corner","clear and undo","fit",isMobile ? "no staging tools for cut-only map" : "staging move","reopen preserves draft","Done/Escape return without submit","same WebGL canvas","restore launcher focus","safe initial heading focus","compass locked", ...(!isMobile ? ["keyboard rotation locked","arrow pan and + zoom remain","staging removes only pin","launcher and locate do not overlap"] : []),"blank viewport preserved on close","rejected corner message","Escape cancels a partial box before exiting","location jumps to granted synthetic coordinates","refit outline into inline viewport"] });
+      await context.close();
+      console.log(`${width} ${theme}: OK`);
+    }
+  } finally { await browser.close(); }
+  fs.writeFileSync(path.join(out,"browser-results.json"),JSON.stringify({ browser:"Chromium headless (MapLibre/WebGL; synthetic routed map style)",scenarios },null,2)+"\n");
+})().catch(e=>{console.error(e);process.exitCode=1;});

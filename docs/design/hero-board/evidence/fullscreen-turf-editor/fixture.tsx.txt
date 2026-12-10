@@ -1,0 +1,19 @@
+import { Probe } from "./Probe";
+import { TurfMap } from "@/components/TurfMap";
+
+export default async function TurfEditorFixture({ searchParams }: { searchParams: Promise<{ cut?: string }> }) {
+  const cut = (await searchParams).cut === "1";
+  return (
+    <main className="mx-auto max-w-4xl space-y-4 p-5">
+      <h1 className="t-headline">Build walkbooks</h1>
+      <form className="space-y-4" method="get">
+        <Probe><TurfMap editable locate={!cut} allowStaging={!cut} noun="area" center={{ lat: 39.7, lng: -104.97 }} staging={cut ? null : { lat: 39.699, lng: -104.969 }} pins={cut ? [
+          { id: "front-door-1", lat: 39.6984, lng: -104.9704, color: "#327a57", label: "Eligible door" },
+          { id: "front-door-2", lat: 39.6995, lng: -104.9686, color: "#327a57", label: "Eligible door" },
+          { id: "front-door-3", lat: 39.6991, lng: -104.9692, color: "#327a57", label: "Eligible door" },
+        ] : []} className="h-80" /></Probe>
+        <button name="submitted" className="btn-primary">Cut walkbooks</button>
+      </form>
+    </main>
+  );
+}

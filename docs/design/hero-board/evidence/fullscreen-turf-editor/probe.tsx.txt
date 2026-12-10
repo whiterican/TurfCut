@@ -1,0 +1,29 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { loadMapGl } from "@/lib/map-gl";
+
+/** Test-only observation of the real camera. Never copies or changes TurfMap's drawing. */
+export function Probe({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let undo: (() => void) | undefined;
+    void loadMapGl().then(({ Map }) => {
+      if (!live) return;
+      const add = Map.prototype.addControl;
+      Map.prototype.addControl = function (...args: Parameters<typeof add>) {
+        Object.assign(window, { turfFixtureMap: this });
+        return add.apply(this, args);
+      };
+      undo = () => { Map.prototype.addControl = add; };
+      setReady(true);
+    });
+    return () => {
+      live = false;
+      undo?.();
+    };
+  }, []);
+  return ready ? children : null;
+}

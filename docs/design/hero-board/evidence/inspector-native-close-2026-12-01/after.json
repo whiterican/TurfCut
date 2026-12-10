@@ -1,11 +1,12 @@
 {
-  "commit": "f31fccc844eb406b4b9b061fbd9345fb72b6b6c0",
+  "commit": "6b3bea6c59ea11371d3186cb0e1a857ad1c7231b",
   "scope": "Real InspectorSelect and Next router in a temporary local fixture under signed-out shell. No database or authorization coverage. Chromium/Linux native Ctrl/Shift; Cmd/Alt tested as synthetic event handling only.",
   "results": [
     {
       "width": 1280,
       "theme": "light",
       "checks": [
+        "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
         "Cmd/Alt/non-primary events not intercepted (synthetic)",
@@ -20,6 +21,7 @@
       "width": 1280,
       "theme": "dark",
       "checks": [
+        "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
         "Cmd/Alt/non-primary events not intercepted (synthetic)",
@@ -34,6 +36,7 @@
       "width": 1440,
       "theme": "light",
       "checks": [
+        "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
         "Cmd/Alt/non-primary events not intercepted (synthetic)",
@@ -48,6 +51,7 @@
       "width": 1440,
       "theme": "dark",
       "checks": [
+        "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
         "Cmd/Alt/non-primary events not intercepted (synthetic)",
@@ -55,6 +59,70 @@
         "Escape in note preserves selection",
         "plain Close returns focus to row",
         "Escape on heading returns focus to row"
+      ],
+      "errors": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 768,
+      "theme": "light",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 768,
+      "theme": "dark",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 1024,
+      "theme": "light",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
+      ],
+      "errors": []
+    },
+    {
+      "width": 1024,
+      "theme": "dark",
+      "checks": [
+        "narrow viewport retains ordinary Next Link detail navigation"
       ],
       "errors": []
     }

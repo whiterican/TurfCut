@@ -272,7 +272,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     </>
                   ) : (
                     <>
-                      Deletes <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />, or sooner
+                      {i.expired ? "Due for deletion since" : "Deletes"} <LocalTime iso={i.deleteAfter.toISOString()} mode="date" />{!i.expired && ", or sooner"}
                     </>
                   )}
                 </p>
@@ -321,7 +321,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                     label="Delete data now"
                     pendingLabel="Deleting…"
                     variant="btn-secondary"
-                    ariaLabel={`Delete the data of ${i.fileName} now`}
+                    ariaLabel={`Delete data now: ${i.fileName}`}
                     confirm={{ text: "The addresses, record IDs and other columns of this file are deleted for good. Walkbooks already cut keep their stops, outcomes and names, but lose their addresses, and importing the file again won't put them back: it would add its doors as new stops. This can't be undone.", label: "Delete them now" }}
                   />
                 )}

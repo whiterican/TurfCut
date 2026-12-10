@@ -1,19 +1,22 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import type { LayerGroup, Map as LeafletMap, Polygon } from "leaflet";
+import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { useFieldLive } from "@/components/staff/FieldLive";
 import { AssignThisTurfButton, useTurfPick } from "@/components/staff/TurfPick";
 import { fillOpacity, zoneFill, type ZoneSummary } from "@/lib/field-live";
+import { fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT, MAP_STYLE, MAP_TILT, US_CENTER } from "@/lib/map-gl";
 
 const token = (name: string, fallback: string) => (typeof document === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 
-const tip = (z: ZoneSummary) => {
-  const el = document.createElement("span");
-  el.textContent = `${z.onGround} of ${z.total} on the ground`;
-  return el;
-};
+const tip = (z: { onGround: number; total: number }) => `${z.onGround} of ${z.total} on the ground`;
+const corners = (zones: ZoneSummary[]) => zones.flatMap((z) => z.turf.coordinates[0]);
+const box = (cs: [number, number][]): LngLatBoundsLike => [
+  [Math.min(...cs.map((c) => c[0])), Math.min(...cs.map((c) => c[1]))],
+  [Math.max(...cs.map((c) => c[0])), Math.max(...cs.map((c) => c[1]))],
+];
+const MAX_ZOOM = 16;
 
 /**
  * P1.7 coverage map: every turf drawn for a shift in the window, filling as
@@ -39,110 +42,150 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
   // A zone chosen earlier is not shown as chosen while nothing can take turf: there is nothing to do with it.
   const shownChoice = choosable ? chosenId : null;
   const framed = useRef(false);
-  // Whether the reader has moved or zoomed the map themselves; `framing` marks a move this component is making.
+  // Whether the reader has moved or zoomed the map themselves.
   const moved = useRef(false);
-  const framing = useRef(false);
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<LeafletMap | null>(null);
-  const layer = useRef<LayerGroup | null>(null);
-  const drawn = useRef(new Map<string, Polygon>());
-  const lib = useRef<typeof import("leaflet") | null>(null);
+  const map = useRef<GlMap | null>(null);
+  const popup = useRef<Popup | null>(null);
+  // The zones already on the map, by id: a new one may need the view widened.
+  const drawn = useRef(new Set<string>());
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [tilted, setTilted] = useState(true);
 
   // Create the map once, framed on every zone.
   useEffect(() => {
     let cancelled = false;
-    const polygons = drawn.current;
-    import("leaflet").then((L) => {
+    let observer: ResizeObserver | null = null;
+    loadMapGl().then((gl) => {
       if (cancelled || !el.current || map.current) return;
-      lib.current = L;
-      const m = L.map(el.current, { scrollWheelZoom: false, attributionControl: true });
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      }).addTo(m);
-      layer.current = L.layerGroup().addTo(m);
-      m.on("movestart", () => {
-        if (!framing.current) moved.current = true;
+      const first = corners(initial);
+      let m: GlMap;
+      try {
+        m = new gl.Map({
+          container: el.current,
+          style: MAP_STYLE,
+          ...MAP_TILT,
+          center: US_CENTER,
+          zoom: 3,
+          ...(first.length ? { bounds: box(first), fitBoundsOptions: { padding: fitPadding(el.current, true, 24), maxZoom: MAX_ZOOM, ...MAP_TILT } } : {}),
+          maxPitch: 70,
+          // The page scrolls under a wheel; the +/− buttons and a pinch zoom.
+          scrollZoom: false,
+          attributionControl: { compact: true },
+        });
+      } catch {
+        // No WebGL on this device or browser: the figures are in words on the page.
+        setFailed(true);
+        return;
+      }
+      m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-left");
+      popup.current = new gl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "16rem", offset: 10 });
+      // Only a move the reader made themselves (it carries their own event) counts as theirs.
+      m.on("movestart", (e) => {
+        if ((e as { originalEvent?: unknown }).originalEvent) moved.current = true;
       });
-      m.on("moveend", () => {
-        framing.current = false;
+      const zoneAt = (point: { x: number; y: number }) => (m.getLayer("cz-fill") ? m.queryRenderedFeatures([point.x, point.y], { layers: ["cz-fill"] })[0] : undefined);
+      // A tap on a zone says how many are on the ground there and, for people who may assign turf, chooses it.
+      // A tap outside every zone lets go of the chosen one.
+      m.on("click", (e) => {
+        const hit = zoneAt(e.point);
+        if (!hit) {
+          popup.current?.remove();
+          return setChosenId(null);
+        }
+        // setText, never setHTML.
+        popup.current?.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(m);
+        if (canChoose.current) setChosenId(String(hit.properties.id));
       });
-      m.on("dragstart", () => {
-        moved.current = true;
+      // With a mouse: the count follows the pointer over a zone, and the zone looks tappable when it is (globals.css).
+      m.on("mousemove", (e) => {
+        const hit = zoneAt(e.point);
+        el.current?.toggleAttribute("data-over-zone", !!hit);
+        if (hit) popup.current?.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(m);
+        else popup.current?.remove();
       });
-      // A tap on the map outside every zone lets go of the chosen one.
-      m.on("click", () => setChosenId(null));
-      const corners = initial.flatMap((z) => z.turf.coordinates[0].map(([lng, lat]) => [lat, lng] as [number, number]));
-      framing.current = true;
-      if (corners.length) m.fitBounds(corners, { padding: [24, 24], maxZoom: 16 });
-      else m.setView([39.5, -98.35], 4);
+      m.on("mouseout", () => {
+        el.current?.removeAttribute("data-over-zone");
+        popup.current?.remove();
+      });
+      m.on("pitchend", () => setTilted(m.getPitch() > 0));
+      onMapReady(m, () => {
+        if (cancelled) return;
+        foldCredit(el.current);
+        const stroke = token("--link", "#5a3a8a");
+        const fill = token("--map-fill", "#5a3b82");
+        const { underBlocks, overBuildings } = layerSlots(m.getStyle().layers);
+        m.addSource("cz", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        m.addLayer({ id: "cz-fill", type: "fill", source: "cz", paint: { "fill-color": fill, "fill-opacity": ["get", "opacity"] } }, underBlocks);
+        m.addLayer({ id: "cz-line", type: "line", source: "cz", paint: { "line-color": stroke, "line-width": ["case", ["get", "chosen"], 4, 2] } }, overBuildings);
+        setReady(true);
+      });
       map.current = m;
-      setReady(true);
+      // A map made while its container is hidden gets its size, and its first frame, when the container shows.
+      let sized = el.current.clientWidth > 0 && el.current.clientHeight > 0;
+      observer = new ResizeObserver(() => {
+        if (!el.current || el.current.clientWidth === 0 || el.current.clientHeight === 0) return;
+        m.resize();
+        if (!sized) {
+          sized = true;
+          if (first.length) m.fitBounds(box(first), { padding: fitPadding(el.current, true, 24), maxZoom: MAX_ZOOM, ...MAP_TILT, duration: 0 });
+        }
+      });
+      observer.observe(el.current);
     }, () => {
       if (!cancelled) setFailed(true);
     });
     return () => {
       cancelled = true;
+      observer?.disconnect();
+      popup.current?.remove();
       map.current?.remove();
       map.current = null;
-      layer.current = null;
-      polygons.clear();
+      drawn.current = new Set();
     };
     // The first zones frame the map; later ones are drawn by the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Draw new zones, restyle known ones (the fill transitions in CSS), drop gone ones.
+  // Draw the zones as they are now: new ones appear, known ones take their new fill, gone ones go.
   useEffect(() => {
-    const L = lib.current;
-    const group = layer.current;
-    if (!ready || !L || !group) return;
-    const stroke = token("--link", "#5a3a8a");
-    const fill = token("--map-fill", "#5a3b82");
-    const keep = new Set<string>();
-    const added: Polygon[] = [];
-    for (const z of zones) {
-      keep.add(z.id);
-      // Capped so the streets under a busy zone stay readable.
-      const opacity = Math.min(0.5, fillOpacity(zoneFill(z)));
-      let p = drawn.current.get(z.id);
-      if (!p) {
-        p = L.polygon(z.turf.coordinates[0].map(([lng, lat]) => [lat, lng] as [number, number]), { color: stroke, weight: z.id === shownChoice ? 4 : 2, fillColor: fill, fillOpacity: opacity, className: "coverage-zone" });
-        p.bindTooltip(tip(z)).addTo(group);
-        p.on("click", (e) => {
-          if (!canChoose.current) return;
-          // Kept from the map's own click, which lets go of the chosen zone.
-          L.DomEvent.stopPropagation(e);
-          setChosenId(z.id);
-        });
-        drawn.current.set(z.id, p);
-        added.push(p);
-      } else {
-        p.setStyle({ color: stroke, weight: z.id === shownChoice ? 4 : 2, fillColor: fill, fillOpacity: opacity });
-        p.setTooltipContent(tip(z));
-      }
-    }
-    for (const [id, p] of drawn.current) {
-      if (!keep.has(id)) {
-        group.removeLayer(p);
-        drawn.current.delete(id);
-      }
-    }
+    const m = map.current;
+    const source = ready ? (m?.getSource("cz") as GeoJSONSource | undefined) : undefined;
+    if (!m || !source) return;
+    source.setData({
+      type: "FeatureCollection",
+      features: zones.map((z) => ({
+        type: "Feature" as const,
+        // Capped so the streets under a busy zone stay readable.
+        properties: { id: z.id, tip: tip(z), opacity: Math.min(0.5, fillOpacity(zoneFill(z))), chosen: z.id === shownChoice },
+        geometry: z.turf,
+      })),
+    });
+    // By where the corner lands on the screen: a tilted map's own bounds are a box round what shows, and take in
+    // ground that doesn't.
+    const size = m.getCanvas().getBoundingClientRect();
+    const onScreen = (c: [number, number]) => {
+      const at = m.project(c);
+      return at.x >= 0 && at.y >= 0 && at.x <= size.width && at.y <= size.height;
+    };
+    const added = zones.filter((z) => !drawn.current.has(z.id));
+    drawn.current = new Set(zones.map((z) => z.id));
     // The map is framed on the zones it opened with. A turf assigned since then may lie outside that view, with its
     // card showing and nothing on the map: bring every zone into view then. Never once the reader has moved or zoomed
     // the map themselves (the view is theirs to keep), and never when the new zone is already in view.
-    const m = map.current;
-    if (m && framed.current && !moved.current && added.some((p) => !m.getBounds().contains(p.getBounds()))) {
-      const corners = zones.flatMap((z) => z.turf.coordinates[0].map(([lng, lat]) => [lat, lng] as [number, number]));
-      if (corners.length) {
-        framing.current = true;
-        m.fitBounds(corners, { padding: [24, 24], maxZoom: 16 });
-      }
+    if (framed.current && !moved.current && corners(added).some((c) => !onScreen(c))) {
+      const all = corners(zones);
+      if (all.length) m.fitBounds(box(all), { padding: fitPadding(el.current, m.getPitch() > 0, 24), maxZoom: MAX_ZOOM, pitch: m.getPitch(), bearing: m.getBearing() });
     }
     framed.current = true;
   }, [zones, ready, shownChoice]);
+
+  // Tilted or flat, by the button on the map. Not a move that makes the view the reader's own: the frame still follows new zones.
+  const tiltTo = (on: boolean) => {
+    setTilted(on);
+    map.current?.easeTo({ ...(on ? MAP_TILT : MAP_FLAT), duration: 500 });
+  };
 
   const onGround = zones.reduce((n, z) => n + z.onGround, 0);
   const total = zones.reduce((n, z) => n + z.total, 0);
@@ -151,7 +194,17 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
     return <p className={`turf-map coverage-map flex w-full items-center justify-center rounded-[var(--radius-card)] border border-border p-4 text-center text-muted-sm ${className}`}>The map needs signal. {label.replace("Coverage map: ", "")}.</p>;
   }
   // A region, not an image: the map's zoom buttons and attribution link inside it must stay reachable.
-  const region = <div ref={el} data-pickable={choosable ? "" : undefined} className={`turf-map coverage-map w-full overflow-hidden rounded-[var(--radius-card)] border border-border ${className}`} role="region" aria-label={label} />;
+  const region = (
+    <div className="relative">
+      <div ref={el} data-pickable={choosable ? "" : undefined} className={`turf-map coverage-map w-full overflow-hidden rounded-[var(--radius-card)] border border-border ${className}`} role="region" aria-label={label} />
+      {ready && (
+        <button type="button" className="turf-map-tilt" onClick={() => tiltTo(!tilted)}>
+          {tilted ? "Flat" : "3D"}
+          <span className="sr-only">{tilted ? ": look straight down" : ": tilt the map so buildings stand up"}</span>
+        </button>
+      )}
+    </div>
+  );
   if (!pickable) return region;
   // A zone the live count knows before the page's cards do has no name yet.
   const chosenName = chosen ? (names[chosen.id] ?? "") : "";

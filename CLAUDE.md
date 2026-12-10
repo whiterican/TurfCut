@@ -49,3 +49,9 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   Don't delete it.
 - Vercel's free plan allows 100 deployments a day across both projects, and
   each push to a PR branch uses two. Batch pushes.
+- Maps are MapLibre over OpenFreeMap (`src/lib/map-gl.ts`): free, no key,
+  buildings stand up when tilted. The library's background worker file is
+  handed over by URL there (`setWorkerUrl`); without it the map stays blank
+  under Turbopack. A tall building hides anything drawn before the map's
+  own building layer, so outlines go after it (`layerSlots`). Maps where a
+  tap draws or places a point open flat.

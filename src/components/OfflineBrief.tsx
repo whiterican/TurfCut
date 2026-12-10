@@ -41,7 +41,7 @@ export function OfflineBrief({ userId, paths }: { userId: string; paths: string[
             const reg = await navigator.serviceWorker.ready;
             if (!cancelled) reg.active?.postMessage({ type: "save-pages", user: userId, paths: key ? key.split("|") : [] });
             // Load the map's code once while there's signal, so it's saved too.
-            if (navigator.serviceWorker.controller) void import("leaflet").catch(() => {});
+            if (navigator.serviceWorker.controller) void import("maplibre-gl").catch(() => {});
           })
           .catch(() => {
             // Offline brief unavailable (e.g. private browsing): the app still works online.

@@ -1,10 +1,11 @@
 "use client";
 
 import { OPEN_PIN_EVENT } from "@/lib/map-events";
-import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import type { LatLngExpression, LayerGroup, Map as LeafletMap } from "leaflet";
+import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
+import { fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
 
 type Point = { lat: number; lng: number };
 export interface MapPin {
@@ -20,18 +21,11 @@ export interface MapPin {
 /** Map colours follow the theme tokens (accent fill, link-coloured outline), read when drawing. */
 const token = (name: string, fallback: string) => (typeof document === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 const colors = () => ({ stroke: token("--link", "#5a3a8a"), fill: token("--map-fill", "#5a3b82"), ink: token("--ink", "#181e1a") });
-const US_CENTER: LatLngExpression = [39.5, -98.35];
+/** Zooms: a single point, a fitted shape at its closest, a job's city, the country. Buildings stand up from 14. */
+const Z = { point: 15.5, fit: 16.5, city: 11, country: 3 };
 
-/**
- * Tooltip content as a DOM node with textContent. Leaflet inserts string
- * tooltips as HTML, so user-written text (pin labels) must never be passed
- * as a string.
- */
-const tip = (text: string) => {
-  const el = document.createElement("span");
-  el.textContent = text;
-  return el;
-};
+type Shape = { type: "Feature"; properties: Record<string, string | number | boolean>; geometry: { type: "Polygon"; coordinates: number[][][] } | { type: "LineString"; coordinates: number[][] } | { type: "Point"; coordinates: number[] } };
+const collection = (features: Shape[]) => ({ type: "FeatureCollection" as const, features });
 
 /** GeoJSON ring is [lng, lat] and closed; the editor works in open [lat, lng]. */
 const fromTurf = (t: TurfPolygon | null): Point[] => (t ? t.coordinates[0].slice(0, -1).map(([lng, lat]) => ({ lat, lng })) : []);
@@ -41,7 +35,11 @@ const toTurf = (pts: Point[]): TurfPolygon | null =>
 /**
  * Turf map. Read-only for workers and supervisors; `editable` lets an
  * organizer draw the turf (tap to add corners) and place the staging point.
- * Map tiles come from OpenStreetMap. Nobody's location is tracked: "Use my
+ * The map is drawn in the browser (MapLibre) from OpenFreeMap's copy of
+ * OpenStreetMap: streets and each building's outline, stood up as a block
+ * when the view is tilted ("3D"). Only map squares are asked for, by where
+ * the map looks; no address, door or name is sent to the map's host.
+ * Nobody's location is tracked: "Use my
  * location" only centres the organizer's own view and is never sent anywhere.
  * `area` is the one exception, and only by the worker's choice: the ~2 km
  * grid cell of their latest signature while they share it (F2), drawn as
@@ -88,10 +86,11 @@ export function TurfMap({
   noun?: string;
 }) {
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<LeafletMap | null>(null);
-  const layer = useRef<LayerGroup | null>(null);
-  const pinLayer = useRef<LayerGroup | null>(null);
-  const lib = useRef<typeof import("leaflet") | null>(null);
+  const map = useRef<GlMap | null>(null);
+  const popup = useRef<Popup | null>(null);
+  // Drawing and placing a point are done looking straight down, where a tap lands where it looks (tilted, a tap on a
+  // roof lands on the ground behind it); everything else opens tilted.
+  const [tilted, setTilted] = useState(!(editable || onPick));
   const [points, setPoints] = useState<Point[]>(() => fromTurf(turf));
   const [stage, setStage] = useState<Point | null>(staging);
   // With a point already given, the first tap draws the turf rather than moving it.
@@ -110,7 +109,7 @@ export function TurfMap({
     setStage(stagingLat !== null && stagingLng !== null ? { lat: stagingLat, lng: stagingLng } : null);
   }
   useEffect(() => {
-    if (stagingLat !== null && stagingLng !== null && map.current) map.current.setView([stagingLat, stagingLng], 16);
+    if (stagingLat !== null && stagingLng !== null && map.current) map.current.jumpTo({ center: [stagingLng, stagingLat], zoom: Z.point });
   }, [stagingLat, stagingLng]);
   const changeRef = useRef(onStagingChange);
   useEffect(() => {
@@ -130,7 +129,7 @@ export function TurfMap({
   const centerLat = center?.lat ?? null;
   const centerLng = center?.lng ?? null;
   useEffect(() => {
-    if (centerLat !== null && centerLng !== null && map.current && emptyRef.current) map.current.setView([centerLat, centerLng], 12);
+    if (centerLat !== null && centerLng !== null && map.current && emptyRef.current) map.current.jumpTo({ center: [centerLng, centerLat], zoom: Z.city });
   }, [centerLat, centerLng]);
   const [ready, setReady] = useState(false);
   // The map's code or tiles can't load (no signal on a page saved offline).
@@ -144,62 +143,112 @@ export function TurfMap({
   useEffect(() => {
     let cancelled = false;
     let observer: ResizeObserver | null = null;
-    import("leaflet").then((L) => {
+    loadMapGl().then((gl) => {
       if (cancelled || !el.current || map.current) return;
-      lib.current = L;
-      // Double-tap zoom off when taps draw or pin: each tap of a double-tap
-      // would otherwise add a stray corner or a duplicate pin. Pinch and the
-      // +/− buttons still zoom.
-      const m = L.map(el.current, { scrollWheelZoom: false, attributionControl: true, doubleClickZoom: !(editable || pickRef.current) });
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      }).addTo(m);
-      layer.current = L.layerGroup().addTo(m);
-      pinLayer.current = L.layerGroup().addTo(m);
-      const bounds = [...fromTurf(turf), ...fromTurf(dayTurf), ...(staging ? [staging] : []), ...pins, ...(area ? [area] : [])].map((p) => [p.lat, p.lng] as [number, number]);
-      if (bounds.length > 1) m.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
-      else if (bounds.length === 1) m.setView(bounds[0], 16);
-      else if (centerRef.current) m.setView([centerRef.current.lat, centerRef.current.lng], 12);
-      else m.setView(US_CENTER, 4);
-      // A double-tap still delivers two clicks: ignore the second one (and any
-      // tap within 300 ms / 15 px of the last), so it never adds a duplicate
-      // corner or pin.
+      const initial = [...fromTurf(turf), ...fromTurf(dayTurf), ...(staging ? [staging] : []), ...pins, ...(area ? [area] : [])].map((p) => [p.lng, p.lat] as [number, number]);
+      const box = (): LngLatBoundsLike => [
+        [Math.min(...initial.map((c) => c[0])), Math.min(...initial.map((c) => c[1]))],
+        [Math.max(...initial.map((c) => c[0])), Math.max(...initial.map((c) => c[1]))],
+      ];
+      const view = editable || pickRef.current ? FLAT : TILT;
+      let m: GlMap;
+      try {
+        m = new gl.Map({
+          container: el.current,
+          style: STYLE,
+          ...view,
+          center: initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
+          zoom: initial.length === 1 ? Z.point : centerRef.current ? Z.city : Z.country,
+          ...(initial.length > 1 ? { bounds: box(), fitBoundsOptions: { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, ...view } } : {}),
+          maxPitch: 70,
+          // The page scrolls under a wheel; the +/− buttons and a pinch zoom.
+          scrollZoom: false,
+          // Double-tap zoom off when taps draw or pin: each tap of a double-tap would otherwise add a stray corner
+          // or a duplicate pin.
+          doubleClickZoom: !(editable || pickRef.current),
+          attributionControl: { compact: true },
+        });
+      } catch {
+        // No WebGL on this device or browser: the page still says where to go, in words.
+        setFailed(true);
+        return;
+      }
+      m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-left");
+      // closeOnClick off: the popup's own "close on any tap" would run after the tap handler below and take away
+      // the label that tap had just opened. The handler closes it on a tap that hits nothing.
+      popup.current = new gl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "16rem", offset: 10 });
+      // The button follows the map: the compass and a two-finger drag tilt it too.
+      m.on("pitchend", () => setTilted(m.getPitch() > 0));
+      // A double-tap still delivers two clicks: ignore the second one (and any tap within 300 ms / 15 px of the
+      // last), so it never adds a duplicate corner or pin.
       let last = { t: 0, x: 0, y: 0 };
       m.on("click", (e) => {
-        const ev = e.originalEvent as MouseEvent;
         const now = Date.now();
-        const near = Math.abs(e.containerPoint.x - last.x) < 15 && Math.abs(e.containerPoint.y - last.y) < 15;
-        if (ev.detail > 1 || (near && now - last.t < 300)) return;
-        last = { t: now, x: e.containerPoint.x, y: e.containerPoint.y };
-        const p = { lat: e.latlng.lat, lng: e.latlng.lng };
+        const near = Math.abs(e.point.x - last.x) < 15 && Math.abs(e.point.y - last.y) < 15;
+        if (e.originalEvent.detail > 1 || (near && now - last.t < 300)) return;
+        last = { t: now, x: e.point.x, y: e.point.y };
+        const p = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+        // Reading the map: a tap on a pin or a marked shape says what it is. A fat finger gets a few pixels of grace.
+        // Where a tap places a point, only pins and the staging point are read (a tap inside a turf still places);
+        // where taps draw, nothing is: every tap is a corner.
+        // No grace where a tap places a point: only a tap on the dot itself reads it, so a point can be nudged a
+        // short way from where it is.
+        const grace = pickRef.current ? 0 : 8;
+        const around: [[number, number], [number, number]] = [[e.point.x - grace, e.point.y - grace], [e.point.x + grace, e.point.y + grace]];
+        const readable = pickRef.current ? ["tc-pins", "tc-stage"] : ["tc-pins", "tc-stage", "tc-fill"];
+        const hit = !editable && m.getLayer("tc-pins") ? m.queryRenderedFeatures(around, { layers: readable }).find((f) => f.properties?.label) : undefined;
+        if (hit) {
+          // An event, not the address bar's hash: ten pins tapped must not be ten presses of Back.
+          if (hit.properties.opens) window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: hit.properties.id }));
+          // setText, never setHTML: a pin's label can be text someone typed.
+          popup.current?.setLngLat(hit.geometry.type === "Point" ? (hit.geometry.coordinates as [number, number]) : e.lngLat).setText(String(hit.properties.label)).addTo(m);
+          return;
+        }
+        popup.current?.remove();
+        // A tap on a pin already there (read above) never places another on top of it.
         if (pickRef.current) return pickRef.current(p);
-        if (!editable) return;
-        if (modeRef.current === "turf") setPoints((xs) => (xs.length >= 499 ? xs : [...xs, p]));
-        else setStage(p);
+        if (editable) {
+          if (modeRef.current === "turf") setPoints((xs) => (xs.length >= 499 ? xs : [...xs, p]));
+          else setStage(p);
+        }
+      });
+      onMapReady(m, () => {
+        if (cancelled) return;
+        foldCredit(el.current);
+        const { stroke: STROKE, fill: FILL, ink: INK } = colors();
+        const { underBlocks, overBuildings } = layerSlots(m.getStyle().layers);
+        m.addSource("tc-shapes", { type: "geojson", data: collection([]) });
+        m.addSource("tc-pins", { type: "geojson", data: collection([]) });
+        m.addLayer({ id: "tc-fill", type: "fill", source: "tc-shapes", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": FILL, "fill-opacity": ["get", "opacity"] } }, underBlocks);
+        m.addLayer({ id: "tc-line", type: "line", source: "tc-shapes", filter: ["all", ["!=", ["geometry-type"], "Point"], ["!", ["has", "dash"]]], paint: { "line-color": ["case", ["has", "ink"], INK, STROKE], "line-width": 2 } }, overBuildings);
+        m.addLayer({ id: "tc-dash", type: "line", source: "tc-shapes", filter: ["all", ["!=", ["geometry-type"], "Point"], ["has", "dash"]], paint: { "line-color": ["case", ["has", "ink"], INK, STROKE], "line-width": 2, "line-dasharray": [3, 3] } }, overBuildings);
+        // Dots sit flat to the screen and are drawn after the buildings, so a block in front never hides a door.
+        m.addLayer({ id: "tc-corner", type: "circle", source: "tc-shapes", filter: ["has", "corner"], paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": STROKE, "circle-stroke-width": 2 } });
+        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", paint: { "circle-radius": 8, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
+        m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
+        setReady(true);
       });
       map.current = m;
-      // The container may be hidden when the map is made (a later builder
-      // step, a self-launch job): when it gets its size, the tiles follow
-      // and the first view is fitted again.
+      // The container may be hidden when the map is made (a later builder step, a self-launch job): when it gets
+      // its size, the map fills it and the first view is fitted again.
       let sized = el.current.clientWidth > 0 && el.current.clientHeight > 0;
       observer = new ResizeObserver(() => {
         if (!el.current || el.current.clientWidth === 0 || el.current.clientHeight === 0) return;
-        m.invalidateSize();
+        m.resize();
         if (!sized) {
           sized = true;
-          if (bounds.length > 1) m.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
-          else if (emptyRef.current && centerRef.current) m.setView([centerRef.current.lat, centerRef.current.lng], 12);
+          if (initial.length > 1) m.fitBounds(box(), { padding: fitPadding(el.current, view === TILT, 32), maxZoom: Z.fit, duration: 0, ...view });
+          else if (emptyRef.current && centerRef.current) m.jumpTo({ center: [centerRef.current.lng, centerRef.current.lat], zoom: Z.city });
         }
       });
       observer.observe(el.current);
-      setReady(true);
-      // Only a failed download of the map code (no signal) means "map
-      // unavailable"; a bug in the setup above still surfaces as an error.
+      // Only a failed download of the map code (no signal) means "map unavailable"; a bug in the setup above
+      // still surfaces as an error.
     }, () => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
       observer?.disconnect();
+      popup.current?.remove();
       map.current?.remove();
       map.current = null;
     };
@@ -209,53 +258,40 @@ export function TurfMap({
 
   // Redraw turf and staging whenever they change.
   useEffect(() => {
-    const L = lib.current;
-    if (!ready || !L || !layer.current) return;
-    layer.current.clearLayers();
-    const latlngs = points.map((p) => [p.lat, p.lng] as [number, number]);
-    const { stroke: STROKE, fill: FILL, ink: INK } = colors();
-    if (latlngs.length >= 3) L.polygon(latlngs, { color: STROKE, weight: 2, fillColor: FILL, fillOpacity: 0.35 }).addTo(layer.current);
-    else if (latlngs.length === 2) L.polyline(latlngs, { color: STROKE, weight: 2, dashArray: "4 4" }).addTo(layer.current);
-    if (editable) for (const ll of latlngs) L.circleMarker(ll, { radius: 4, color: STROKE, weight: 2, fillColor: "#fff", fillOpacity: 1 }).addTo(layer.current);
-    const day = fromTurf(dayTurf).map((p) => [p.lat, p.lng] as [number, number]);
-    if (day.length >= 3) L.polygon(day, { color: STROKE, weight: 2, dashArray: "6 6", fillColor: FILL, fillOpacity: 0.18 }).bindTooltip(tip(dayTurfLabel)).addTo(layer.current);
-    if (stage) {
-      L.circleMarker([stage.lat, stage.lng], { radius: 9, color: INK, weight: 3, fillColor: FILL, fillOpacity: 1 })
-        .bindTooltip(tip("Staging"))
-        .addTo(layer.current);
-    }
+    const source = ready ? (map.current?.getSource("tc-shapes") as GeoJSONSource | undefined) : undefined;
+    if (!source) return;
+    const ring = (pts: Point[]) => [...pts, pts[0]].map((p) => [p.lng, p.lat]);
+    const shapes: Shape[] = [];
+    if (points.length >= 3) shapes.push({ type: "Feature", properties: { opacity: 0.35 }, geometry: { type: "Polygon", coordinates: [ring(points)] } });
+    else if (points.length === 2) shapes.push({ type: "Feature", properties: { dash: true }, geometry: { type: "LineString", coordinates: points.map((p) => [p.lng, p.lat]) } });
+    if (editable) for (const p of points) shapes.push({ type: "Feature", properties: { corner: true }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } });
+    const day = fromTurf(dayTurf);
+    if (day.length >= 3) shapes.push({ type: "Feature", properties: { opacity: 0.18, dash: true, label: dayTurfLabel }, geometry: { type: "Polygon", coordinates: [ring(day)] } });
+    if (stage) shapes.push({ type: "Feature", properties: { stage: true, label: "Staging" }, geometry: { type: "Point", coordinates: [stage.lng, stage.lat] } });
     // The whole area the worker's latest signature fell in, as wide and tall as the grid makes it there (areaCell).
     const cell = area && areaCell(area);
     if (area && cell) {
-      L.rectangle(
-        [
-          [cell.south, cell.west],
-          [cell.north, cell.east],
-        ],
-        { color: INK, weight: 2, dashArray: "2 6", fillColor: FILL, fillOpacity: 0.12, interactive: !editable }
-      )
-        .bindTooltip(tip(area.label))
-        .addTo(layer.current);
+      shapes.push({
+        type: "Feature",
+        properties: { opacity: 0.12, dash: true, ink: true, label: area.label },
+        geometry: { type: "Polygon", coordinates: [[[cell.west, cell.south], [cell.east, cell.south], [cell.east, cell.north], [cell.west, cell.north], [cell.west, cell.south]]] },
+      });
     }
-    // The shapes were just drawn again, which puts them over the pins: lift the pins back so they still take taps.
-    pinLayer.current?.eachLayer((l) => (l as unknown as { bringToFront?: () => void }).bringToFront?.());
+    source.setData(collection(shapes));
   }, [points, stage, ready, editable, dayTurf, dayTurfLabel, area]);
 
-  // Pins on their own layer: a corner tapped redraws the shape, not hundreds of dots.
+  // Pins in their own source: a corner tapped redraws the shape, not hundreds of dots.
   useEffect(() => {
-    const L = lib.current;
-    if (!ready || !L || !pinLayer.current) return;
-    pinLayer.current.clearLayers();
-    for (const pin of pins) {
-      // bubblingMouseEvents: tapping a pin shows its label, it doesn't drop another pin.
-      const marker = L.circleMarker([pin.lat, pin.lng], { radius: 8, color: "#ffffff", weight: 2, fillColor: pin.color, fillOpacity: 1, bubblingMouseEvents: false, interactive: !editable });
-      // While drawing, a pin takes no taps, so a label on it could never show.
-      if (!editable) marker.bindTooltip(tip(pin.label));
-      marker.addTo(pinLayer.current);
-      // An event, not the address bar's hash: ten pins tapped must not be ten presses of Back.
-      if (pin.opens && !editable) marker.on("click", () => window.dispatchEvent(new CustomEvent(OPEN_PIN_EVENT, { detail: pin.id })));
-    }
-  }, [ready, editable, pins]);
+    const source = ready ? (map.current?.getSource("tc-pins") as GeoJSONSource | undefined) : undefined;
+    if (!source) return;
+    source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
+  }, [ready, pins]);
+
+  // Tilted or flat, by the button on the map.
+  const tiltTo = (on: boolean) => {
+    setTilted(on);
+    map.current?.easeTo({ ...(on ? TILT : FLAT), duration: 500 });
+  };
 
   const turfJson = toTurf(points);
 
@@ -266,7 +302,15 @@ export function TurfMap({
           The map needs signal. The staging point and turf details are on this page.
         </p>
       ) : (
-        <div ref={el} className={`turf-map w-full overflow-hidden rounded-[var(--radius-card)] border border-border ${className}`} role="region" aria-label={label ?? (editable ? "Map: tap to draw the turf" : "Map of the assigned turf")} />
+        <div className="relative">
+          <div ref={el} className={`turf-map w-full overflow-hidden rounded-[var(--radius-card)] border border-border ${className}`} role="region" aria-label={label ?? (editable ? "Map: tap to draw the turf" : "Map of the assigned turf")} />
+          {ready && (
+            <button type="button" className="turf-map-tilt" onClick={() => tiltTo(!tilted)}>
+              {tilted ? "Flat" : "3D"}
+              <span className="sr-only">{tilted ? ": look straight down" : ": tilt the map so buildings stand up"}</span>
+            </button>
+          )}
+        </div>
       )}
       {editable && (
         <>
@@ -305,7 +349,7 @@ export function TurfMap({
               type="button"
               className="btn-ghost btn-sm"
               onClick={() =>
-                navigator.geolocation?.getCurrentPosition((pos) => map.current?.setView([pos.coords.latitude, pos.coords.longitude], 15))
+                navigator.geolocation?.getCurrentPosition((pos) => map.current?.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 14.5 }))
               }
             >
               Use my location

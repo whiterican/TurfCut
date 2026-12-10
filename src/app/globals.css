@@ -3341,37 +3341,36 @@ body {
   50% { opacity: 0.5; }
 }
 
-/* Leaflet map: keep OSM tiles readable but less glaring in the dark theme. */
 .turf-map {
   background: var(--surface-2);
-  /* Leaflet's panes (z-index 400+) stay inside the map, under the tab bar. */
+  /* The map's own layers stay inside it, under the tab bar. */
   isolation: isolate;
 }
-.dark .turf-map .leaflet-tile {
-  filter: brightness(0.72) contrast(1.15);
+
+/* The map (MapLibre) draws on one canvas: in the dark theme its dots and
+   shapes dim with it, a little, and stay readable. */
+.dark .turf-map .maplibregl-canvas {
+  filter: brightness(0.78) contrast(1.1);
 }
-/* Leaflet's own stylesheet loads after this one and matches with two classes
-   (.leaflet-touch .leaflet-bar), so these name the container twice to win on
-   specificity rather than order. */
-.turf-map.leaflet-container .leaflet-control-attribution {
+.turf-map.maplibregl-map {
+  font: inherit;
+}
+.turf-map.maplibregl-map .maplibregl-ctrl-attrib {
   font-size: 10px;
-  margin: 0 6px 6px 0;
-  padding: 2px 8px;
-  border-radius: 9999px;
   color: var(--muted);
   background: var(--glass-bg-bar);
   border: 1px solid var(--glass-border);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
 }
-.turf-map.leaflet-container .leaflet-control-attribution a {
+.turf-map.maplibregl-map .maplibregl-ctrl-attrib a {
   color: var(--link);
   text-decoration: underline;
 }
-/* The zoom buttons: one paper pill, like the header buttons. */
-.turf-map.leaflet-container .leaflet-bar {
+/* Zoom and compass: one paper pill, like the header buttons. */
+.turf-map.maplibregl-map .maplibregl-ctrl-group {
   border: 1px solid var(--glass-border);
-  border-radius: 9999px;
+  border-radius: 1.25rem;
   overflow: hidden;
   background: var(--glass-sheen), var(--glass-bg);
   background-clip: border-box;
@@ -3379,30 +3378,66 @@ body {
   backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-highlight), 0 6px 18px -8px rgb(0 0 0 / 0.35);
 }
-.turf-map.leaflet-container .leaflet-bar a,
-.turf-map.leaflet-container .leaflet-bar a:hover,
-.turf-map.leaflet-container .leaflet-bar a:focus {
+.turf-map.maplibregl-map .maplibregl-ctrl-group button {
   width: 2.5rem;
   height: 2.5rem;
-  line-height: 2.5rem;
-  background: transparent;
-  color: var(--fg);
-  border-bottom: 1px solid var(--glass-border);
+  background-color: transparent;
+  border-top-color: var(--glass-border);
 }
-.turf-map.leaflet-container .leaflet-bar a:last-child {
-  border-bottom: 0;
+.turf-map.maplibregl-map .maplibregl-ctrl-group button:hover {
+  background-color: var(--surface-2);
 }
-.turf-map.leaflet-container .leaflet-bar a:hover {
-  background: var(--surface-2);
+.dark .turf-map.maplibregl-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1);
 }
 /* The pill clips overflow, so the focus ring sits inside it. */
-.turf-map.leaflet-container .leaflet-bar a:focus-visible {
+.turf-map.maplibregl-map .maplibregl-ctrl-group button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -3px;
+  box-shadow: none;
 }
-.turf-map.leaflet-container .leaflet-bar a.leaflet-disabled {
-  background: transparent;
-  color: var(--subtle);
+/* What a tapped pin or shape says. */
+/* A label is words only, with nothing in it to press: taps and the pointer go through it to the map. Otherwise a
+   label opened over a neighbouring pin takes the tap meant for that pin, and one under the pointer ends its hover. */
+.turf-map.maplibregl-map .maplibregl-popup,
+.turf-map.maplibregl-map .maplibregl-popup-content {
+  pointer-events: none;
+}
+.turf-map.maplibregl-map .maplibregl-popup-content {
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-inner);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.35);
+}
+.turf-map.maplibregl-map .maplibregl-popup-tip {
+  display: none;
+}
+/* Tilted or flat: a pill in the map's top right corner, a full thumb tall. */
+.turf-map-tilt {
+  position: absolute;
+  top: 0.625rem;
+  right: 0.625rem;
+  z-index: 1;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 9999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-highlight), 0 6px 18px -8px rgb(0 0 0 / 0.35);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.turf-map-tilt:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* While typing a message, the keyboard covers the tab bar: hide it and let
@@ -4032,7 +4067,7 @@ html[data-scroll="down"]:not(:has(.thread-top)) .phone-top > :not(:focus-visible
   }
 }
 @media (forced-colors: active) {
-  .tabbar, .icon-btn, .site-header, .composer, .thread-top, .more-sheet-panel, .data-table thead th, .turf-map.leaflet-container .leaflet-bar, .turf-map.leaflet-container .leaflet-control-attribution { border-color: CanvasText; }
+  .tabbar, .icon-btn, .site-header, .composer, .thread-top, .more-sheet-panel, .data-table thead th, .turf-map.maplibregl-map .maplibregl-ctrl-group, .turf-map-tilt { border-color: CanvasText; }
   :is(.tab[aria-current], .tab[data-going]):not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
   .tabbar[data-going] .tab[aria-current]:not([data-going]) { outline: none; }
   .option-card input[type="radio"], .choice-row input[type="radio"] { appearance: auto; }
@@ -4378,7 +4413,7 @@ html:has(.more-sheet[open])::view-transition {
   .sun .hero-card-accent:not([data-priority="1"], [data-priority="2"], [data-priority="3"]) {
     border-color: var(--border-strong);
   }
-  .sun :is(.tabbar, .turf-map.leaflet-container .leaflet-bar) {
+  .sun :is(.tabbar, .turf-map.maplibregl-map .maplibregl-ctrl-group, .turf-map-tilt) {
     box-shadow: none;
   }
   .sun svg.lucide {
@@ -4512,13 +4547,11 @@ html:has(.more-sheet[open])::view-transition {
     width: 0;
   }
 }
-/* Coverage zones (components/staff/CoverageMap.tsx): the fill moves with the figures. */
-.coverage-map .coverage-zone {
-  transition: fill-opacity var(--dur-slow) var(--ease-out);
-}
-/* A zone is a button only for people who may assign turf (CoverageMap marks the map then); for everyone else it is part of the map. */
-.coverage-map:not([data-pickable]) .coverage-zone {
-  cursor: inherit;
+/* Coverage zones (components/staff/CoverageMap.tsx): a zone is a button only for people who may assign turf
+   (CoverageMap marks the map then, and marks it again while the pointer is over a zone); for everyone else it is
+   part of the map. */
+.coverage-map[data-pickable][data-over-zone] .maplibregl-canvas {
+  cursor: pointer;
 }
 @keyframes tc-sheet-in {
   from { translate: 0 100%; }

@@ -390,7 +390,7 @@ Components take **view models** (plain props shaped for display), not Prisma typ
 | `Stat` / `Figure` | `.stat`, `LiveFigure` | **Keep**, plus `MathDisclosure` ("how this was worked out": the existing pay formula strings) |
 | `FilterBar` / `Segmented` | chips, `JobsSwitch` | **Generalise** `JobsSwitch` into `Segmented` (links with `aria-current`); chips into a `FilterBar` |
 | `ActionBar` | none (field actions are in flow) | **New**, for `FieldPage`:<br>• **One state-driven primary action** (check in / log signatures / return or keep packet / check out) plus "More actions", which opens a `Sheet`<br>• At most 72px tall<br>• While it shows, the dock tucks (phone); while a text field has focus the ActionBar steps aside too; static at ≥1024<br>• Reserves its own height, so content is never under it<br>• A disabled action always shows its reason ("Return or keep PKT-0701 first") |
-| `MapPanel` | `TurfMap` (Leaflet/OSM), `TurfWorkbench` | **Keep** the engine. Wrap it in `MapPanel` with layer slots, a legend, a no-map fallback and a provenance line |
+| `MapPanel` | `TurfMap` (MapLibre over OpenFreeMap/OSM, 3D buildings; was Leaflet until Dec 2026), `TurfWorkbench` | **Keep** the engine. Wrap it in `MapPanel` with layer slots, a legend, a no-map fallback and a provenance line |
 | `EmptyState`, `Sheet`, `NotSharedChip`, `LocalTime`, `ActionButton`, `PageSkeleton` | | **Keep** and restyle through tokens only |
 | `PhotoHero` | none | **New.** Public pages only. Licensed placeholder image, eggplant overlay, labelled until replaced |
 | `TypeTile` | none | **New.** The job-type tile used when a job has no campaign image |
@@ -572,7 +572,7 @@ Nothing merges without the owner's word.
 | State truth | Home, Shift, Earnings, Desk, Field and Pay with the B3 fixtures | The words match the domain functions; the badge mapping test passes |
 | Access | Role × route × grant under the harness; inspectors opened by foreign id; plus **real-guard unit tests** for each `…ForViewer` loader (extending `role-guards.test.ts`), since the harness simulates the session | Same 403/redirect as master; the RSC payload has no out-of-grant fields (and no political answers in any inspector) |
 | Nav | Worker and org × 1024/1280/1440 | Exactly one `aria-current="page"` (or `"true"` for a parent section); a skip link; Tab order logged |
-| Performance | `/`, `/dashboard`, `/shifts/[id]`, `/desk`, throttled to a mid-range phone | Within the B1 budgets (§8); Leaflet loaded only where a map shows |
+| Performance | `/`, `/dashboard`, `/shifts/[id]`, `/desk`, throttled to a mid-range phone | Within the B1 budgets (§8); the map code loaded only where a map shows |
 
 ## 7. Invariants every stage must keep (tests or checks)
 

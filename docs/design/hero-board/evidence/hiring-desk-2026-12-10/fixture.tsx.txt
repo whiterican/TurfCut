@@ -12,7 +12,7 @@ const rows: HiringDeskRow[] = [
 export default async function Fixture({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   const search = await searchParams;
   const nav = orgNav("OWNER", true);
-  const fixture = (tabs: typeof nav.rail) => tabs.map((tab) => tab.id === "hiring" ? { ...tab, href: "/zz-preview/hiring-desk" } : tab);
+  const fixture = (tabs: typeof nav.rail) => tabs.map((tab) => tab.href === "/hiring" ? { ...tab, href: "/zz-preview/hiring-desk" } : tab);
   const person = { name: "Jordan Lane", role: "Owner" };
   return (
     <>

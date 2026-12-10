@@ -70,7 +70,7 @@ export default async function FieldPage({ searchParams }: { searchParams: Search
       <WorkspacePage
         gap={6}
         head={
-          <Masthead title="Field map" meta="The last 12 hours and the next 24 · assigned turf only, never anyone's position · figures update while this page is open">
+          <Masthead title="Field map" meta="Last 12 hours and next 24 · assigned turf only, never anyone's position">
             <Link href={`/field/${isoDay(now)}`} className="btn-ghost btn-sm">By date (UTC)</Link>
             <Link href="/field/review" className="btn-secondary btn-sm">Review queue{orgWaiting ? ` (${job ? "all jobs: " : ""}${orgWaiting}${orgMore ? "+" : ""})` : ""}</Link>
           </Masthead>

@@ -2273,7 +2273,7 @@ body {
     @apply mt-0.5 text-sm text-subtle;
   }
   .overview-grid {
-    @apply grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px];
+    @apply grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_300px];
   }
   .overview-map {
     @apply h-[360px] min-h-[320px] rounded-[var(--radius-card)] border border-border xl:h-[440px];

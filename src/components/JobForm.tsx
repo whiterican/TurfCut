@@ -151,7 +151,9 @@ export function JobForm({
   // quietly turns it into an hourly job (docs/product/VOLUNTEERS.md, slice 2).
   const storedVolunteer = isVolunteer(d("compensationMethod"));
   // Petition circulation is never volunteer work here, so the option waits for canvassing (a stored one stays shown).
-  const offerVolunteer = storedVolunteer || (volunteeringLive && kind !== "PETITION");
+  // The current choice stays offered too: dropping it would leave the select showing "Hourly" while the form still
+  // treats the job as unpaid. The validator then says why a petition can't be volunteer work.
+  const offerVolunteer = storedVolunteer || unpaid || (volunteeringLive && kind !== "PETITION");
   const [category, setCategory] = useState(d("campaignType"));
   const modes = Array.isArray(defaults.hiringModes) ? (defaults.hiringModes as string[]) : ["application"];
   // The stored launch, read back from the builder's own fields (one parser: validateLaunch).
@@ -504,7 +506,7 @@ export function JobForm({
             onChange={(e) => {
               setMethod(e.target.value);
               // A rate problem means nothing once the job is unpaid (its field goes), and comes back on its own if not.
-              if (isVolunteer(e.target.value)) setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "payRate")));
+              if (isVolunteer(e.target.value)) setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== "payRate")));
             }}
             {...describe("compensationMethod")}
             aria-describedby={[stepErrors.compensationMethod && "err-compensationMethod", unpaid && "volunteer-hint"].filter(Boolean).join(" ") || undefined}

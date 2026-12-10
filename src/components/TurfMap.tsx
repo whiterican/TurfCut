@@ -282,8 +282,9 @@ export function TurfMap({
         m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
         // The reader's own dot (empty until they ask): dark with a soft ring, unlike any door's colour.
         m.addSource("tc-me", { type: "geojson", data: collection([]) });
-        m.addLayer({ id: "tc-me-ring", type: "circle", source: "tc-me", paint: { "circle-radius": 18, "circle-color": INK, "circle-opacity": 0.16 } });
-        m.addLayer({ id: "tc-me", type: "circle", source: "tc-me", paint: { "circle-radius": 6, "circle-color": INK, "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } });
+        // Under the doors, so it never covers the number of the door they are standing at; its ring still shows round it.
+        m.addLayer({ id: "tc-me-ring", type: "circle", source: "tc-me", paint: { "circle-radius": 18, "circle-color": INK, "circle-opacity": 0.16 } }, "tc-pins");
+        m.addLayer({ id: "tc-me", type: "circle", source: "tc-me", paint: { "circle-radius": 6, "circle-color": INK, "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } }, "tc-pins");
         // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
         void addHouses(m as unknown as HouseMap, styleLayers, "tc-line", () => !cancelled && map.current === m);
         setReady(true);
@@ -353,31 +354,53 @@ export function TurfMap({
   const [me, setMe] = useState<"off" | "on" | "refused">("off");
   const watch = useRef<number | null>(null);
   const here = useRef<[number, number] | null>(null);
-  useEffect(() => () => {
+  const meData = (at: [number, number] | null) => (map.current?.getSource("tc-me") as GeoJSONSource | undefined)?.setData(collection(at ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: at } }] : []));
+  const stopWatching = () => {
     if (watch.current !== null) navigator.geolocation?.clearWatch(watch.current);
-  }, []);
+    watch.current = null;
+  };
   const goToMe = () => map.current?.easeTo({ center: here.current!, zoom: Math.max(map.current.getZoom(), 16), duration: 700 });
-  function findMe() {
-    if (here.current) return goToMe();
-    if (watch.current !== null) return;
-    if (!navigator.geolocation) return setMe("refused");
+  function startWatching() {
+    if (watch.current !== null || !navigator.geolocation) return;
     watch.current = navigator.geolocation.watchPosition(
       (p) => {
         const first = !here.current;
         here.current = [p.coords.longitude, p.coords.latitude];
-        (map.current?.getSource("tc-me") as GeoJSONSource | undefined)?.setData(collection([{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: here.current } }]));
+        meData(here.current);
         setMe("on");
         // Only the first fix moves the map (they just asked); after that the dot moves and the map stays put.
         if (first) goToMe();
       },
-      () => {
-        if (watch.current !== null) navigator.geolocation.clearWatch(watch.current);
-        watch.current = null;
+      (err) => {
+        // Only a refusal ends it. No fix for a moment (indoors, between fixes) is routine: the watch carries on.
+        if (err.code !== err.PERMISSION_DENIED) return;
+        stopWatching();
+        here.current = null;
+        meData(null);
         setMe("refused");
       },
       { enableHighAccuracy: true, maximumAge: 5000 }
     );
   }
+  function findMe() {
+    if (!navigator.geolocation) return setMe("refused");
+    if (here.current && watch.current !== null) return goToMe();
+    // A tap after a refusal asks again: they may have switched location on for the site since.
+    startWatching();
+  }
+  // The phone's GPS rests while the page is not looked at (a walkbook stays open all shift), and picks up again after.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stopWatching();
+      else if (here.current) startWatching();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopWatching();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Tilted or flat, by the button on the map.
   const tiltTo = (on: boolean) => {
@@ -417,9 +440,9 @@ export function TurfMap({
             </button>
           )}
           {ready && locate && (
-            <button type="button" className="turf-map-tilt turf-map-me" onClick={findMe} aria-disabled={me === "refused"} data-on={me === "on" || undefined}>
+            <button type="button" className="turf-map-tilt turf-map-me" onClick={findMe} data-refused={me === "refused" || undefined} data-on={me === "on" || undefined}>
               <LocateFixed aria-hidden className="size-5" />
-              <span className="sr-only">{me === "refused" ? "Location is off for Turfcut on this phone" : "Show where I am"}</span>
+              <span className="sr-only">{me === "refused" ? "Location is off for Turfcut on this phone. Tap to ask again" : "Show where I am"}</span>
             </button>
           )}
           {ready && focus && pins.length > 1 && (

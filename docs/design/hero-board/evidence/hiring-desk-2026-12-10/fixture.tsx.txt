@@ -1,0 +1,29 @@
+import { OrgRail, OrgTabBar } from "@/components/AppNav";
+import { HiringDesk, type HiringDeskRow } from "@/components/staff/HiringDesk";
+import { orgNav } from "@/lib/nav";
+const now = new Date("2026-12-10T16:00:00Z");
+const base = { status: "PUBLISHED", invited: 0, engaged: 0, completed: 0, applied: 0, offered: 0, hiringPaused: false, onSite: true, matches: null } as const;
+const rows: HiringDeskRow[] = [
+  { ...base, jobId: "west", title: "West Colfax outreach", activity: "Door-to-door canvassing", startsAt: new Date("2026-12-12T16:00:00Z"), headcount: 12, engaged: 8, applied: 4, offered: 2, matches: 3, invited: 1 },
+  { ...base, jobId: "sloan", title: "Sloan’s Lake petition drive", activity: "Petition circulation", startsAt: new Date("2026-12-13T17:00:00Z"), headcount: 6, engaged: 5, applied: 2, offered: 1 },
+  { ...base, jobId: "capitol", title: "Capitol Hill phone bank", activity: "Phone banking", startsAt: new Date("2026-12-15T18:00:00Z"), headcount: 10, engaged: 10, onSite: false },
+  { ...base, jobId: "dates", title: "Undated planning job", activity: "Petition circulation", startsAt: null, headcount: null, hiringPaused: true },
+];
+export default async function Fixture({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
+  const search = await searchParams;
+  const nav = orgNav("OWNER", true);
+  const fixture = (tabs: typeof nav.rail) => tabs.map((tab) => tab.id === "hiring" ? { ...tab, href: "/zz-preview/hiring-desk" } : tab);
+  const person = { name: "Jordan Lane", role: "Owner" };
+  return (
+    <>
+      <style>{".site-header {display:none!important}"}</style>
+      <div className="org-shell">
+        <OrgRail tabs={fixture(nav.rail)} orgName="Front Range Field" approved person={person} />
+        <div className="min-w-0 flex-1">
+          <HiringDesk now={now} rows={search.state === "empty" ? [] : rows} canCreate={search.state !== "view"} />
+        </div>
+      </div>
+      <OrgTabBar tabs={fixture(nav.phone)} more={nav.more} person={person} />
+    </>
+  );
+}

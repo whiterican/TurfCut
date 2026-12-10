@@ -1,0 +1,10 @@
+{
+  "sourceCommit": "4360a9413dcd5c893fb42dde7068044d9b07a320",
+  "base": "1c4ced8c19b0da7536272fb3806ce735fc8a4257",
+  "schemaBlob": "d46c59764605788f384a6c9244114c6138202011",
+  "browser": "Chromium with the real app components and synthetic fixture",
+  "widths": [320, 390, 1440],
+  "themes": ["light", "dark", "sun"],
+  "passed": ["responsive photo and review panel", "shell gradient tokens", "floating mobile dock", "no horizontal overflow", "distinct applicant, offer, and invite links", "empty Hiring", "signed-out Hiring redirects to login"],
+  "notTested": ["authenticated production data", "physical iOS Safari"]
+}

@@ -1,0 +1,145 @@
+{
+  "browser": "Chromium headless (MapLibre/WebGL; synthetic routed map style)",
+  "scenarios": [
+    {
+      "width": 320,
+      "height": 740,
+      "theme": "light",
+      "safeInsets": true,
+      "touch": true,
+      "checks": [
+        "Pan non-mutating",
+        "polygon taps",
+        "center vertex",
+        "undo/redo",
+        "rectangle replaces only on second corner",
+        "clear and undo",
+        "fit",
+        "no staging tools for cut-only map",
+        "reopen preserves draft",
+        "Done/Escape return without submit",
+        "same WebGL canvas",
+        "restore launcher focus"
+      ],
+      "screenshot": "turf-320-light.webp"
+    },
+    {
+      "width": 320,
+      "height": 740,
+      "theme": "dark",
+      "safeInsets": true,
+      "touch": true,
+      "checks": [
+        "Pan non-mutating",
+        "polygon taps",
+        "center vertex",
+        "undo/redo",
+        "rectangle replaces only on second corner",
+        "clear and undo",
+        "fit",
+        "no staging tools for cut-only map",
+        "reopen preserves draft",
+        "Done/Escape return without submit",
+        "same WebGL canvas",
+        "restore launcher focus"
+      ],
+      "screenshot": "turf-320-dark.webp"
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "safeInsets": true,
+      "touch": true,
+      "checks": [
+        "Pan non-mutating",
+        "polygon taps",
+        "center vertex",
+        "undo/redo",
+        "rectangle replaces only on second corner",
+        "clear and undo",
+        "fit",
+        "no staging tools for cut-only map",
+        "reopen preserves draft",
+        "Done/Escape return without submit",
+        "same WebGL canvas",
+        "restore launcher focus"
+      ],
+      "screenshot": "turf-390-light.webp"
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "safeInsets": true,
+      "touch": true,
+      "checks": [
+        "Pan non-mutating",
+        "polygon taps",
+        "center vertex",
+        "undo/redo",
+        "rectangle replaces only on second corner",
+        "clear and undo",
+        "fit",
+        "no staging tools for cut-only map",
+        "reopen preserves draft",
+        "Done/Escape return without submit",
+        "same WebGL canvas",
+        "restore launcher focus"
+      ],
+      "screenshot": "turf-390-dark.webp"
+    },
+    {
+      "width": 1440,
+      "height": 960,
+      "theme": "light",
+      "safeInsets": false,
+      "touch": false,
+      "checks": [
+        "Pan non-mutating",
+        "polygon taps",
+        "center vertex",
+        "undo/redo",
+        "rectangle replaces only on second corner",
+        "clear and undo",
+        "fit",
+        "staging move",
+        "reopen preserves draft",
+        "Done/Escape return without submit",
+        "same WebGL canvas",
+        "restore launcher focus"
+      ],
+      "screenshot": "turf-1440-light.webp"
+    },
+    {
+      "width": 1440,
+      "height": 960,
+      "theme": "dark",
+      "safeInsets": false,
+      "touch": false,
+      "checks": [
+        "Pan non-mutating",
+        "polygon taps",
+        "center vertex",
+        "undo/redo",
+        "rectangle replaces only on second corner",
+        "clear and undo",
+        "fit",
+        "staging move",
+        "reopen preserves draft",
+        "Done/Escape return without submit",
+        "same WebGL canvas",
+        "restore launcher focus"
+      ],
+      "screenshot": "turf-1440-dark.webp"
+    }
+  ],
+  "sourceCommit": "7042c142cbba3f9b29739cb798cd7ecc551b3a32",
+  "baseCommit": "0144b87095aa62fb9004ba24d3f2c894deda4d0d",
+  "fixtureRoute": "/zz-preview/turf-editor",
+  "limitations": [
+    "Anonymous local fixture exercising production TurfMap and MapLibre, not an authenticated Hiring page",
+    "Synthetic street and address layers; no production data or map provider availability check",
+    "Chromium touch and safe-area emulation, not an installed iPhone PWA"
+  ]
+}

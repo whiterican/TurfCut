@@ -8,7 +8,8 @@ import { DirectionsLink, placeOf, stopColor, stopInk, streetOf } from "@/compone
 import { OutcomeGlyph } from "@/components/stops/Outcomes";
 import { newId } from "@/lib/client-id";
 import { OPEN_PIN_EVENT, WALK_ATTR } from "@/lib/map-events";
-import { enqueue, entries, flush, nextToDo, overlayByStop, stateOf, subscribe, type OutboxAnswers, type OutboxEntry } from "@/lib/stop-outbox";
+import { dismiss, enqueue, entries, flush, nextToDo, overlayByStop, stateOf, subscribe, type OutboxAnswers, type OutboxEntry } from "@/lib/stop-outbox";
+import { answersFor, doorInHand, DOOR_SETTLE_MS, tapOutcome } from "@/lib/walk-card";
 import { fieldsFor, OUTCOMES, outcomeLook, type OutcomeKind } from "@/lib/stop-outcomes";
 import type { JobType } from "@/lib/jobs";
 
@@ -31,7 +32,9 @@ export interface WalkRecord {
  *
  * "Full map" fills the screen with it. One card at the foot is the door in hand: its number and address, the way
  * there, and the six outcomes. A tap on an outcome saves it (through the same list of doors on the phone, so it works
- * with no signal) and the map moves to the next door. A tap on any dot puts that door in the card.
+ * with no signal) and the door stays in the card, now in its colour, until "Next door" is tapped: the card never
+ * changes door under a thumb. A door that already holds an outcome is never replaced by one tap (lib/walk-card).
+ * A tap on any dot puts that door in the card.
  */
 export function WorkerMap({ userId, stops, className, name, record }: { userId: string; stops: StopView[]; className?: string; /** The walkbook's name, for the full-screen map's label. */ name?: string; record?: WalkRecord }) {
   const router = useRouter();
@@ -48,12 +51,23 @@ export function WorkerMap({ userId, stops, className, name, record }: { userId: 
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
 
-  const inHand = full ? (shown.find((s) => s.id === (picked ?? next?.stop.id)) ?? null) : null;
+  /** The last door offered for another try, so the offer moves round the ones still to come back to. */
+  const [lastOffered, setLastOffered] = useState<string | null>(null);
+  /** What the last send said, when it could not send (sign in again, and the like). */
+  const [problem, setProblem] = useState<string | null>(null);
+  /** Said to a screen reader after a save; outside the card, which changes door. */
+  const [said, setSaid] = useState("");
+  const inHand = full ? doorInHand(shown, picked, next) : null;
+  // Once no door is blank: a door to come back to, or one where nobody was home, offered and never jumped to.
+  const again = full && !inHand && next && next.why !== "new" ? nextToDo(stops, overlay, lastOffered) : null;
+  /** When the card last changed door: a save straight after is a second tap meant for the door before. */
+  const settledAt = useRef(0);
   const done = shown.filter((s) => s.result.outcome).length;
 
   const close = useCallback(() => {
     setFull(false);
     setPicked(null);
+    setSaid("");
     requestAnimationFrame(() => opener.current?.focus());
   }, []);
 
@@ -120,18 +134,25 @@ export function WorkerMap({ userId, stops, className, name, record }: { userId: 
   const card = useRef<HTMLDivElement>(null);
   const inHandId = inHand?.id ?? null;
   useEffect(() => {
+    settledAt.current = Date.now();
     if (full && card.current && !shell.current?.contains(document.activeElement)) card.current.focus({ preventScroll: true });
   }, [full, inHandId]);
 
   const save = (stop: StopView, outcome: OutcomeKind, answers: OutboxAnswers) => {
-    if (!record) return;
+    if (!record || Date.now() - settledAt.current < DOOR_SETTLE_MS) return;
     enqueue(userId, { clientId: newId(), stopId: stop.id, outcome, answers, ...(record.holding ? { holding: record.holding } : {}), at: Date.now() });
-    // A Done at a job with a poll keeps its door in the card, with the poll a tap away; any other door of the walk
-    // gives way to the next one as soon as it has its outcome.
-    if (record.hasPoll && outcome === "DONE") setPicked(stop.id);
+    // The door stays in the card, in its new colour, until the worker moves on.
+    setPicked(stop.id);
+    setSaid(`Stop ${stop.stopNumber} saved as ${outcomeLook(outcome).label}.`);
+    // A save that took the tapped button with it leaves focus on the page: back to the card.
+    requestAnimationFrame(() => {
+      if (card.current && !shell.current?.contains(document.activeElement)) card.current.focus({ preventScroll: true });
+    });
     // Sent at once when there is signal; the list beside the map keeps trying when there isn't.
     void flush(userId).then((r) => {
-      if (!r.busy && (r.saved > 0 || r.rejected > 0)) router.refresh();
+      if (r.busy) return;
+      setProblem(r.problem);
+      if (r.saved > 0 || r.rejected > 0) router.refresh();
     });
   };
 
@@ -149,7 +170,7 @@ export function WorkerMap({ userId, stops, className, name, record }: { userId: 
   };
 
   return (
-    <div ref={shell} className="walk-map" data-full={full || undefined} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? `Map${name ? `: ${name}` : ""}` : undefined}>
+    <div ref={shell} className="walk-map" data-full={full || undefined} data-no-pull={full ? "" : undefined} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? `Map${name ? `: ${name}` : ""}` : undefined}>
       <WalkbookMap stops={shown} className={className} openOnTap nextId={full ? (inHand?.id ?? null) : next?.why === "new" ? next.stop.id : null} />
       {!full && (
         <button ref={opener} type="button" className="walk-open" onClick={() => setFull(true)}>
@@ -164,27 +185,63 @@ export function WorkerMap({ userId, stops, className, name, record }: { userId: 
               <X aria-hidden className="size-5" />
               <span className="sr-only">Close the full map</span>
             </button>
-            <p className="walk-count" aria-label={`${done} of ${shown.length} doors have an outcome`}>
+            <p className="walk-count">
               <span className="walk-count-bar" aria-hidden>
                 <span style={{ width: `${shown.length ? Math.round((done / shown.length) * 100) : 0}%` }} />
               </span>
               <span aria-hidden className="tabular-nums">
                 {done}/{shown.length}
               </span>
+              <span className="sr-only">
+                {done} of {shown.length} doors have an outcome
+              </span>
             </p>
           </div>
           <div ref={card} tabIndex={-1} className="walk-card outline-none">
+            <span role="status" className="sr-only">
+              {said}
+            </span>
             {inHand ? (
-              <DoorCard key={inHand.id} stop={inHand} record={record} unsent={!!overlay.get(inHand.id) && !overlay.get(inHand.id)!.savedAt} many={shown.length > 1} onStep={step} onSave={save} onNext={() => setPicked(null)} isNext={!picked || picked === next?.stop.id} hasNext={!!next} onList={toList} />
+              <DoorCard
+                key={inHand.id}
+                stop={inHand}
+                record={record}
+                unsent={!!overlay.get(inHand.id) && !overlay.get(inHand.id)!.savedAt}
+                refused={items.find((e) => e.rejected && e.stopId === inHand.id) ?? null}
+                problem={problem}
+                many={shown.length > 1}
+                onStep={step}
+                onSave={save}
+                onDismiss={(id) => dismiss(userId, id)}
+                onNext={picked ? () => { setPicked(null); setSaid(""); } : null}
+                onList={toList}
+              />
             ) : (
-              <div className="flex items-center gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-2 text-fg">
-                  <Check aria-hidden className="size-5" />
-                </span>
-                <p className="min-w-0 flex-1 font-semibold text-fg">Every door has an outcome.</p>
-                <button type="button" className="btn-secondary" onClick={close}>
-                  Close
-                </button>
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-2 text-fg">
+                    <Check aria-hidden className="size-5" />
+                  </span>
+                  <p className="min-w-0 flex-1 font-semibold text-fg">Every door has an outcome.</p>
+                  <button type="button" className="btn-secondary" onClick={close}>
+                    Close
+                  </button>
+                </div>
+                {again && (
+                  <button
+                    type="button"
+                    className="btn-secondary w-full justify-between"
+                    onClick={() => {
+                      setPicked(again.stop.id);
+                      setLastOffered(again.stop.id);
+                    }}
+                  >
+                    <span className="min-w-0 truncate">
+                      {again.why === "back" ? "Come back to" : "Try again"}: {again.stop.purged ? `stop ${again.stop.stopNumber}` : `${again.stop.stopNumber} · ${streetOf(again.stop)}`}
+                    </span>
+                    <ChevronRight aria-hidden className="btn-icon shrink-0" />
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -199,53 +256,57 @@ function DoorCard({
   stop,
   record,
   unsent,
+  refused,
+  problem,
   many,
-  isNext,
-  hasNext,
   onStep,
   onSave,
+  onDismiss,
   onNext,
   onList,
 }: {
   stop: StopView;
   record?: WalkRecord;
   unsent: boolean;
+  /** A door saved here that the server turned down, with its reason. */
+  refused: OutboxEntry | null;
+  problem: string | null;
   many: boolean;
-  /** This is the door the walk is at (not one picked off the map). */
-  isNext: boolean;
-  hasNext: boolean;
   onStep: (by: 1 | -1) => void;
   onSave: (stop: StopView, outcome: OutcomeKind, answers: OutboxAnswers) => void;
-  onNext: () => void;
+  onDismiss: (clientId: string) => void;
+  /** On to the walk's next door (or, with none left, to the end). Null where this door is that next door. */
+  onNext: (() => void) | null;
   onList: (id: string) => void;
 }) {
-  /** An outcome that asks for more (who was there, signatures): chosen, not yet saved. */
+  /** An outcome waiting for Save: one that asks for more, or a change to what the door already holds. */
   const [chosen, setChosen] = useState<OutcomeKind | null>(null);
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [count, setCount] = useState(0);
-  /** Just saved here: say so, and offer the poll or the next door. */
-  const [saved, setSaved] = useState<OutcomeKind | null>(null);
   const fields = chosen && record ? fieldsFor(record.jobType, chosen) : [];
   const held = stop.result.outcome;
+  // The card grows and shrinks as it is used, so the button under a thumb changes: for a moment after each tap
+  // that changes it, Save and Next door don't answer, and a double tap never does two things.
+  const quietUntil = useRef(0);
+  const hush = () => {
+    quietUntil.current = Date.now() + DOOR_SETTLE_MS;
+  };
+  const quiet = () => Date.now() < quietUntil.current;
 
   const commit = (outcome: OutcomeKind) => {
-    const answers: OutboxAnswers = {};
-    for (const f of record ? fieldsFor(record.jobType, outcome) : []) {
-      if (f.kind === "bool") answers[f.key as "talked_to" | "left_literature"] = !!flags[f.key];
-      else answers.signatures = count;
-    }
-    onSave(stop, outcome, answers);
+    if (!record) return;
+    hush();
+    onSave(stop, outcome, answersFor(record.jobType, outcome, flags, count));
     setChosen(null);
-    // A Done at a job with a poll stays here, with the poll a tap away. A door picked off the map stays too, showing
-    // what it now holds. Otherwise the card is keyed by the door, so the walk's next door replaces it.
-    setSaved(outcome);
   };
   const pick = (outcome: OutcomeKind) => {
     if (!record) return;
-    setSaved(null);
-    if (fieldsFor(record.jobType, outcome).length === 0) return commit(outcome);
+    const does = tapOutcome(record.jobType, held, outcome);
+    if (does === "nothing") return setChosen(null);
+    if (does === "save") return commit(outcome);
     setFlags({ talked_to: held === outcome && stop.result.answers.talked_to === true, left_literature: held === outcome && stop.result.answers.left_literature === true });
     setCount(held === outcome && typeof stop.result.answers.signatures === "number" ? stop.result.answers.signatures : 0);
+    hush();
     setChosen(outcome);
   };
 
@@ -279,9 +340,15 @@ function DoorCard({
         )}
       </div>
 
-      <span role="status" className="sr-only">
-        {saved ? `Stop ${stop.stopNumber} saved as ${outcomeLook(saved).label}.` : ""}
-      </span>
+      {refused && (
+        <div role="alert" className="flex items-start gap-2 rounded-[var(--radius-inner)] border border-border px-3 py-2">
+          <p className="text-danger-msg min-w-0 flex-1">Not recorded: {refused.rejected}</p>
+          <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => onDismiss(refused.clientId)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {unsent && problem && <p className="text-sm text-muted">{problem}</p>}
 
       {record && (
         <div role="group" aria-label="What happened at this door?" className="grid grid-cols-3 gap-1.5">
@@ -292,14 +359,20 @@ function DoorCard({
                 <span className="grid size-7 shrink-0 place-items-center rounded-full" style={{ background: o.color, color: o.ink }}>
                   <OutcomeGlyph kind={o.kind} className="size-4" />
                 </span>
-                <span className="min-w-0">{o.label}</span>
+                <span className="min-w-0 flex-1">{o.label}</span>
+                {/* Chosen is said by a mark, not only by colour. */}
+                {on && (
+                  <span aria-hidden className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-fg text-surface">
+                    <Check className="size-3.5" strokeWidth={3} />
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       )}
 
-      {chosen && fields.length > 0 && (
+      {chosen && (
         <div className="flex flex-wrap items-center gap-2">
           {fields.map((f) =>
             f.kind === "bool" ? (
@@ -313,39 +386,47 @@ function DoorCard({
                   <Minus aria-hidden className="size-5" />
                   <span className="sr-only">One fewer signature</span>
                 </button>
-                <span className="min-w-10 text-center text-lg font-bold tabular-nums text-fg" aria-live="polite" aria-label={`${count} ${count === 1 ? "signature" : "signatures"}`}>
+                <span className="min-w-10 text-center text-lg font-bold tabular-nums text-fg" aria-live="polite">
                   {count}
+                  <span className="sr-only"> {count === 1 ? "signature" : "signatures"}</span>
                 </span>
                 <button type="button" className="walk-step border border-border" onClick={() => count < (f.max ?? 50) && setCount(count + 1)} aria-disabled={count >= (f.max ?? 50)}>
                   <Plus aria-hidden className="size-5" />
                   <span className="sr-only">One more signature</span>
                 </button>
-                <span className="text-sm font-medium text-fg">signatures</span>
+                <span aria-hidden className="text-sm font-medium text-fg">
+                  signatures
+                </span>
               </span>
             )
           )}
-          <button type="button" className="btn-primary min-h-11 w-full justify-center" onClick={() => commit(chosen)}>
-            Save
-          </button>
+          <div className="flex w-full gap-2">
+            <button type="button" className="btn-primary min-h-11 flex-1 justify-center" onClick={() => !quiet() && commit(chosen)}>
+              {held && held !== chosen ? `Change to ${outcomeLook(chosen).label}` : "Save"}
+            </button>
+            <button type="button" className="btn-ghost min-h-11" onClick={() => setChosen(null)}>
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
-      {saved && !chosen && (
+      {held && !chosen && (onNext || (held === "DONE" && record?.hasPoll)) && (
         <div className="flex flex-wrap items-center gap-2">
-          {saved === "DONE" && record?.hasPoll && (
+          {held === "DONE" && record?.hasPoll && (
             <button type="button" className="btn-secondary min-h-11" onClick={() => onList(stop.id)}>
               Ask the poll
             </button>
           )}
-          {hasNext && (
-            <button type="button" className="btn-primary ml-auto min-h-11" onClick={onNext}>
+          {onNext && (
+            <button type="button" className="btn-primary ml-auto min-h-11" onClick={() => !quiet() && onNext()}>
               Next door
               <ChevronRight aria-hidden className="btn-icon" />
             </button>
           )}
         </div>
       )}
-      {!record && isNext && <p className="text-hint">Record this door in the list.</p>}
+      {!record && <p className="text-hint">Record this door in the list.</p>}
     </div>
   );
 }

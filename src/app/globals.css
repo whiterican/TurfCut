@@ -3500,15 +3500,20 @@ body {
   z-index: 110;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   /* Under the phone's clock, which is white: the same dark strip, of the same height, as the rest of the app. */
   padding-top: var(--clock-strip);
   background: var(--shell-bg);
 }
-.walk-map[data-full] :is(.no-print, .no-print > div, .no-print > div > div) {
+.walk-map[data-full] > .no-print,
+.walk-map[data-full] > .no-print > div,
+.walk-map[data-full] > .no-print > div > div {
   height: 100%;
+  min-height: 0;
 }
 .walk-map[data-full] .turf-map {
   height: 100%;
+  min-height: 0;
   border: 0;
   border-radius: 0;
 }
@@ -3520,14 +3525,27 @@ body {
   /* Where the close button and the count end, measured from the map's own top edge. */
   --walk-under-top: calc(env(safe-area-inset-top) - var(--clock-strip) + 0.625rem + 2.75rem + 0.5rem);
 }
+/* Each also keeps clear of a notch at the side (a phone turned on its side) and of the card's rounded top, which
+   laps a little over the map's foot. */
 .walk-map[data-full] .maplibregl-ctrl-top-left {
   top: calc(var(--walk-under-top) - 0.625rem);
+  left: env(safe-area-inset-left);
 }
 .walk-map[data-full] .turf-map-tilt:not(.turf-map-me, .turf-map-all) {
   top: var(--walk-under-top);
+  right: calc(env(safe-area-inset-right) + 0.625rem);
 }
 .walk-map[data-full] .turf-map-all {
   top: calc(var(--walk-under-top) + 2.75rem + 0.5rem);
+  right: calc(env(safe-area-inset-right) + 0.625rem);
+}
+.walk-map[data-full] .turf-map-me {
+  bottom: 1.625rem;
+  left: calc(env(safe-area-inset-left) + 0.625rem);
+}
+.walk-map[data-full] .maplibregl-ctrl-bottom-right {
+  bottom: 1rem;
+  right: env(safe-area-inset-right);
 }
 .walk-top {
   position: absolute;
@@ -3619,6 +3637,15 @@ body {
   font-weight: 700;
   line-height: 1.1;
   text-align: left;
+  position: relative;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+/* A short screen: pinching zooms, so the zoom buttons give their room to the map. */
+@media (max-height: 40rem) {
+  .walk-map[data-full] .maplibregl-ctrl-top-left {
+    display: none;
+  }
 }
 .walk-chip {
   display: inline-flex;
@@ -3647,7 +3674,7 @@ html[data-walk-map] :is(.tabbar, .site-header) {
   }
   .walk-map[data-full] .walk-card {
     position: absolute;
-    bottom: 1.25rem;
+    bottom: calc(env(safe-area-inset-bottom) + 1.25rem);
     left: 50%;
     width: min(30rem, calc(100% - 2rem));
     margin: 0;
@@ -3660,8 +3687,34 @@ html[data-walk-map] :is(.tabbar, .site-header) {
 /* The map's column on the page (sticky on a wide screen, so a layer of its own): lifted over the list beside it
    while its map fills the screen. */
 .walk-host:has(.walk-map[data-full]) {
-  position: relative;
   z-index: 110;
+}
+@media (max-width: 63.99rem) {
+  .walk-host:has(.walk-map[data-full]) {
+    position: relative;
+  }
+}
+@media (min-width: 64rem) {
+  /* The floating card sits over the map there, so its buttons go back to the map's own foot. */
+  .walk-map[data-full] .turf-map-me {
+    bottom: 0.625rem;
+  }
+  .walk-map[data-full] .maplibregl-ctrl-bottom-right {
+    bottom: 0;
+  }
+}
+@media (forced-colors: active) {
+  .walk-count-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .walk-count-bar > span {
+    background: CanvasText;
+  }
+  .walk-outcome[aria-pressed="true"],
+  .walk-chip[aria-pressed="true"] {
+    border-color: Highlight;
+  }
 }
 
 /* While typing a message, the keyboard covers the tab bar: hide it and let

@@ -18,6 +18,8 @@ export interface MapPin {
   opens?: boolean;
   /** The one to go to next: drawn larger, with a dark ring. */
   next?: boolean;
+  /** A short mark drawn on the dot (a stop's number in its walkbook), so the dot can be matched to its row in the list. */
+  mark?: string;
 }
 
 /** Map colours follow the theme tokens (accent fill, link-coloured outline), read when drawing. */
@@ -253,6 +255,18 @@ export function TurfMap({
         // Dots sit flat to the screen and are drawn after the buildings, so a block in front never hides a door.
         m.addLayer({ id: "tc-corner", type: "circle", source: "tc-shapes", filter: ["has", "corner"], paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": STROKE, "circle-stroke-width": 2 } });
         m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", paint: { "circle-radius": ["case", ["==", ["get", "next"], true], 12, 8], "circle-color": ["get", "color"], "circle-stroke-color": ["case", ["==", ["get", "next"], true], INK, "#ffffff"], "circle-stroke-width": ["case", ["==", ["get", "next"], true], 3, 2] } });
+        // A stop's number on its dot. Only where the map's style brings letter shapes (the bare offline map has none);
+        // where dots crowd, numbers that would collide are left out and the next door's is placed first.
+        if (m.getStyle().glyphs) {
+          m.addLayer({
+            id: "tc-pin-marks",
+            type: "symbol",
+            source: "tc-pins",
+            filter: ["has", "mark"],
+            layout: { "text-field": ["get", "mark"], "text-font": ["Noto Sans Bold"], "text-size": ["case", ["==", ["get", "next"], true], 13, 10], "symbol-sort-key": ["case", ["==", ["get", "next"], true], 0, 1], "text-padding": 0 },
+            paint: { "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.45)", "text-halo-width": 0.75 },
+          });
+        }
         m.addLayer({ id: "tc-stage", type: "circle", source: "tc-shapes", filter: ["has", "stage"], paint: { "circle-radius": 9, "circle-color": FILL, "circle-stroke-color": INK, "circle-stroke-width": 3 } });
         // Every house as a block, under our outlines and dots (it goes in under the first outline layer, once fetched).
         void addHouses(m as unknown as HouseMap, styleLayers, "tc-line", () => !cancelled && map.current === m);
@@ -316,7 +330,7 @@ export function TurfMap({
   useEffect(() => {
     const source = ready ? (map.current?.getSource("tc-pins") as GeoJSONSource | undefined) : undefined;
     if (!source) return;
-    source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
+    source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next, ...(pin.mark ? { mark: pin.mark } : {}) }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
   }, [ready, pins]);
 
   // Tilted or flat, by the button on the map.

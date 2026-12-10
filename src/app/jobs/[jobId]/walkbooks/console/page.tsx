@@ -133,7 +133,7 @@ export default async function ConsolePage({ params, searchParams }: { params: Pr
           </div>
           {pins.length > 0 && (
             <div className="space-y-2 xl:sticky xl:top-4">
-              <WalkbookMap stops={pins} className="h-72 xl:h-[32rem]" />
+              <WalkbookMap stops={pins} numbered={false} className="h-72 xl:h-[32rem]" />
               {data.pinsTruncated && <p className="text-hint">Showing the first {pins.length} pinned stops. Filter to see the rest.</p>}
             </div>
           )}

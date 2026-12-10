@@ -6,9 +6,11 @@
  * either host.
  */
 
+import { MAP_INK } from "@/lib/map-brand";
 import type { ExpressionSpecification } from "maplibre-gl";
 
 /** Street map with every building as its own shape. */
+export { brandTransform as MAP_TRANSFORM } from "@/lib/map-brand";
 export const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 /** The tilted view: buildings stand up as blocks. Flat is straight down, north up. */
 export const MAP_TILT = { pitch: 55, bearing: -17 };
@@ -71,9 +73,7 @@ const HOUSE_TILE_FAILS = 4;
 const HOUSES_FROM = 14;
 /** Under this many metres a building is drawn as a house, with a roof. */
 const HOUSE_MAX = 12;
-const WALL = "#efe7d6";
-const ROOF = "#96705f";
-const BLOCK = "#d6d0c4";
+const { wall: WALL, roof: ROOF, block: BLOCK } = MAP_INK;
 /** A building's height in metres: what the data says, else 3.2 m a floor, else a house (a storey and its roof). */
 export const HOUSE_HEIGHT: ExpressionSpecification = ["coalesce", ["get", "height"], ["*", 3.2, ["coalesce", ["get", "num_floors"], 1.9]]];
 

@@ -3,7 +3,8 @@ import { apiWorker } from "@/lib/api-session";
 import { MAX_OUTCOME_BATCH, readSentOutcome, recordStopOutcomes, type SentOutcome } from "@/lib/stop-outcomes-data";
 
 /**
- * POST /api/walkbooks/outcomes { outcomes: [{ clientId, stopId, outcome, answers }] }
+ * POST /api/walkbooks/outcomes { outcomes: [{ clientId, stopId, outcome, answers, holding? }] }
+ * (`holding`: the hand-over of the book the phone was showing; see recordStopOutcome.)
  * A worker's phone sends the doors it saved (with signal or without), oldest
  * first, up to 25 at a time. Each comes back saved, duplicate (already saved:
  * drop it) or rejected (with the reason to show). A door missing from the

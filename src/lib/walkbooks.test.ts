@@ -486,13 +486,17 @@ describe("handing out the rest", () => {
     const plan = handOutPlan([b(1, null), b(2, "gone")], [h("e1"), h("e2"), h("e3")]);
     expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[1, "e1"]]);
   });
+  it("never plans a book whose addresses are deleted: there is nowhere to walk to", () => {
+    const plan = handOutPlan([{ ...b(1, null), addressesGone: true }, b(2, null), { ...b(3, null), addressesGone: false }], [h("e1"), h("e2"), h("e3")]);
+    expect(plan.map((p) => [p.book.number, p.to.engagementId])).toEqual([[2, "e1"], [3, "e2"]]);
+  });
   it("gives at most 50 a press, and the words say exactly what will happen", () => {
     const many = handOutPlan(Array.from({ length: 80 }, (_, i) => b(i + 1, null)), Array.from({ length: 80 }, (_, i) => h(`e${i}`)));
     expect(many).toHaveLength(HAND_OUT_AT_ONCE);
     const named = (n: number) => Array.from({ length: n }, (_, i) => ({ book: { number: i + 2 }, to: { name: `W${i}` } }));
     expect(handOutWords(named(1))).toBe("Book 2 goes to W0. You can take it back.");
     expect(handOutWords(named(2))).toBe("Books 2, 3 go, one each, to the first 2 hired workers who hold none, in the order they joined this job: 2 to W0; 3 to W1. You can take any of them back.");
-    expect(handOutWords(named(50))).toBe("50 books, the lowest numbers nobody holds (2 to 51), go one each to the first 50 hired workers who hold none, in the order they joined this job. You can take any of them back. Press again for any left.");
+    expect(handOutWords(named(50))).toBe("50 books, the lowest numbers nobody holds that still have addresses (2 to 51), go one each to the first 50 hired workers who hold none, in the order they joined this job. You can take any of them back. Press again for any left.");
     expect(handOutWords(named(7))).not.toMatch(/Press again/);
   });
   it("is empty when every book is held or nobody is free", () => {

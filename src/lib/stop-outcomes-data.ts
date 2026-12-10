@@ -14,7 +14,7 @@ import { db } from "@/lib/db";
 import { UUID_RE } from "@/lib/jobs";
 import { latestByStop, progressFromRecorded, validateOutcome, type OutcomeKind, type Progress, type StopState } from "@/lib/stop-outcomes";
 
-type Fail = { ok: false; reason: string; errors?: Record<string, string>; /** The stop isn't this worker's to record on (unknown, handed on, taken back): nothing to retry. */ gone?: true };
+type Fail = { ok: false; reason: string; errors?: Record<string, string>; /** The stop isn't this worker's to record on (unknown, handed on, taken back): nothing to retry. */ gone?: true; /** Theirs again, but under a later hand-over than the one the door was saved under. */ rehanded?: true };
 export type WorkerActor = { workerId: string; profileId: string };
 
 const lock = (tx: Prisma.TransactionClient, key: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
@@ -31,7 +31,12 @@ export async function recordStopOutcome(
   stopIdRaw: unknown,
   clientIdRaw: unknown,
   raw: Record<string, unknown>,
-  now = new Date()
+  now = new Date(),
+  /** `holding`: the hand-over of the book the phone was showing when the door was saved. When the book has been
+   *  taken back and handed out again since, the door is refused only if someone else recorded on that stop in
+   *  between: it must never land on top of their word. A book that came straight back to the same worker (staff took
+   *  it back to split it, say) keeps every door the phone had saved. */
+  opts: { holding?: string } = {}
 ): Promise<{ ok: true; walkbookId: string; jobId: string; repeated: boolean } | Fail> {
   const stopId = lower(stopIdRaw);
   const clientId = lower(clientIdRaw);
@@ -44,7 +49,7 @@ export async function recordStopOutcome(
     // A stop can move to another book (a split) between that read and this lock: then it isn't this book's any more.
     if ((await tx.walkbookStop.findUnique({ where: { id: stop.id }, select: { walkbookId: true } }))?.walkbookId !== stop.walkbookId) return { ok: false as const, reason: "Stop not found.", gone: true as const };
     // Who holds the book now: its newest assignment, and only if that is one of this worker's hired engagements.
-    const held = await tx.walkbookAssignment.findFirst({ where: { walkbookId: stop.walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } });
+    const held = await tx.walkbookAssignment.findFirst({ where: { walkbookId: stop.walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, engagementId: true } });
     const engagement = held?.engagementId
       ? await tx.engagement.findFirst({ where: { id: held.engagementId, workerId: actor.workerId, status: { in: [...HIRED] }, worker: { closedAt: null } }, select: { id: true } })
       : null;
@@ -53,6 +58,17 @@ export async function recordStopOutcome(
 
     const existing = await tx.stopOutcome.findUnique({ where: { id: clientId }, select: { stopId: true, engagementId: true } });
     if (existing) return existing.stopId === stop.id && existing.engagementId === engagement.id ? { ok: true as const, walkbookId: stop.walkbookId, jobId: stop.walkbook.jobId, repeated: true } : { ok: false as const, reason: "Something went wrong with that tap. Try again." };
+
+    // After the look for the same id: a door already saved under the earlier holding and sent again is still "saved".
+    const savedUnder = opts.holding ? lower(opts.holding) : null;
+    if (savedUnder && savedUnder !== held!.id) {
+      const stale = { ok: false as const, reason: "Stop not found.", gone: true as const, rehanded: true as const };
+      // Only a hand-over of their own counts (an id that isn't one, or is someone else's, is no claim to the door).
+      const earlier = UUID_RE.test(savedUnder) ? await tx.walkbookAssignment.findUnique({ where: { id: savedUnder }, select: { engagementId: true, createdAt: true } }) : null;
+      if (!earlier || earlier.engagementId !== engagement.id) return stale;
+      // Both times are the server's: the hand-over's row and the other person's outcome row.
+      if (await tx.stopOutcome.findFirst({ where: { stopId: stop.id, createdAt: { gt: earlier.createdAt }, engagementId: { not: engagement.id } }, select: { id: true } })) return stale;
+    }
 
     const v = validateOutcome(stop.walkbook.job.type, raw);
     if (!v.ok) return { ok: false as const, reason: v.reason, errors: v.errors };
@@ -89,14 +105,17 @@ export interface SentOutcome {
   stopId: string;
   outcome: string;
   answers: { talked_to?: boolean; left_literature?: boolean; signatures?: number };
+  /** The hand-over of the book the phone was showing (recordStopOutcome); absent from an older page. */
+  holding?: string;
 }
 /** At most this many doors in one request. */
 export const MAX_OUTCOME_BATCH = 25;
 
 /** Reads one door from a request body; null when it isn't in the expected shape (that door is then refused, by itself). */
 export function readSentOutcome(raw: unknown): SentOutcome | null {
-  const r = raw as { clientId?: unknown; stopId?: unknown; outcome?: unknown; answers?: unknown } | null;
+  const r = raw as { clientId?: unknown; stopId?: unknown; outcome?: unknown; answers?: unknown; holding?: unknown } | null;
   if (!r || typeof r.clientId !== "string" || typeof r.stopId !== "string" || typeof r.outcome !== "string") return null;
+  if (r.holding !== undefined && typeof r.holding !== "string") return null;
   const a = (r.answers ?? {}) as Record<string, unknown>;
   if (typeof a !== "object" || Array.isArray(a)) return null;
   const answers: SentOutcome["answers"] = {};
@@ -109,7 +128,7 @@ export function readSentOutcome(raw: unknown): SentOutcome | null {
       answers.signatures = a[k] as number;
     } else return null; // only the fields there are
   }
-  return { clientId: r.clientId, stopId: r.stopId, outcome: r.outcome, answers };
+  return { clientId: r.clientId, stopId: r.stopId, outcome: r.outcome, answers, ...(r.holding !== undefined ? { holding: r.holding } : {}) };
 }
 
 export type SentResult = { clientId: string; status: "saved" | "duplicate" | "rejected"; reason?: string; gone?: boolean };
@@ -130,8 +149,9 @@ export async function recordStopOutcomes(actor: WorkerActor, items: ReadonlyArra
     }
     try {
       // Each at the moment it is written (recordStopOutcome puts it strictly after the stop's newest row), so the phone's order holds.
-      const r = await recordStopOutcome(actor, it.stopId, it.clientId, { outcome: it.outcome, ...it.answers });
+      const r = await recordStopOutcome(actor, it.stopId, it.clientId, { outcome: it.outcome, ...it.answers }, new Date(), { holding: it.holding });
       if (r.ok) out.push({ clientId: it.clientId, status: r.repeated ? "duplicate" : "saved" });
+      else if (r.rehanded) out.push({ clientId: it.clientId, status: "rejected", reason: "Someone else recorded this door after you did, while they held this walkbook, so yours wasn't saved. Record it again if it still stands.", gone: true });
       else if (r.gone) out.push({ clientId: it.clientId, status: "rejected", reason: "This walkbook isn't yours any more, so this door wasn't saved.", gone: true });
       // A field's own message where there is one: "Fix the highlighted fields" points at nothing on a phone that has moved on.
       else out.push({ clientId: it.clientId, status: "rejected", reason: Object.values(r.errors ?? {})[0] ?? r.reason });

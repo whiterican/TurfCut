@@ -14,9 +14,9 @@ export type { StopView };
  * separate piece (WalkbookMap) so a page can lay them side by side on a wide
  * screen.
  */
-export function WalkbookStops({ stops, record }: { stops: StopView[]; record?: { userId: string; jobType: JobType; poll?: PollQuestionView[] } }) {
+export function WalkbookStops({ stops, record }: { stops: StopView[]; record?: { userId: string; jobType: JobType; poll?: PollQuestionView[]; /** This hand-over of the book to the worker (its id): sent with each door. */ holding?: string } }) {
   // The worker's own list records, with or without signal (a client component: it keeps unsent doors on the phone).
-  if (record) return <WorkerStops userId={record.userId} stops={stops} jobType={record.jobType} poll={record.poll} />;
+  if (record) return <WorkerStops userId={record.userId} stops={stops} jobType={record.jobType} poll={record.poll} holding={record.holding} />;
   return (
     <ol className="list-card walk-sheet divide-y divide-border">
       {stops.map((s) => (

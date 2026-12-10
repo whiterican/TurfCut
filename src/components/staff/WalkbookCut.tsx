@@ -21,22 +21,23 @@ function AreaMap({ points }: { points: Array<{ lat: number; lng: number }> }) {
 
 /** The cut before it is made: one small tile per walkbook with its doors, then the same in words. */
 function CutPreview({ sizes, tooBig, inArea }: { sizes: number[] | null; tooBig: boolean; inArea: boolean }) {
-  if (inArea) return <p className="text-hint">Sized from the doors inside your area, in walking order.</p>;
-  if (tooBig) return <p className="field-error">More than {MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.</p>;
-  if (!sizes?.length) return null;
-  const shown = sizes.slice(0, 10);
+  const shown = !inArea && !tooBig && sizes?.length ? sizes.slice(0, 10) : [];
+  const words = inArea ? "Sized from the doors inside your area, in walking order." : tooBig ? `More than ${MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.` : sizes?.length ? cutWords(sizes) : "";
   return (
     <div className="space-y-1.5">
-      <div aria-hidden className="flex flex-wrap gap-1.5">
-        {shown.map((n, i) => (
-          <span key={i} className="grid h-11 min-w-9 place-items-center rounded-[var(--radius-xs)] border border-border bg-surface-2 px-1.5 text-xs font-bold tabular-nums text-fg">
-            {n}
-          </span>
-        ))}
-        {sizes.length > shown.length && <span className="grid h-11 place-items-center px-1 text-xs font-semibold text-muted">+{(sizes.length - shown.length).toLocaleString("en-US")}</span>}
-      </div>
-      <p className="text-sm font-semibold text-fg" aria-live="polite">{cutWords(sizes)}</p>
-      <p className="text-hint">In walking order, street by street.</p>
+      {shown.length > 0 && (
+        <div aria-hidden className="flex flex-wrap gap-1.5">
+          {shown.map((n, i) => (
+            <span key={i} className="grid h-11 min-w-9 place-items-center rounded-[var(--radius-xs)] border border-border bg-surface-2 px-1.5 text-xs font-bold tabular-nums text-fg">
+              {n}
+            </span>
+          ))}
+          {sizes!.length > shown.length && <span className="grid h-11 place-items-center px-1 text-xs font-semibold text-muted">+{(sizes!.length - shown.length).toLocaleString("en-US")}</span>}
+        </div>
+      )}
+      {/* One line that is always on the page, so a screen reader hears it change (an inserted region often goes unread). */}
+      <p aria-live="polite" className={tooBig ? "field-error" : inArea ? "text-hint" : "text-sm font-semibold text-fg"}>{words}</p>
+      {shown.length > 0 && <p className="text-hint">In walking order, street by street.</p>}
     </div>
   );
 }

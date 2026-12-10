@@ -318,7 +318,7 @@ export async function handOutRest(actor: Staff, jobId: string, now = new Date(),
   const { from, to: upTo } = only;
   const offered = (n: number) => from === undefined || upTo === undefined || (n >= from && n <= upTo);
   // Held books all stay in (a worker holding an older book is not free); of the unheld, only the range is offered.
-  const plan = handOutPlan(data.books.filter((b) => b.holder || offered(b.number)), data.hired, Math.min(only.max ?? HAND_OUT_AT_ONCE, HAND_OUT_AT_ONCE));
+  const plan = handOutPlan(data.books.filter((b) => b.holder || offered(b.number)), data.hired, Math.max(1, Math.min(only.max ?? HAND_OUT_AT_ONCE, HAND_OUT_AT_ONCE)));
   let given = 0;
   let skipped = 0;
   for (const { book, to } of plan) {

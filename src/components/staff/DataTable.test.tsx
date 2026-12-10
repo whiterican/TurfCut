@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DataTable } from "./DataTable";
 import type { TableColumn, TableRow } from "@/lib/table";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const css = readFileSync(join(__dirname, "../../app/globals.css"), "utf8");
 
 const columns: TableColumn[] = [
   { key: "job", label: "Job", sortable: true },
@@ -24,9 +28,12 @@ describe("the staff data table", () => {
     expect(html.match(/class="data-table-sort/g)).toHaveLength(2);
   });
 
-  it("marks a count of nothing, and a value that is not there, so the figures that say something can stand out", () => {
+  it("marks a count of nothing and a value that is not there as two different things, never one flag", () => {
     const html = render();
-    expect(html.match(/data-zero=""/g)).toHaveLength(2); // the 0 and the "—"; the 4 and the text cell are not
+    expect(html.match(/data-zero=""/g)).toHaveLength(1); // the 0: a count of nothing
+    expect(html.match(/data-blank=""/g)).toHaveLength(1); // the "—": no figure (not shared, or not measured), which is not zero
+    expect(html).toMatch(/data-label="Applied" data-blank=""/);
+    expect(html).not.toMatch(/data-zero="" data-blank=""/); // no cell carries both
     expect(html).toMatch(/<td role="cell" data-label="Applied" class="num">/);
   });
 
@@ -69,5 +76,13 @@ describe("the staff data table", () => {
     expect(html).not.toMatch(/justify-center/);
     const none = render({ rows: [], empty: { title: "No open jobs", actions: undefined } });
     expect(none).not.toMatch(/justify-center/);
+  });
+
+  it("on a phone the sort strip exists only for a table that has something to sort by", () => {
+    // The strip's "Sort by" label is drawn only for a header row with a sort button...
+    expect(css).toMatch(/\.data-table-stack thead tr:has\(\.data-table-sort\)::before \{\s*content: "Sort by";/);
+    expect(css).not.toMatch(/\.data-table-stack thead tr::before/);
+    // ...and a stacked table with none (the statement) hides its header band, which stays for assistive tech.
+    expect(css).toMatch(/\.data-table-stack thead:not\(:has\(\.data-table-sort\)\) \{\s*@apply sr-only;/);
   });
 });

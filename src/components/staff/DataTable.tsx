@@ -105,8 +105,7 @@ export function DataTable({
           </tr>
         </thead>
         <tbody role="rowgroup">
-          {
-            shown.flatMap((r, ri) => [
+          {shown.flatMap((r, ri) => [
               ...(ri === withheldFrom
                 ? [
                     <tr key="__withheld" role="row" className="data-table-group">
@@ -132,13 +131,13 @@ export function DataTable({
                   return i === 0 ? (
                     <th key={c.key} role="rowheader" scope="row" className={c.numeric ? "num" : undefined}>{content}</th>
                   ) : (
-                    // A count of nothing recedes (data-zero), so the figures that say something stand out.
-                    <td key={c.key} role="cell" data-label={c.label} data-zero={cell?.sort === 0 || cell?.sort === null ? "" : undefined} className={c.numeric ? "num" : undefined}>{content}</td>
+                    // A count of nothing (data-zero) and a value that is not there (data-blank: not shared, or not measured) are
+                    // different things and never one flag: a styled table may let both recede, but never reads one as the other.
+                    <td key={c.key} role="cell" data-label={c.label} data-zero={cell?.sort === 0 ? "" : undefined} data-blank={cell?.sort === null ? "" : undefined} className={c.numeric ? "num" : undefined}>{content}</td>
                   );
                 })}
               </tr>,
-            ])
-          }
+            ])}
         </tbody>
       </table>
     </div>

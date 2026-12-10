@@ -2049,11 +2049,11 @@ body {
     @apply font-semibold;
   }
   /* 64% of the text colour: 4.9:1 on the lightest card in the light theme and 5.7:1 in the dark (AA for small text). */
-  .data-table-figures tbody td[data-zero] {
+  .data-table-figures tbody td:is([data-zero], [data-blank]) {
     @apply font-medium;
     color: color-mix(in srgb, var(--fg) 64%, transparent);
   }
-  .sun .data-table-figures tbody td[data-zero] {
+  .sun .data-table-figures tbody td:is([data-zero], [data-blank]) {
     color: var(--fg);
   }
   .data-table-figures .link {
@@ -2146,7 +2146,7 @@ body {
     .data-table-stack thead tr::-webkit-scrollbar {
       display: none;
     }
-    .data-table-stack thead tr::before {
+    .data-table-stack thead tr:has(.data-table-sort)::before {
       content: "Sort by";
       content: "Sort by" / "";
       @apply shrink-0 pe-1 text-xs font-semibold text-subtle;
@@ -2156,6 +2156,11 @@ body {
       background: transparent;
     }
     .data-table-stack thead th:not(:has(.data-table-sort)) {
+      @apply sr-only;
+    }
+    /* A stacked table with nothing to sort by (the statement) has no strip at all: its header stays in the
+       accessibility tree for the cells, and nothing is drawn. */
+    .data-table-stack thead:not(:has(.data-table-sort)) {
       @apply sr-only;
     }
     .data-table-stack .data-table-sort {
@@ -2222,7 +2227,7 @@ body {
     .data-table-figures tbody td.num {
       @apply text-xl leading-none font-bold;
     }
-    .data-table-figures tbody td[data-zero] {
+    .data-table-figures tbody td:is([data-zero], [data-blank]) {
       @apply font-semibold;
     }
     .data-table-figures tbody td[data-label]::before {

@@ -10,7 +10,6 @@ import { auditPollRead, loadPollResults, loadPollSetup, loadStopPollHistory } fr
 import { PollResults, StopPollPanel } from "@/components/stops/PollConsole";
 import { WorkspacePage } from "@/components/layout/Page";
 import { Masthead } from "@/components/Masthead";
-import { OutcomeLegend } from "@/components/stops/Outcomes";
 import { ConsoleTable, FilterChips, Pager, StopInspector, WorkerTable } from "@/components/stops/ConsoleParts";
 import { WalkbookMap } from "@/components/WalkbookStops";
 import type { StopView } from "@/components/stops/StopLine";
@@ -98,7 +97,7 @@ export default async function ConsolePage({ params, searchParams }: { params: Pr
             </Link>
           )}
         </form>
-        <OutcomeLegend />
+        {/* No legend here: the chips above already pair each colour with its name. */}
       </section>
 
       <section className="section">

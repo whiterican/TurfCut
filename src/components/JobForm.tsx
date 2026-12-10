@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 import { autosaveDraft, forgetDraftCopies, saveJob, type JobFormState } from "@/app/jobs/actions";
-import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, JOB_TYPES, PAID_METHODS, validateJob, type JobType } from "@/lib/jobs";
+import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, isVolunteer, JOB_TYPES, PAID_METHODS, validateJob, type JobType } from "@/lib/jobs";
 import { PLANNED_CATEGORIES } from "@/lib/job-categories";
 import { BUILDER_STEPS, errorsForStep, firstStepWithErrors, isLiveEdit, REVIEW_STEP, saveLabel, stepBlurb, stepOfField } from "@/lib/job-builder";
 import { LAUNCH_MODES, readLaunch, validateLaunch } from "@/lib/job-launch";
@@ -62,12 +62,15 @@ export function JobForm({
   autosave: autosaveOn = !jobId,
   defaults = {},
   jurisdictions,
+  volunteeringLive = false,
 }: {
   jobId?: string;
   /** Save progress as a draft as the organizer goes (P0 3): a new job, or an existing draft; never a live job. */
   autosave?: boolean;
   defaults?: Record<string, unknown>;
   jurisdictions: JurisdictionOption[];
+  /** The server's volunteer switch (lib/jobs volunteeringLive), which the browser can't read. The server decides either way. */
+  volunteeringLive?: boolean;
 }) {
   const [state, action, pending] = useActionState(saveJob, initial);
   const pendingRef = useRef(pending);
@@ -142,6 +145,11 @@ export function JobForm({
   const d = (k: string, fallback = "") => (typeof defaults[k] === "string" ? (defaults[k] as string) : fallback);
   // The work type and the campaign category, kept here only to say how workers will see the job: the fields themselves stay uncontrolled.
   const [kind, setKind] = useState(d("type", "PETITION"));
+  const [method, setMethod] = useState(d("compensationMethod", "HOURLY"));
+  const unpaid = isVolunteer(method);
+  // "Volunteer (unpaid)" is offered while the switch is on, and on a job already stored as one, so saving it never
+  // quietly turns it into an hourly job (docs/product/VOLUNTEERS.md, slice 2).
+  const volunteering = volunteeringLive || isVolunteer(d("compensationMethod"));
   const [category, setCategory] = useState(d("campaignType"));
   const modes = Array.isArray(defaults.hiringModes) ? (defaults.hiringModes as string[]) : ["application"];
   // The stored launch, read back from the builder's own fields (one parser: validateLaunch).
@@ -258,7 +266,7 @@ export function JobForm({
     if (!form.current) return;
     if (n > step) {
       // Every step on the way has to pass; the first that doesn't is shown.
-      const r = validateJob(read());
+      const r = validateJob(read(), { volunteering: volunteeringLive });
       const stop = r.ok ? null : [...Array(n - step).keys()].map((i) => step + i).find((i) => Object.keys(errorsForStep(r.errors, i)).length) ?? null;
       // The steps checked drop their old problems (the stop step's are replaced by fresh ones); later steps keep theirs.
       const keep = (k: string) => {
@@ -486,18 +494,23 @@ export function JobForm({
       <fieldset hidden={show(2)} className="grid gap-3 sm:grid-cols-3">
         <legend className="sr-only">Pay and hiring</legend>
         <label className="space-y-1.5">
-          <span className="label">Paid</span>
-          <select name="compensationMethod" className="field" defaultValue={d("compensationMethod", "HOURLY")} {...describe("compensationMethod")}>
-            {/* The paid methods only, for now: posting a volunteer job comes with its own step in the builder (docs/product/VOLUNTEERS.md, slice 2). */}
-            {PAID_METHODS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          <span className="label">Pay</span>
+          <select name="compensationMethod" className="field" defaultValue={d("compensationMethod", "HOURLY")} onChange={(e) => setMethod(e.target.value)} {...describe("compensationMethod")}>
+            {(volunteering ? COMPENSATION_METHODS : PAID_METHODS).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
           {err("compensationMethod")}
         </label>
-        <label className="space-y-1.5">
+        {/* A volunteer job has no rate: the field goes, and nothing is sent (the server refuses a rate on one). */}
+        <label className="space-y-1.5" hidden={unpaid}>
           <span className="label">Gross rate ($)</span>
-          <input name="payRate" inputMode="decimal" className="field" required defaultValue={d("payRate")} placeholder="25.00" {...describe("payRate")} />
+          <input name="payRate" inputMode="decimal" className="field" required={!unpaid} disabled={unpaid} defaultValue={d("payRate")} placeholder="25.00" {...describe("payRate")} />
           {err("payRate")}
         </label>
+        {unpaid && (
+          <p className="text-hint sm:col-span-1">
+            Nobody is paid on a volunteer job, and it says so everywhere it shows. Door-to-door canvass only, and it publishes only where Turfcut has cleared volunteers for that state.
+          </p>
+        )}
         <label className="space-y-1.5">
           <span className="label">Headcount</span>
           <input name="headcount" inputMode="numeric" className="field" required defaultValue={d("headcount")} {...describe("headcount")} />
@@ -692,7 +705,7 @@ function Review({ raw, jurisdictions, goTo, live }: { raw: Record<string, unknow
     { step: 1, label: "Dates", value: `${s("startsAt") || "—"} to ${s("endsAt") || "—"}` },
     { step: 1, label: "Where", value: [s("city"), s("state")].filter(Boolean).join(", ") || "—" },
     { step: 1, label: "How each day starts", value: launchText },
-    { step: 2, label: "Pay", value: `$${s("payRate") || "—"} ${labelOf(COMPENSATION_METHODS, s("compensationMethod")).toLowerCase() || "—"}` },
+    { step: 2, label: "Pay", value: isVolunteer(s("compensationMethod")) ? "Volunteer (unpaid)" : `$${s("payRate") || "—"} ${labelOf(COMPENSATION_METHODS, s("compensationMethod")).toLowerCase() || "—"}` },
     { step: 2, label: "Headcount", value: s("headcount") || "—" },
     { step: 2, label: "Hiring", value: list("hiringModes").map((m) => labelOf(HIRING_MODES, m)).join(", ") || "—" },
     { step: 2, label: "Cancellation notice", value: `${s("cancellationNoticeHours") || "24"} hours` },

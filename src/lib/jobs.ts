@@ -170,8 +170,9 @@ function list(raw: Record<string, unknown>, k: string): string[] | null {
  * repeated keys as arrays (see formToObject). Issue positions arrive as
  * `issue_<key>` = "support" | "oppose" | "".
  */
-export function validateJob(raw: Record<string, unknown>): Validated<JobInput> {
-  const { errors, value } = parseJob(raw);
+/** `volunteering`: the browser's copy of the server's switch, which it can't read. The server never passes it. */
+export function validateJob(raw: Record<string, unknown>, opts: { volunteering?: boolean } = {}): Validated<JobInput> {
+  const { errors, value } = parseJob(raw, opts);
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 }
 
@@ -233,7 +234,7 @@ export function validateDraft(raw: Record<string, unknown>): { ok: true; draft: 
  * is only ever used through validateJob (all or nothing) or validateDraft
  * (which leaves such fields out).
  */
-function parseJob(raw: Record<string, unknown>): { errors: Record<string, string>; value: JobInput } {
+function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean } = {}): { errors: Record<string, string>; value: JobInput } {
   const errors: Record<string, string> = {};
   const need = (k: string, label: string, max: number) => {
     const v = text(raw, k);
@@ -276,7 +277,7 @@ function parseJob(raw: Record<string, unknown>): { errors: Record<string, string
     // circulation has its own state rules and is not offered.
     payRateCents = null;
     if (rate !== "" && Number(rate) !== 0) errors.payRate = "A volunteer job has no pay rate. Leave it empty.";
-    if (!volunteeringLive()) errors.compensationMethod = VOLUNTEERING_NOT_YET;
+    if (!(opts.volunteering ?? volunteeringLive())) errors.compensationMethod = VOLUNTEERING_NOT_YET;
     else if (type === "PETITION") errors.compensationMethod = "Volunteer jobs are door-to-door canvassing only for now.";
   } else if (!/^\d+(\.\d{1,2})?$/.test(rate) || Number(rate) <= 0 || Number(rate) > 10_000) {
     errors.payRate = "Enter the gross rate in dollars, e.g. 25 or 25.50.";
@@ -1013,6 +1014,8 @@ export interface FeedFilters {
   noCredentials?: boolean;
   /** Words to find in a job's title or its organization's name (#111, screen 2). */
   q?: string;
+  /** Volunteer opportunities only, or paid jobs only (docs/product/VOLUNTEERS.md, slice 2). */
+  pay?: "volunteer" | "paid";
 }
 
 /** The longest search the feed accepts; longer is cut, never refused. */
@@ -1037,5 +1040,7 @@ export function parseFeedFilters(p: URLSearchParams, now = new Date()): FeedFilt
   // (The LIKE wildcards % and _ would match everything; nobody searches for them, so they go.)
   const q = (p.get("q") ?? "").replace(/[%_]/g, "").replace(/\s+/g, " ").trim().slice(0, FEED_QUERY_MAX);
   if (q) f.q = q;
+  const pay = p.get("pay");
+  if (pay === "volunteer" || pay === "paid") f.pay = pay;
   return f;
 }

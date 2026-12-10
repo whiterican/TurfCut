@@ -277,6 +277,7 @@ export async function loadFeed(workerId: string | null, f: FeedFilters = {}) {
       // The category the campaign itself disclosed, read from the stored disclosure (never inferred).
       ...(f.campaign ? { campaignDisclosure: { path: ["campaignType"], equals: f.campaign } } : {}),
       ...(f.minRateCents ? { payRateCents: { gte: f.minRateCents } } : {}),
+      ...(f.pay === "volunteer" ? { compensationMethod: "VOLUNTEER" as const } : f.pay === "paid" ? { compensationMethod: { not: "VOLUNTEER" as const } } : {}),
       ...(f.startsBefore ? { startsAt: { lte: f.startsBefore } } : {}),
     },
     include: { org: { select: { name: true, approved: true } }, jurisdiction: true },

@@ -1998,6 +1998,21 @@ body {
     background: var(--tab-active-bg);
     color: var(--tab-active-fg);
   }
+  /* A job's workspace (HiringTabs): four places, so tighter on a phone; a count sits beside its name, quieter, and
+     on the current segment it takes the segment's own colour. A very narrow phone scrolls the track, not the page. */
+  .segmented-nav {
+    @apply overflow-x-auto;
+    scrollbar-width: none;
+  }
+  .segmented-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .segmented-nav > a {
+    @apply shrink-0 gap-1.5 px-2.5 whitespace-nowrap sm:px-4;
+  }
+  .segmented-count {
+    @apply text-xs font-semibold tabular-nums opacity-70;
+  }
   /* ---- Staff components (C1) ------------------------------------------ */
   .data-table-wrap {
     @apply max-h-[70vh] overflow-auto rounded-[var(--radius-card)] border border-border;

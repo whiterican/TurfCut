@@ -14,9 +14,9 @@ import { Masthead } from "@/components/staff/Masthead";
 import { DataTable } from "@/components/staff/DataTable";
 import { BulkApplicantActions } from "@/components/BulkApplicantActions";
 import { HiringTabs } from "@/components/staff/HiringTabs";
+import { BackLink } from "@/components/staff/BackLink";
 import { hiringCounts } from "@/lib/invitations-data";
 import { EmptyState } from "@/components/EmptyState";
-import { ChevronLeft } from "lucide-react";
 import { ListDetailPage } from "@/components/layout/Page";
 import { applicantForInspector } from "@/lib/applicant-view-data";
 import { ApplicantInspector } from "@/components/inspector/ApplicantInspector";
@@ -90,13 +90,10 @@ export default async function ApplicantsPage({
         inspector={inspector}
         head={
         <Masthead
-          eyebrow="Applicants"
+          back={<BackLink href="/hiring">Pipeline</BackLink>}
           title={job.title}
           meta={`${all.length} ${all.length === 1 ? "applicant" : "applicants"} · ${toDecide} to decide · ${offers} ${offers === 1 ? "offer" : "offers"} out${job.headcount !== null ? ` · ${job.headcount} spots` : ""}`}
-        >
-          <Link href="/hiring" className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Pipeline</Link>
-          <Link href={`/jobs/${job.id}`} className="btn-secondary btn-sm">Job page</Link>
-        </Masthead>
+        />
         }
       >
         <InspectorSelect rowHref={`/hiring/${job.id}/people`} />

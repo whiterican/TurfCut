@@ -14,6 +14,8 @@ import { fieldsFor, OUTCOMES, outcomeLook, type OutcomeKind } from "@/lib/stop-o
 import type { JobType } from "@/lib/jobs";
 
 const NONE: OutboxEntry[] = [];
+/** The clock, read only when something is tapped. */
+const clock = () => Date.now();
 
 /** What the full-screen map needs to record a door itself. Without it the map only shows. */
 export interface WalkRecord {
@@ -289,9 +291,9 @@ function DoorCard({
   // that changes it, Save and Next door don't answer, and a double tap never does two things.
   const quietUntil = useRef(0);
   const hush = () => {
-    quietUntil.current = Date.now() + DOOR_SETTLE_MS;
+    quietUntil.current = clock() + DOOR_SETTLE_MS;
   };
-  const quiet = () => Date.now() < quietUntil.current;
+  const quiet = () => clock() < quietUntil.current;
 
   const commit = (outcome: OutcomeKind) => {
     if (!record) return;

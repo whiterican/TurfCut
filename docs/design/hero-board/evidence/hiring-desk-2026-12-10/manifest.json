@@ -1,0 +1,32 @@
+{
+  "base": "414084083fdd85643cff2bcd5c052a76aaea9b95",
+  "schemaBlob": "d46c59764605788f384a6c9244114c6138202011",
+  "browser": "Chromium with the real app components and synthetic fixture",
+  "widths": [
+    320,
+    390,
+    1440
+  ],
+  "themes": [
+    "light",
+    "dark",
+    "sun"
+  ],
+  "passed": [
+    "responsive photo and review panel",
+    "shell gradient tokens",
+    "floating mobile dock",
+    "no horizontal overflow",
+    "distinct applicant, offer, and invite links",
+    "empty Hiring",
+    "signed-out Hiring redirects to login",
+    "published priority reason and start date",
+    "zero-count queues are not links",
+    "pipeline comparison at all widths and sortable columns on desktop"
+  ],
+  "notTested": [
+    "authenticated production data",
+    "physical iOS Safari"
+  ],
+  "sourceBlob": "650f6fc8b60855705879d64ffd3a6972ec3024dc"
+}

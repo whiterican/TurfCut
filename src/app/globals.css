@@ -2000,7 +2000,7 @@ body {
   }
   /* ---- Staff components (C1) ------------------------------------------ */
   .data-table-wrap {
-    @apply max-h-[70vh] overflow-auto rounded-[var(--radius-inner)] border border-border;
+    @apply max-h-[70vh] overflow-auto rounded-[var(--radius-card)] border border-border;
     background: var(--card-sheen), var(--card-bg);
     box-shadow: var(--card-edge), var(--shadow-depth);
   }
@@ -2008,9 +2008,13 @@ body {
     @apply w-full border-collapse text-sm;
   }
   .data-table thead th {
-    @apply sticky top-0 z-10 border-b px-3 py-2 text-left font-condensed text-xs font-semibold tracking-[0.1em] whitespace-nowrap text-muted uppercase;
+    @apply sticky top-0 z-10 border-b px-3 py-2.5 text-left text-xs font-semibold whitespace-nowrap text-muted;
     background: var(--surface-2);
     border-color: var(--border);
+  }
+  /* The column the rows are sorted by reads as the current one. */
+  .data-table thead th:is([aria-sort="ascending"], [aria-sort="descending"]) {
+    @apply text-fg;
   }
   .data-table tbody th,
   .data-table td {
@@ -2029,6 +2033,39 @@ body {
   .data-table .num,
   .data-table th.text-right {
     @apply text-right whitespace-nowrap tabular-nums;
+  }
+  /* A table of one name and its counts (DataTable `figures`, the pipeline): the count columns hug their figures and the
+     name takes the rest, so the eye travels a hand's width, not the page's. The name is a link in the text colour with a
+     thin rule (green only on hover); a count of nothing recedes so the ones that say something stand out. */
+  .data-table-figures tbody th {
+    @apply min-w-56;
+  }
+  @media (width >= 40rem) {
+    .data-table-figures :is(thead th.text-right, tbody td.num) {
+      @apply w-px min-w-24 pl-6;
+    }
+  }
+  .data-table-figures tbody td.num {
+    @apply font-semibold;
+  }
+  /* 64% of the text colour: 4.9:1 on the lightest card in the light theme and 5.7:1 in the dark (AA for small text). */
+  .data-table-figures tbody td[data-zero] {
+    @apply font-medium;
+    color: color-mix(in srgb, var(--fg) 64%, transparent);
+  }
+  .sun .data-table-figures tbody td[data-zero] {
+    color: var(--fg);
+  }
+  .data-table-figures .link {
+    @apply decoration-1 underline-offset-[3px];
+  }
+  .data-table-figures tbody th .link {
+    @apply text-fg;
+    text-decoration-color: color-mix(in srgb, var(--fg) 35%, transparent);
+  }
+  .data-table-figures tbody th .link:hover {
+    color: var(--link);
+    text-decoration-color: currentColor;
   }
   /* A statement's ledger (#116 review): the subtotal row stands apart; the Worker column fits an ordinary name. */
   .statement-lines .statement-subtotal > * {
@@ -2088,20 +2125,50 @@ body {
   /* A stacked table (DataTable `stack`) below the small width: the sort controls wrap
      as a row of buttons, each row is a block led by its name, every figure named. */
   @media (width < 40rem) {
-    /* Stacked rows read down the page, not in a box that scrolls inside it. */
+    /* Stacked rows read down the page, not in a box that scrolls inside it. Clip, not visible: nothing inside may poke
+       past the rounded corners, and clip makes no scroll box. */
     .data-table-wrap:has(> .data-table-stack) {
-      @apply max-h-none overflow-visible;
+      @apply max-h-none;
+      overflow: hidden;
+      overflow: clip;
     }
     .data-table-stack,
     .data-table-stack :is(thead, tbody, tr, th, td) {
       display: block;
     }
+    /* One strip, one line: "Sort by" and a chip per sortable column; one tap sorts, a second flips it. A column
+       that cannot sort has no chip (its name stays in the accessibility tree for its cells). */
     .data-table-stack thead tr {
-      @apply flex flex-wrap gap-x-1 border-b border-border px-1 py-1;
-      background: var(--surface-2);
+      @apply flex items-center gap-2 overflow-x-auto border-b border-border px-3 py-2;
+      background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+      scrollbar-width: none;
+    }
+    .data-table-stack thead tr::-webkit-scrollbar {
+      display: none;
+    }
+    .data-table-stack thead tr::before {
+      content: "Sort by";
+      content: "Sort by" / "";
+      @apply shrink-0 pe-1 text-xs font-semibold text-subtle;
     }
     .data-table-stack thead th {
-      @apply static border-0 px-2 py-1;
+      @apply static shrink-0 border-0 p-0 text-sm;
+      background: transparent;
+    }
+    .data-table-stack thead th:not(:has(.data-table-sort)) {
+      @apply sr-only;
+    }
+    .data-table-stack .data-table-sort {
+      @apply m-0 min-h-11 flex-row rounded-full border px-3.5 text-sm text-muted;
+      border-color: var(--border-strong);
+    }
+    .data-table-stack thead th:is([aria-sort="ascending"], [aria-sort="descending"]) .data-table-sort {
+      @apply border-transparent;
+      background: var(--tab-active-bg);
+      color: var(--tab-active-fg);
+    }
+    .data-table-stack .data-table-sort-icon.is-idle {
+      @apply hidden;
     }
     /* The empty Select header leaves the row of sort buttons but stays in the
        accessibility tree, so every cell keeps its column header. */
@@ -2140,6 +2207,31 @@ body {
       /* Shown, not read: the cell's column header already names it to assistive tech. */
       content: attr(data-label) / "";
       @apply text-left text-muted;
+    }
+    /* `figures`: the name, then the counts three across, each figure over its name. A linked figure's whole cell is
+       the target (44px is the floor on a phone). */
+    .data-table-figures tbody tr {
+      @apply grid grid-cols-3 gap-x-3 gap-y-4 px-4 py-4;
+    }
+    .data-table-figures tbody th[scope="row"] {
+      @apply col-span-3 mb-0 text-base leading-snug;
+    }
+    .data-table-figures tbody td[data-label] {
+      @apply relative flex-col-reverse items-start justify-end gap-1 py-0 text-left;
+    }
+    .data-table-figures tbody td.num {
+      @apply text-xl leading-none font-bold;
+    }
+    .data-table-figures tbody td[data-zero] {
+      @apply font-semibold;
+    }
+    .data-table-figures tbody td[data-label]::before {
+      @apply text-xs font-semibold;
+    }
+    .data-table-figures tbody td[data-label] a::after {
+      content: "";
+      position: absolute;
+      inset: -0.5rem -0.5rem -0.375rem;
     }
   }
   /* A share drawn under a figure (lib/table `bar`): grows from the left when the table appears. */
@@ -2225,6 +2317,15 @@ body {
   }
   .data-table-sort {
     @apply -mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 font-semibold hover:text-fg;
+  }
+  .data-table-sort-num {
+    @apply flex-row-reverse;
+  }
+  .data-table-sort-icon.is-idle {
+    @apply opacity-40;
+  }
+  .data-table-sort:hover .data-table-sort-icon.is-idle {
+    @apply opacity-80;
   }
   /* Figures wrap two to a row on a phone and at least 10rem wide above it; a straggler stretches across the rest of its row, so no slot is ever an empty border-coloured block. */
   /* The organizer overview (#111, screen 10): three white tiles, then the map beside its key and the needs counts. */

@@ -104,7 +104,7 @@ export default async function MatchesPage({
           <DataTable
             stack
             caption={`Matches for ${job.title}`}
-            empty="Nobody matches yet. Workers appear here when they choose to be found for this kind of work nearby."
+            empty={{ art: "applicants", title: "Nobody matches yet", body: "Workers appear here when they choose to be found for this kind of work nearby." }}
             initialSort={{ key: "distance", dir: "asc" }}
             columns={[
               { key: "who", label: "Worker", sortable: true },

@@ -7,7 +7,10 @@ import {
   MAX_SOURCE_DATA_BYTES,
   MAX_VALUE_CHARS,
   bookName,
+  bookSizes,
   cutBooks,
+  cutWords,
+  readCutPlan,
   mapColumns,
   MAX_ROWS,
   parseCsv,
@@ -393,6 +396,45 @@ describe("walking order and cutting", () => {
   });
   it("puts same-number addresses in order", () => {
     expect(walkOrder([a("1", "12B Main St"), a("2", "12A Main St")]).map((x) => x.id)).toEqual(["2", "1"]);
+  });
+  it("sizes a cut evenly, by doors or by number of walkbooks", () => {
+    // By doors: as few books as stay at or under the number asked, and no stub at the end (125 by 60 was 60, 60, 5).
+    expect(bookSizes(125, { by: "doors", doors: 60 })).toEqual([42, 42, 41]);
+    expect(bookSizes(120, { by: "doors", doors: 60 })).toEqual([60, 60]);
+    expect(bookSizes(5, { by: "doors", doors: 60 })).toEqual([5]);
+    // By books: that many, a door apart at most; fewer doors than books gives one door each.
+    expect(bookSizes(144, { by: "books", books: 7 })).toEqual([21, 21, 21, 21, 20, 20, 20]);
+    expect(bookSizes(3, { by: "books", books: 7 })).toEqual([1, 1, 1]);
+    expect(bookSizes(0, { by: "books", books: 7 })).toEqual([]);
+    // Never a book past the limit: asked for too few books, the answer is no plan.
+    expect(bookSizes(1001, { by: "books", books: 2 })).toBeNull();
+    expect(bookSizes(1000, { by: "books", books: 2 })).toEqual([500, 500]);
+    for (const [total, plan] of [[997, { by: "doors", doors: 37 }], [10_000, { by: "books", books: 33 }]] as const) {
+      const sizes = bookSizes(total, plan)!;
+      expect(sizes.reduce((x, y) => x + y, 0)).toBe(total);
+      expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+      if (plan.by === "doors") expect(Math.max(...sizes)).toBeLessThanOrEqual(plan.doors);
+    }
+  });
+  it("says a cut's plan in a few words", () => {
+    expect(cutWords([21, 21, 20])).toBe("3 walkbooks · 20–21 doors each");
+    expect(cutWords([60, 60])).toBe("2 walkbooks · 60 doors each");
+    expect(cutWords([5])).toBe("1 walkbook · 5 doors");
+    expect(cutWords([1, 1])).toBe("2 walkbooks · 1 door each");
+    expect(cutWords([])).toBe("");
+  });
+  it("cuts to given sizes, and refuses sizes that do not add up", () => {
+    const stops = ["1 Ash St", "3 Ash St", "1 Elm St", "3 Elm St", "5 Elm St"].map((l, i) => a(String(i), l));
+    expect(cutBooks(stops, [3, 2], 1).map((b) => b.stops.length)).toEqual([3, 2]);
+    expect(() => cutBooks(stops, [3, 3], 1)).toThrow();
+    expect(() => cutBooks(stops, [5, 0], 1)).toThrow();
+  });
+  it("reads how a cut is sized", () => {
+    expect(readCutPlan("books", "60", "7")).toEqual({ ok: true, plan: { by: "books", books: 7 } });
+    expect(readCutPlan("", "60", "7")).toEqual({ ok: true, plan: { by: "doors", doors: 60 } });
+    expect(readCutPlan(undefined, "60", undefined)).toEqual({ ok: true, plan: { by: "doors", doors: 60 } });
+    for (const bad of ["0", "501", "2.5", "", "x"]) expect(readCutPlan("books", "60", bad)).toMatchObject({ ok: false, field: "bookCount" });
+    expect(readCutPlan("doors", "0", "7")).toMatchObject({ ok: false, field: "stopsPerBook" });
   });
   it("refuses a book size that would never finish", () => {
     expect(() => cutBooks([a("1", "1 A St")], 0, 1)).toThrow();

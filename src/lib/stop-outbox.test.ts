@@ -30,6 +30,11 @@ describe("the phone's list of doors waiting to be sent", () => {
     q.enqueue("user-2", door(9));
     expect(q.unsentStops(U)).toBe(1);
     expect(Object.keys(JSON.parse(store.get("turfcut-stops:user-1")!)[0]).sort()).toEqual(["answers", "at", "clientId", "outcome", "stopId"]);
+    // The hand-over the page was showing is kept with the door, as text; anything else there is not a door.
+    q.enqueue("user-3", { ...door(4), holding: "h-1" });
+    expect(q.entries("user-3")[0].holding).toBe("h-1");
+    store.set("turfcut-stops:user-4", JSON.stringify([{ ...door(5), holding: 7 }]));
+    expect(q.entries("user-4")).toEqual([]);
     vi.resetModules();
     q = await import("./stop-outbox");
     expect(q.entries(U).map((e) => e.clientId)).toEqual(["c1"]);

@@ -57,7 +57,7 @@ export default async function MyWalkbooksPage() {
                     </div>
                   )}
                   <div className="lg:order-1">
-                    <WalkbookStops stops={b.stops} record={{ userId, jobType: b.job.type, poll: b.poll }} />
+                    <WalkbookStops stops={b.stops} record={{ userId, jobType: b.job.type, poll: b.poll, holding: b.holding }} />
                   </div>
                 </div>
               </section>

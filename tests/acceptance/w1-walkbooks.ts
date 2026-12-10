@@ -5,6 +5,7 @@ import { createJob, publishJob } from "@/lib/jobs-data";
 import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
+import { handOutPlan } from "@/lib/walkbooks";
 import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, loadJobWalkbooks, loadWalkbookForStaff, moveStop, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
@@ -218,6 +219,11 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const cutPurged = await cutWalkbooks(owner, job.id, importId, "2");
   check("a deleted file can't be cut again; the reason says to import it again", !cutPurged.ok && /deleted/.test(cutPurged.reason), cutPurged);
   check("the job page lists the file as deleted, with nothing left to cut", (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === importId)?.purgedAt !== null && (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === importId)?.unassigned === 0);
+  {
+    const after = (await loadJobWalkbooks(ORG, job.id))!;
+    const goneBooks = after.books.filter((b) => b.importId === importId);
+    check("each book of a deleted file says its addresses are gone, and one press of Hand out never plans it", goneBooks.length > 0 && goneBooks.every((b) => b.addressesGone) && handOutPlan(after.books.map((b) => ({ ...b, holder: null })), [{ engagementId: "x" }, { engagementId: "y" }, { engagementId: "z" }]).every((pl) => !pl.book.addressesGone), goneBooks.map((b) => b.addressesGone));
+  }
 
   // --- The 30 days running out, and the jobs closing ---
   const old = imp2.ok ? imp2.importId : "";
@@ -336,8 +342,10 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const listed = beforeRest.imports.flatMap((i) => i.firstWithoutPoint);
   check("staff are shown rows without a map point: a row number and the address, never an Arizona row, and only when asked", listed.length > 0 && listed.every((r) => r.rowNumber > 1 && r.line1 && r.state !== "AZ" && Object.keys(r).sort().join() === "city,line1,rowNumber,state,unit,zip") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.firstWithoutPoint.length === 0), listed.slice(0, 2));
   const freeIds = beforeRest.hired.map((x) => x.engagementId).filter((id) => !beforeRest.books.some((bk) => bk.holder?.engagementId === id));
-  const unheldNums = beforeRest.books.filter((bk) => !bk.holder).map((bk) => bk.number).sort((a, b) => a - b);
-  check("the stage is set: two free hired workers, more unheld books than that", freeIds.length === 2 && unheldNums.length > 2 && freeIds[0] === notHired.id && freeIds[1] === e0, { freeIds, unheldNums });
+  // Unheld books that can be walked: a book whose file's addresses are deleted is never handed out in bulk.
+  const unheldNums = beforeRest.books.filter((bk) => !bk.holder && !bk.addressesGone).map((bk) => bk.number).sort((a, b) => a - b);
+  const goneUnheld = beforeRest.books.filter((bk) => !bk.holder && bk.addressesGone).map((bk) => bk.number);
+  check("the stage is set: two free hired workers, more unheld books than that", freeIds.length === 2 && unheldNums.length >= 2 && unheldNums.length + goneUnheld.length > 2 && freeIds[0] === notHired.id && freeIds[1] === e0, { freeIds, unheldNums });
   const noticesBefore = await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: notHired.id } });
   const auditBefore = await p.auditEvent.count({ where: { action: "walkbook.assigned" } });
   check("another organization can't hand out this job's books", !(await handOutRest({ profileId: OWNER, orgId: OTHER_ORG }, job.id)).ok);
@@ -346,6 +354,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const got = (eng: string) => afterRest.books.filter((bk) => bk.holder?.engagementId === eng).map((bk) => bk.number);
   check("it hands out two books, skipping none", rest.ok && rest.given === 2 && rest.skipped === 0 && rest.stopped === null, rest);
   check("the two lowest unheld numbers go, in order, to the two free workers in the order they joined", JSON.stringify(freeIds.map(got)) === JSON.stringify([[unheldNums[0]], [unheldNums[1]]]), { got: freeIds.map(got), unheldNums });
+  check("books whose addresses are deleted stay unheld, even with lower numbers", goneUnheld.length > 0 && goneUnheld.some((n) => n < unheldNums[0]) && afterRest.books.filter((bk) => goneUnheld.includes(bk.number)).every((bk) => !bk.holder), { goneUnheld, unheldNums });
   check("the worker who had a book already still has just that one", got(e1).length === 1, got(e1));
   check("each hand-over is audited and the newly hired worker is told once", (await p.auditEvent.count({ where: { action: "walkbook.assigned" } })) === auditBefore + 2 && (await p.notification.count({ where: { kind: "WALKBOOK_ASSIGNED", engagementId: notHired.id } })) === noticesBefore + 1);
   const restAgain = await handOutRest(owner, job.id);

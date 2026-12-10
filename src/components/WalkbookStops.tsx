@@ -1,5 +1,5 @@
 import { TurfMap, type MapPin } from "@/components/TurfMap";
-import { DirectionsLink, StopFace, stopColor, streetOf, type StopView } from "@/components/stops/StopLine";
+import { DirectionsLink, StopFace, stopColor, stopInk, streetOf, type StopView } from "@/components/stops/StopLine";
 import { WorkerStops } from "@/components/stops/WorkerStops";
 import { OUTCOMES, outcomeLook } from "@/lib/stop-outcomes";
 import type { JobType } from "@/lib/jobs";
@@ -38,10 +38,10 @@ export function WalkbookStops({ stops, record }: { stops: StopView[]; record?: {
 export const hasMapPoints = (stops: StopView[]) => stops.some((s) => s.lat !== null && s.lng !== null);
 
 /** The stops whose file gave a point, on a map, each pin in its stop's colour. Renders nothing when none have one. */
-export function WalkbookMap({ stops, className = "h-64", openOnTap = false, nextId = null }: { stops: StopView[]; className?: string; /** The worker's own book: tapping a pin opens that stop's panel in the list. */ openOnTap?: boolean; /** The door to knock next (components/stops/WorkerMap): the map opens close on it, rings its dot and follows it. Not on the map: no ring, and the map shows every door. */ nextId?: string | null }) {
+export function WalkbookMap({ stops, className = "h-64", openOnTap = false, nextId = null, numbered = true }: { stops: StopView[]; className?: string; /** Each dot carries its stop's number. Off where the stops come from several walkbooks, whose numbers repeat. */ numbered?: boolean; /** The worker's own book: tapping a pin opens that stop's panel in the list. */ openOnTap?: boolean; /** The door to knock next (components/stops/WorkerMap): the map opens close on it, rings its dot and follows it. Not on the map: no ring, and the map shows every door. */ nextId?: string | null }) {
   const placed = stops.filter((s) => s.lat !== null && s.lng !== null);
   const next = nextId ? placed.find((s) => s.id === nextId) : undefined;
-  const pins: MapPin[] = placed.map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { opens: true } : {}), ...(s.id === next?.id ? { next: true } : {}) }));
+  const pins: MapPin[] = placed.map((s) => ({ id: s.id, lat: s.lat!, lng: s.lng!, color: stopColor(s), ...(numbered ? { mark: String(s.stopNumber), markInk: stopInk(s) } : {}), label: `${s.stopNumber}. ${streetOf(s)}${s.result.outcome ? ` · ${outcomeLook(s.result.outcome).label}` : ""}`, ...(openOnTap ? { opens: true } : {}), ...(s.id === next?.id ? { next: true } : {}) }));
   if (!pins.length) return null;
   return (
     <div className="no-print space-y-2">

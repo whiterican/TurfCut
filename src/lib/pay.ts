@@ -330,6 +330,20 @@ export function approvedPhrase(r: PayoutReadiness): string {
 }
 
 /**
+ * One job's sums on the earnings page, in a line: only the sums that are not zero, each in its own pay state. The band
+ * at the top of the page says in full what "approved" is waiting for, so here it is one word.
+ */
+export function jobTotalsLine(totals: { paid: number; onTheWay: number; awaiting: number; stopped?: number }, r: PayoutReadiness): string {
+  const parts = [
+    totals.paid !== 0 && `${money(totals.paid)} paid`,
+    totals.onTheWay !== 0 && `${money(totals.onTheWay)} ${r === "enabled" ? "on the way" : "approved"}`,
+    totals.awaiting !== 0 && `${money(totals.awaiting)} awaiting approval`,
+    !!totals.stopped && `${money(totals.stopped)} on hold or disputed`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Nothing to pay yet";
+}
+
+/**
  * The one thing a worker can do about approved pay that can't move: set
  * payouts up (or finish doing so). Nothing when there is nothing to set up
  * (in-app payouts off) or it's already done, so no screen ever offers a

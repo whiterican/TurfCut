@@ -124,7 +124,17 @@ place's profile on counsel's word, and nowhere else.
   claim, or an accepted invitation or offer) ends the worker's volunteer sign-ups with that organization: each gets a
   WITHDRAWN line saying why, and its unstarted shifts are cancelled and excused on the scorecard. A shift under way
   makes the hire wait for the check-out; a shift whose time passed without a check-in is left as it stands. A
-  volunteer job's buttons read "Sign up to volunteer" and "Volunteer for a spot".
+  volunteer job's buttons read "Sign up to volunteer" and "Volunteer for a spot". On a paid job the worker is told,
+  before joining or accepting, how many volunteer sign-ups with the organization it would end. An unanswered
+  volunteer invitation or offer is recorded as declined; anything else as withdrawn.
+  Left for slice 5, with the rest of what the organization sees: a volunteer label in Applicants (the job itself is
+  already labelled there). The rule is enforced by the app, under the worker's lock, with no database rule behind it:
+  a trigger would be a schema change and needs your word.
+  **For Caden:** as this doc's own words say ("applied, invited, offered…"), a paid invitation counts as paid work
+  even if the worker never answered it or declined it, so one paid invitation ends that person's volunteering for the
+  organization for good. The review pointed out this differs from the app's usual reading that an invitation alone is
+  the organization's act, not the worker's. Counting only paid work the worker took up (applied, claimed, accepted)
+  is a one-line change; say which you want.
   **For Caden:** a volunteer sign-up still counts as the worker's own act for the "organizations you apply to, claim
   a spot with or accept an invitation from" sharing audience, as the consent's words read (signing up is applying).
   It is also what lets the organization open its volunteer's profile to schedule them. Leaving it out would need

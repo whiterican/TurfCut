@@ -205,6 +205,33 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const offerW2 = await moveEngagement(appW2.id, "offer", { kind: "org", profileId: OWNER, orgId: ORG });
   check("…and an offer on an ended volunteer application can't be made", !offerW2.ok, offerW2);
 
+  // W4 signs up to volunteer, then applies for paid work: the organization can no longer offer the volunteer place.
+  // W5 holds a volunteer invitation and a volunteer offer when they accept a paid offer: both are declined for them.
+  const W4 = "00000000-0000-0000-0000-000000000104";
+  const W5 = "00000000-0000-0000-0000-000000000105";
+  await p.profile.createMany({ data: [{ id: W4, role: "WORKER" }, { id: W5, role: "WORKER" }] });
+  await p.worker.createMany({ data: [{ id: W4, profileId: W4, displayName: "Vol Four" }, { id: W5, profileId: W5, displayName: "Vol Five" }] });
+  const appliedW4 = await applyToJob(W4, W4, volApply.id);
+  const paidApply = await job({ compensationMethod: "HOURLY", payRateCents: 2500, status: "PUBLISHED", hiringMethod: { modes: ["application"] } as Prisma.InputJsonValue });
+  const paidAppW4 = await applyToJob(W4, W4, paidApply.id);
+  const offerW4 = appliedW4.ok ? await moveEngagement(appliedW4.engagementId, "offer", { kind: "org", profileId: OWNER, orgId: ORG }) : null;
+  check("a volunteer application can't be offered once the worker has applied for paid work, and the organization is told why", appliedW4.ok && paidAppW4.ok && !!offerW4 && !offerW4.ok && offerW4.reason === paidVolunteerMessage("org"), { appliedW4, paidAppW4, offerW4 });
+  check("…and it is still an application: nothing moved", appliedW4.ok && (await p.engagement.findUniqueOrThrow({ where: { id: appliedW4.engagementId } })).status === "APPLIED");
+
+  const volInvite = await job({ status: "PUBLISHED", hiringMethod: { modes: ["invite"] } as Prisma.InputJsonValue });
+  // An organization reaches a worker once they've signed up with it (no directory), so the application comes first.
+  const volAppW5 = await applyToJob(W5, W5, volApply.id);
+  const volInviteW5 = await inviteWorker(ORG, OWNER, volInvite.id, W5);
+  const volOfferW5 = volAppW5.ok ? await moveEngagement(volAppW5.engagementId, "offer", { kind: "org", profileId: OWNER, orgId: ORG }) : null;
+  const paidAppW5 = await applyToJob(W5, W5, paidApply.id);
+  const paidOfferW5 = paidAppW5.ok ? await moveEngagement(paidAppW5.engagementId, "offer", { kind: "org", profileId: OWNER, orgId: ORG }) : null;
+  check("(W5 holds a volunteer invitation and a volunteer offer, and has a paid offer)", volInviteW5.ok && !!volOfferW5?.ok && !!paidOfferW5?.ok, { volInviteW5, volOfferW5, paidOfferW5 });
+  const acceptPaidW5 = paidAppW5.ok ? await acceptEngagement(paidAppW5.engagementId, { kind: "worker", profileId: W5, workerId: W5 }) : null;
+  check("accepting a paid offer hires the volunteer", !!acceptPaidW5?.ok, acceptPaidW5);
+  const w5Vol = await p.engagement.findMany({ where: { workerId: W5, job: { compensationMethod: "VOLUNTEER" } }, include: { events: { orderBy: { createdAt: "asc" } } } });
+  const lastType = (jobId: string) => w5Vol.find((e) => e.jobId === jobId)?.events.at(-1)?.type;
+  check("…which ends the volunteer invitation and offer: both declined in their name, with the reason", w5Vol.length === 2 && w5Vol.every((e) => e.status === "WITHDRAWN" && e.events.at(-1)?.note === HIRED_FOR_PAY_NOTE) && lastType(volInvite.id) === "INVITE_DECLINED" && lastType(volApply.id) === "OFFER_DECLINED", w5Vol.map((e) => [e.status, e.events.at(-1)?.type]));
+
 
   // --- Who may see volunteer history: the worker's choice, nobody until they make one ---
   const first = await saveSharing(W1, W1, DEFAULT_SHARING);

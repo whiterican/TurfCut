@@ -57,12 +57,16 @@ async function hasPaidWorkWith(tx: Tx | ReturnType<typeof db>, workerId: string,
 /** For the job page: whether a volunteer place there would be refused (the same rule, read without the locks). */
 export const hasPaidWorkWithOrg = (workerId: string, orgId: string) => hasPaidWorkWith(db(), workerId, orgId);
 
+/** For a paid job's page: how many volunteer sign-ups with its organization hiring this worker would end. */
+export const volunteerSignUpsWith = (workerId: string, orgId: string) =>
+  db().engagement.count({ where: { workerId, status: { in: [...ENDED_BY_PAID_HIRE] }, job: { orgId, compensationMethod: "VOLUNTEER" } } });
+
 /** Volunteer engagements with this organization that a paid hire ends: still waiting, or hired. */
 const ENDED_BY_PAID_HIRE = ["APPLIED", "INVITED", "OFFERED", "CLAIMED", "ACTIVE"] as const;
 
 /**
  * Hired for pay by an organization: the worker's volunteer sign-ups with it end (decision 5), each with a new
- * WITHDRAWN line and its unstarted shifts cancelled, excused (nothing is rewritten: statuses move as any withdrawal
+ * new history line (withdrawn, or declined for an unanswered invitation or offer) and its unstarted shifts cancelled, excused (nothing is rewritten: statuses move as any withdrawal
  * moves them). Returns a reason instead when one of those shifts is under way, so the hire waits for the check-out.
  * Runs inside the hiring transaction, after the worker's and the paid job's locks.
  */
@@ -74,8 +78,9 @@ async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, acto
   });
   if (!ended.length) return null;
   const ids = ended.map((e) => e.id);
-  const future = await tx.shift.findMany({ where: { engagementId: { in: ids }, status: "SCHEDULED", endsAt: { gt: at } }, select: { id: true }, orderBy: { id: "asc" } });
-  // A shift whose time has passed without a check-in is left as it stands: cancelling it now would read as a no-show.
+  const future = await tx.shift.findMany({ where: { engagementId: { in: ids }, status: "SCHEDULED", startsAt: { gt: at } }, select: { id: true }, orderBy: { id: "asc" } });
+  // Only shifts not yet begun are cancelled. One whose start has passed without a check-in is left as it stands: an
+  // excused cancellation now would wipe out a late one (or a no-show) by taking any paid job with the organization.
   // Worker → job → shift, the order field actions respect (a check-in holds only the shift's lock).
   for (const s of future) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shift:${s.id}`}))`;
   if (await tx.shift.count({ where: { engagementId: { in: ids }, status: "ACTIVE" } })) return VOLUNTEER_SHIFT_UNDER_WAY;
@@ -88,10 +93,14 @@ async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, acto
     await tx.auditEvent.create({ data: { actorId, action: "shift.cancelled", entityType: "Shift", entityId: s.id, metadata: payload, createdAt: at } });
   }
   for (const e of ended) {
+    // The volunteer job's own lock isn't held (closing it may have just ended this row): one that moved is skipped,
+    // as closeJob and account closing skip theirs.
     const { count } = await tx.engagement.updateMany({ where: { id: e.id, status: e.status }, data: { status: "WITHDRAWN" } });
-    if (!count) throw new Error("A volunteer engagement changed while a paid hire ended it.");
-    await tx.engagementEvent.create({ data: { engagementId: e.id, type: "WITHDRAWN", actorId, note: HIRED_FOR_PAY_NOTE, createdAt: at } });
-    await notifyStep(tx, "WITHDRAWN", e, actorId, at);
+    if (!count) continue;
+    // An unanswered invitation or offer is declined, as account closing records it; anything else is a withdrawal.
+    const type = e.status === "INVITED" ? "INVITE_DECLINED" : e.status === "OFFERED" ? "OFFER_DECLINED" : "WITHDRAWN";
+    await tx.engagementEvent.create({ data: { engagementId: e.id, type, actorId, note: HIRED_FOR_PAY_NOTE, createdAt: at } });
+    await notifyStep(tx, type, e, actorId, at);
     await tx.auditEvent.create({
       data: { actorId, action: "engagement.volunteer_ended", entityType: "Engagement", entityId: e.id, metadata: { from: e.status, reason: "hired_for_pay" }, createdAt: at },
     });

@@ -10,8 +10,8 @@ export function paidVolunteerMessage(actor: "worker" | "org"): string {
     : "This worker has applied to, been invited to or worked a paid job with your organization, so they can't volunteer for it. A person is either paid by an organization or volunteers for it, never both.";
 }
 
-/** The history line on each volunteer sign-up a paid hire ends (the worker reads it). */
-export const HIRED_FOR_PAY_NOTE = "Ended when you were hired for pay by this organization: a person is either paid by an organization or volunteers for it, never both.";
+/** The history line on each volunteer sign-up a paid hire ends (both sides read it, so it names neither as "you"). */
+export const HIRED_FOR_PAY_NOTE = "Ended when the worker was hired for pay by this organization: a person is either paid by an organization or volunteers for it, never both.";
 
 /** The reason on each unstarted volunteer shift a paid hire cancels (shown on the shift; excused on the scorecard). */
 export const HIRED_FOR_PAY_REASON = "Hired for pay by this organization";
@@ -24,4 +24,9 @@ export function joinLabels(volunteer: boolean) {
   return volunteer
     ? { apply: "Sign up to volunteer", applying: "Signing up…", claim: "Volunteer for a spot", claiming: "Signing up…" }
     : { apply: "Apply for This Job", applying: "Applying…", claim: "Claim a spot", claiming: "Claiming…" };
+}
+
+/** On a paid job's page, before the worker joins: what a hire here does to their volunteer places with the organization. */
+export function endsVolunteeringNote(signUps: number): string {
+  return `Taking this paid job ends your ${signUps === 1 ? "volunteer sign-up" : `${signUps} volunteer sign-ups`} with this organization, and cancels any volunteer shifts with it that haven't started. A person is either paid by an organization or volunteers for it, never both.`;
 }

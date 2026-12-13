@@ -36,10 +36,9 @@ settings could not be read from here, so those rows say "check"). Re-check after
 4. **Check these Vercel settings exist** (Production): `SITE_URL`, `CLIENT_IP_HEADER=x-vercel-forwarded-for`,
    `CRON_SECRET` (the daily photo purge in `vercel.json` refuses to run without it) and `CREDENTIAL_PROOF_KEY`
    (credential photos). Missing ones are named on the page or in the logs, as the README's step 8.7 describes.
-5. **`public.rls_auto_enable()`** (advisor warning, twice: callable by signed-out and by signed-in users through
-   `/rest/v1/rpc/rls_auto_enable`). It looks like a helper the project got from Supabase, not from this repo. If it
-   is not wanted, `revoke execute on function public.rls_auto_enable() from anon, authenticated;` closes it. That is
-   a change to the live database, so it waits for Caden's word.
+5. ~~**`public.rls_auto_enable()`**~~ Done Dec 10 on Caden's word: `revoke execute on function
+   public.rls_auto_enable() from public, anon, authenticated;` on the live project. It stays callable by `postgres`,
+   which its event trigger `ensure_rls` runs as, so new tables still get RLS switched on.
 
 The advisor's 48 "RLS enabled, no policy" notices are intended: every table is closed to the public API and the
 app reaches data only through the server (`prisma/m4-0-rls-lockdown.sql`).

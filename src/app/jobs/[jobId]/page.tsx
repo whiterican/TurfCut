@@ -10,7 +10,7 @@ import { loadPipelineFacts } from "@/lib/engagements-data";
 import { EngagementHistory } from "@/components/EngagementHistory";
 import { HiringActions, timeLeft } from "@/components/HiringActions";
 import { engagementStatus, JOB_STATUS_LABELS } from "@/lib/engagement-labels";
-import { UUID_RE, exclusionReasons, fitReasons, hiringPausedMessage, hiringPausedReasons, jobCardAnswers, jobCredentials, jobDiscoveryLabel, jobFreezeReasons, jobRulesLabel, payShort, payText, publishBlockerList, readDisclosure, readHiringModes } from "@/lib/jobs";
+import { UUID_RE, exclusionReasons, fitReasons, hiringPausedMessage, hiringPausedReasons, jobCardAnswers, jobCredentials, jobDiscoveryLabel, jobFreezeReasons, jobRulesLabel, isVolunteer, payShort, payText, publishBlockerList, readDisclosure, readHiringModes } from "@/lib/jobs";
 import { categoryStatusOf } from "@/lib/job-categories";
 import { CategoryStatusTag } from "@/components/CategoryStatusTag";
 import { JobPhoto } from "@/components/JobPhoto";
@@ -91,6 +91,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const session = await requireAuth();
   const job = await loadJob(jobId);
   if (!job) notFound();
+  // A volunteer job (docs/product/VOLUNTEERS.md) says so where the pay would be, never "gross".
+  const unpaid = isVolunteer(job.compensationMethod);
 
   const isWorker = session.role === "WORKER" && !!session.workerId;
   const isOwnOrg = canUse(session, "jobs", "read") && session.orgId === job.orgId;
@@ -131,8 +133,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
         }
       >
         <span className="text-end">
-          <span className="masthead-figure block pt-0 text-2xl" style={shareStyle(`pay-${job.id}`)}>{payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
-          <span className="block text-xs text-muted">gross · {payText(job.compensationMethod, job.payRateCents).replace(/ \(gross\)$/, "")}</span>
+          <span className="masthead-figure block pt-0 text-2xl" style={shareStyle(`pay-${job.id}`)}>{unpaid ? "Volunteer" : payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
+          <span className="block text-xs text-muted">{unpaid ? "unpaid: nobody is paid on this job" : `gross · ${payText(job.compensationMethod, job.payRateCents).replace(/ \(gross\)$/, "")}`}</span>
         </span>
       </Masthead>
     ) : (
@@ -141,8 +143,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
           <h1 className="t-headline min-w-0 text-fg" style={shareStyle(`job-${job.id}`)}>{job.title}</h1>
           {/* The gross pay, in the feed row's words so the shared element grows rather than swaps its text. */}
           <span className="shrink-0 text-end">
-            <span className="t-headline block whitespace-nowrap text-fg tabular-nums" style={shareStyle(`pay-${job.id}`)}>{payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
-            <span className="block whitespace-nowrap text-xs text-subtle">gross</span>
+            <span className="t-headline block whitespace-nowrap text-fg tabular-nums" style={shareStyle(`pay-${job.id}`)}>{unpaid ? "Volunteer" : payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
+            <span className="block whitespace-nowrap text-xs text-subtle">{unpaid ? "unpaid" : "gross"}</span>
           </span>
         </div>
         <p className="mt-2 flex items-center gap-2 text-sm text-muted">

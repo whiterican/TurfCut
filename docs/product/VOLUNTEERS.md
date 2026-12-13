@@ -112,7 +112,11 @@ place's profile on counsel's word, and nowhere else.
 
 ### Gaps the later slices close (why the switch stays off)
 
-- Slice 2: the job builder has no volunteer option, and would turn a volunteer draft into an hourly one on save.
+- ~~Slice 2: the job builder has no volunteer option, and would turn a volunteer draft into an hourly one on save.~~
+  Closed by slice 2: the builder offers "Volunteer (unpaid)" while the switch is on, and on any job already stored as
+  one (so a save never turns it hourly). The rate field goes for a volunteer job, cards and the job page say
+  "Volunteer" where the pay would be and never "gross", and the feed has a "Volunteer" chip (shown once the switch is
+  on) over `?pay=volunteer` / `?pay=paid`.
 - Slice 3: nothing yet stops a person being paid by and volunteering for the same organization; a volunteer
   engagement would count as a working relationship for the "organizations I've worked with" sharing audience.
 - Slice 4: the shift page still shows a pay step; a worker's earnings would list a volunteer shift at $0; a pay

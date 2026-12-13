@@ -5,7 +5,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { acceptOrgInvite } from "./actions";
 import { db } from "@/lib/db";
 import { ACCEPTED_STATUSES } from "@/lib/engagements";
-import { openJobsEndAfter, payShort, payText } from "@/lib/jobs";
+import { isVolunteer, openJobsEndAfter, payShort, payText } from "@/lib/jobs";
 import { loadFeed } from "@/lib/jobs-data";
 import { JobRow } from "@/components/JobRow";
 import { LocalTime } from "@/components/LocalTime";
@@ -206,7 +206,7 @@ async function WorkerHero({ workerId }: { workerId: string }) {
               <div><dt className="work-fact-label order-2">Starts</dt><dd className="work-fact-figure"><LocalTime iso={shift.startsAt.toISOString()} mode="time" /></dd></div>
             )}
             <div><dt className="work-fact-label order-2">{isLive ? "Checked in" : "Ends"}</dt><dd className="work-fact-figure"><LocalTime iso={(isLive && shift.checkInAt ? shift.checkInAt : shift.endsAt).toISOString()} mode="time" /></dd></div>
-            <div><dt className="work-fact-label order-2">Gross rate</dt><dd className="work-fact-figure">{payShort(job.compensationMethod, job.payRateCents, job.type)}</dd></div>
+            <div><dt className="work-fact-label order-2">{isVolunteer(job.compensationMethod) ? "Pay" : "Gross rate"}</dt><dd className="work-fact-figure">{payShort(job.compensationMethod, job.payRateCents, job.type)}</dd></div>
           </dl>
           <Readiness workerId={workerId} shift={shift} isLive={isLive} />
           <Link transitionTypes={["nav-forward"]} href={`/shifts/${shift.id}`} className="btn-primary btn-lg w-full">{isLive ? "Open field day" : nextShiftAction(shift.startsAt, now).label}</Link>

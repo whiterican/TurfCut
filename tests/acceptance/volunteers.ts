@@ -6,7 +6,7 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { supervisorShiftAction } from "@/lib/field-day-data";
-import { publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
+import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
 import { validateDraft, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
 import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
@@ -92,6 +92,15 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   await p.jurisdictionProfile.update({ where: { id: JUR }, data: { rules: { ...rules, compensationAllowed: ["HOURLY", "VOLUNTEER"] } } });
   const withRule = await publishJob(vol.id, ORG, OWNER);
   check("once the profile lists it, the volunteer job publishes, with no pay rate asked for", withRule.ok && (await p.job.findUniqueOrThrow({ where: { id: vol.id } })).status === "PUBLISHED", withRule);
+
+  // --- Finding it (slice 2): the feed's volunteer filter, straight from the database ---
+  const volFeed = await loadFeed(null, { pay: "volunteer" });
+  const paidFeed = await loadFeed(null, { pay: "paid" });
+  const allFeed = await loadFeed(null, {});
+  check("the feed's volunteer filter lists volunteer jobs only, and they are in the unfiltered feed too", volFeed.jobs.length > 0 && volFeed.jobs.every((j) => j.compensationMethod === "VOLUNTEER") && volFeed.jobs.some((j) => j.id === vol.id) && allFeed.jobs.some((j) => j.id === vol.id), volFeed.jobs.map((j) => j.compensationMethod));
+  const withMin = await loadFeed(null, { pay: "volunteer", minRateCents: 2000 });
+  check("a minimum rate doesn't empty the volunteer filter (it is about paid work)", withMin.jobs.length === volFeed.jobs.length, { withMin: withMin.jobs.length, vol: volFeed.jobs.length });
+  check("…and the paid filter leaves every volunteer job out", paidFeed.jobs.every((j) => j.compensationMethod !== "VOLUNTEER") && paidFeed.jobs.length === allFeed.jobs.length - volFeed.jobs.length, { paid: paidFeed.jobs.length, all: allFeed.jobs.length });
 
   // --- No pay for volunteer work ---
   const eng = await p.engagement.create({ data: { jobId: vol.id, workerId: W1, status: "ACTIVE" } });

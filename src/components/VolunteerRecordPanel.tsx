@@ -8,11 +8,12 @@ const n = (v: number, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : 
  * never a rate or a rank, and never blended into the paid scorecard.
  */
 export function VolunteerRecordPanel({ record }: { record: VolunteerRecord }) {
+  const hours = Math.round(record.activeHours * 10) / 10;
   const tiles = [
-    { label: "Verified volunteer shifts", value: record.verifiedShifts },
-    { label: "Active hours", value: Math.round(record.activeHours * 100) / 100 },
-    { label: "Doors", value: record.doorsAttempted },
-    { label: "Contacts", value: record.contacts },
+    { label: record.verifiedShifts === 1 ? "Verified volunteer shift" : "Verified volunteer shifts", value: record.verifiedShifts },
+    { label: hours === 1 ? "Active hour" : "Active hours", value: hours },
+    { label: record.doorsAttempted === 1 ? "Door" : "Doors", value: record.doorsAttempted },
+    { label: record.contacts === 1 ? "Contact" : "Contacts", value: record.contacts },
   ];
   return (
     <div className="space-y-4">
@@ -40,7 +41,7 @@ export function VolunteerRecordPanel({ record }: { record: VolunteerRecord }) {
             {record.pendingReviewShifts > 0 && `; ${n(record.pendingReviewShifts, "shift")} waiting for review`}.
           </p>
           {record.campaigns.length > 0 && (
-            <ul className="list-card">
+            <ul className="list-card" aria-label="Volunteer work by campaign">
               {record.campaigns.map((c) => (
                 <li key={c.jobId} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3">
                   <span className="font-medium text-fg">{c.title}</span>
@@ -53,6 +54,7 @@ export function VolunteerRecordPanel({ record }: { record: VolunteerRecord }) {
           )}
         </>
       )}
+      {/* Slice 5b (the sharing setting) must change this sentence in the same PR. */}
       <p className="text-hint">
         Unpaid work, kept apart from your paid work record. It never changes your rates or show rate, and is never used
         to match or rank you. Only you see this summary.

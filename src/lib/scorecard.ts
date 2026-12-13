@@ -523,29 +523,27 @@ export interface VolunteerRecord {
   campaigns: CampaignHistory[];
 }
 
-export function volunteerRecord(shifts: ScorecardShift[], now = new Date(), limit = 5): VolunteerRecord | null {
+export function volunteerRecord(shifts: ScorecardShift[], now = new Date()): VolunteerRecord | null {
   if (!shifts.length) return null;
-  const card = computeScorecard(shifts, { now });
+  // One scope for every number below, so the campaigns list always adds up to the totals: shifts on an accepted
+  // engagement, already started, and not cancelled (the scorecard's own rules).
+  const inScope = shifts.filter(
+    (s) => ACCEPTED_ENGAGEMENT.has(s.engagementStatus) && s.startsAt.getTime() <= now.getTime() && s.status !== "CANCELLED" && !cancellationOf(s)
+  );
+  const card = computeScorecard(inScope, { now });
   const sum = (pick: (s: ScorecardSegment) => number) => card.segments.reduce((a, s) => a + pick(s), 0);
-  const verifiedOrgs = new Set<string>();
-  const starts: string[] = [];
-  for (const s of shifts) {
-    if (!ACCEPTED_ENGAGEMENT.has(s.engagementStatus) || s.startsAt.getTime() > now.getTime()) continue;
-    if (s.status === "CANCELLED" || cancellationOf(s)) continue;
-    if (shiftFacts(s).verification !== "verified") continue;
-    if (s.orgId) verifiedOrgs.add(s.orgId);
-    starts.push(day(s.startsAt));
-  }
-  starts.sort();
+  const verified = inScope.filter((s) => shiftFacts(s).verification === "verified");
+  const starts = verified.map((s) => day(s.startsAt)).sort();
   return {
     verifiedShifts: sum((s) => s.shiftsCount),
     pendingReviewShifts: sum((s) => s.verificationBreakdown.pendingReviewShifts),
     activeHours: round(sum((s) => s.activeHours)),
     doorsAttempted: sum((s) => s.doorsAttempted),
     contacts: sum((s) => s.contacts),
-    organizationsCount: verifiedOrgs.size,
+    organizationsCount: new Set(verified.flatMap((s) => (s.orgId ? [s.orgId] : []))).size,
     dateLabel: starts.length ? rangeLabel(starts[0], starts[starts.length - 1]) : null,
-    campaigns: campaignHistory(shifts, limit),
+    // Every campaign, not the newest few, so the list adds up to the verified shifts above.
+    campaigns: campaignHistory(verified, Number.POSITIVE_INFINITY),
   };
 }
 

@@ -153,9 +153,16 @@ place's profile on counsel's word, and nowhere else.
   **For Caden:** a paid review becomes final once its pay is approved for payment. A volunteer review has no pay line,
   so it stays open to re-review, as slice 1's tests already expect. Nothing is owed on it, so this seems harmless. Say
   if you'd rather it close after a set time.
-- Slice 5: the scorecard, shared scorecards, Matches and Applicants would show volunteer work to people the worker
-  has not chosen. The sharing form does not carry the volunteer setting yet (saving it keeps the stored value, and
-  no row means nobody); adding it means a new version of the consent text.
+- Slice 5: ~~the scorecard, shared scorecards, Matches and Applicants would show volunteer work to people the worker
+  has not chosen.~~ Closed by slice 5a: the scorecard, and so every view built from it (Matches, Applicants, hiring
+  snapshots, shared scorecards, the organization's worker page and the preview), reads paid work only. Volunteer
+  work is its own record of counts (verified shifts, hours, doors, contacts, organizations), never a rate or a
+  show rate, on the worker's own profile only; the data export says which shifts and engagements were volunteer work.
+  Still open for slice 5b: the sharing form does not carry the volunteer setting yet (saving it keeps the stored
+  value, and no row means nobody); adding it means a new version of the consent text, and only then do
+  organizations see volunteer work on a worker's profile. Also 5b: a volunteer label in Applicants. A volunteer
+  sign-up still counts as a relationship for the sharing and political-fit audiences (see the note above); 5b's
+  wording should say so.
 
 ## Not in the first version
 

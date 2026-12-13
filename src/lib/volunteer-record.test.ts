@@ -51,6 +51,32 @@ describe("volunteerRecord (VOLUNTEERS.md slice 5)", () => {
     expect(r.dateLabel).toBeNull();
   });
 
+  it("leaves a verified shift cancelled afterwards out of every number, the campaigns list included", () => {
+    const cancelled = shift("c", {
+      events: [...shift("c").events, { id: "c-cancel", type: "SHIFT_CANCELLED", payload: { by: "ORG" }, createdAt: at(-60) }],
+    });
+    const r = volunteerRecord([shift("a"), cancelled], now)!;
+    expect(r.verifiedShifts).toBe(1);
+    expect(r.campaigns.map((c) => c.jobId)).toEqual(["job-a"]);
+  });
+
+  it("leaves out shifts on an engagement that was never accepted", () => {
+    const r = volunteerRecord([shift("a", { engagementStatus: "APPLIED" })], now)!;
+    expect(r).toMatchObject({ verifiedShifts: 0, organizationsCount: 0, campaigns: [] });
+  });
+
+  it("counts shifts waiting for review when none is verified yet", () => {
+    const r = volunteerRecord([shift("p1", { validations: [] }), shift("p2", { validations: [] })], now)!;
+    expect(r).toMatchObject({ verifiedShifts: 0, pendingReviewShifts: 2, campaigns: [] });
+  });
+
+  it("lists every campaign, so the list always adds up to the verified shifts", () => {
+    const many = Array.from({ length: 7 }, (_, i) => shift(`m${i}`, { startsAt: at(60 * 24 * i), endsAt: at(60 * 24 * i + 480) }));
+    const r = volunteerRecord(many, now)!;
+    expect(r.campaigns).toHaveLength(7);
+    expect(r.campaigns.reduce((a, c) => a + c.verifiedShifts, 0)).toBe(r.verifiedShifts);
+  });
+
   it("has no rate, rank or score: counts only", () => {
     const r = volunteerRecord([shift("a")], now)!;
     expect(JSON.stringify(r)).not.toMatch(/rate|rank|score|average/i);

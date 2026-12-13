@@ -6,11 +6,12 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { canUse } from "@/lib/access";
 import { ACCEPTED_STATUSES, inviteLapsed, offerLapsed, type EngagementStatus, type HiringSnapshot } from "@/lib/engagements";
-import { loadPipelineFacts } from "@/lib/engagements-data";
+import { hasPaidWorkWithOrg, loadPipelineFacts, volunteerSignUpsWith } from "@/lib/engagements-data";
+import { endsVolunteeringNote, joinLabels, paidVolunteerMessage } from "@/lib/volunteer-engagements";
 import { EngagementHistory } from "@/components/EngagementHistory";
 import { HiringActions, timeLeft } from "@/components/HiringActions";
 import { engagementStatus, JOB_STATUS_LABELS } from "@/lib/engagement-labels";
-import { UUID_RE, exclusionReasons, fitReasons, hiringPausedMessage, hiringPausedReasons, jobCardAnswers, jobCredentials, jobDiscoveryLabel, jobFreezeReasons, jobRulesLabel, payShort, payText, publishBlockerList, readDisclosure, readHiringModes } from "@/lib/jobs";
+import { UUID_RE, exclusionReasons, fitReasons, hiringPausedMessage, hiringPausedReasons, jobCardAnswers, jobCredentials, jobDiscoveryLabel, jobFreezeReasons, jobRulesLabel, isVolunteer, payShort, payText, publishBlockerList, readDisclosure, readHiringModes } from "@/lib/jobs";
 import { categoryStatusOf } from "@/lib/job-categories";
 import { CategoryStatusTag } from "@/components/CategoryStatusTag";
 import { JobPhoto } from "@/components/JobPhoto";
@@ -91,6 +92,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const session = await requireAuth();
   const job = await loadJob(jobId);
   if (!job) notFound();
+  // A volunteer job (docs/product/VOLUNTEERS.md) says so where the pay would be, never "gross".
+  const unpaid = isVolunteer(job.compensationMethod);
 
   const isWorker = session.role === "WORKER" && !!session.workerId;
   const isOwnOrg = canUse(session, "jobs", "read") && session.orgId === job.orgId;
@@ -131,8 +134,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
         }
       >
         <span className="text-end">
-          <span className="masthead-figure block pt-0 text-2xl" style={shareStyle(`pay-${job.id}`)}>{payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
-          <span className="block text-xs text-muted">gross · {payText(job.compensationMethod, job.payRateCents).replace(/ \(gross\)$/, "")}</span>
+          <span className="masthead-figure block pt-0 text-2xl" style={shareStyle(`pay-${job.id}`)}>{unpaid ? "Volunteer" : payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
+          <span className="block text-xs text-muted">{unpaid ? "unpaid: nobody is paid on this job" : `gross · ${payText(job.compensationMethod, job.payRateCents).replace(/ \(gross\)$/, "")}`}</span>
         </span>
       </Masthead>
     ) : (
@@ -141,8 +144,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
           <h1 className="t-headline min-w-0 text-fg" style={shareStyle(`job-${job.id}`)}>{job.title}</h1>
           {/* The gross pay, in the feed row's words so the shared element grows rather than swaps its text. */}
           <span className="shrink-0 text-end">
-            <span className="t-headline block whitespace-nowrap text-fg tabular-nums" style={shareStyle(`pay-${job.id}`)}>{payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
-            <span className="block whitespace-nowrap text-xs text-subtle">gross</span>
+            <span className="t-headline block whitespace-nowrap text-fg tabular-nums" style={shareStyle(`pay-${job.id}`)}>{unpaid ? "Volunteer" : payShort(job.compensationMethod, job.payRateCents, job.type)}</span>
+            <span className="block whitespace-nowrap text-xs text-subtle">{unpaid ? "unpaid" : "gross"}</span>
           </span>
         </div>
         <p className="mt-2 flex items-center gap-2 text-sm text-muted">
@@ -192,14 +195,20 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   // an offer or invitation on a job the organization has paused for editing too (CLOSED has its own text).
   const paused = job.status !== "CLOSED" ? hiringPausedReasons(job.org, job.jurisdiction, new Date()) : [];
   // The join action as the page's foot, exactly where the panel shows it: no place on the job yet, a way to join, and not hidden by the worker's own preferences.
-  const joinFoot = !engagement && canJoin(modes) && !paused.length && ownExclusions(pref, job).length === 0 ? (
+  // Paid or volunteer, never both, per organization (VOLUNTEERS.md): the server refuses the place, so the page says why instead.
+  // Asked while a place can still be taken: none yet, or an invitation or offer waiting on the worker.
+  const deciding = !engagement || engagement.status === "INVITED" || engagement.status === "OFFERED";
+  const paidHere = unpaid && deciding ? await hasPaidWorkWithOrg(session.workerId!, job.orgId) : false;
+  // A paid hire here ends the worker's volunteer sign-ups with the organization: said before they join, not after.
+  const volunteerEnds = !unpaid && deciding ? await volunteerSignUpsWith(session.workerId!, job.orgId) : 0;
+  const joinFoot = !engagement && canJoin(modes) && !paused.length && !paidHere && ownExclusions(pref, job).length === 0 ? (
     <div className="job-cta-bar">
-      <JoinButtons jobId={job.id} modes={modes} />
+      <JoinButtons jobId={job.id} modes={modes} volunteer={unpaid} />
     </div>
   ) : undefined;
   return (
     // The full card is the tail: after the Apply panel on a phone, under the job beside it from 1280.
-    <RecordPage head={head} aside={<WorkerPanel job={job} engagement={engagement} modes={modes} workerId={session.workerId!} acceptedCount={acceptedCount} pref={pref} paused={paused} />} panelLabel="Your place on this job" foot={joinFoot} tail={fullCard}>
+    <RecordPage head={head} aside={<WorkerPanel job={job} engagement={engagement} modes={modes} workerId={session.workerId!} acceptedCount={acceptedCount} pref={pref} paused={paused} paidHere={paidHere} volunteerEnds={volunteerEnds} />} panelLabel="Your place on this job" foot={joinFoot} tail={fullCard}>
       {/* The facts a worker decides on are in the head (D2); the description follows, then the full card below keeps every detail. */}
       {job.description && (
         <section className="section">
@@ -220,14 +229,16 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
  * aside stands beside the page, and as the page's foot below that, where it stays above the dock while the page
  * scrolls (the green board's bottom action).
  */
-function JoinButtons({ jobId, modes }: { jobId: string; modes: string[] }) {
+function JoinButtons({ jobId, modes, volunteer }: { jobId: string; modes: string[]; volunteer: boolean }) {
+  // A volunteer job is signed up for, never applied to for pay (VOLUNTEERS.md, slice 3).
+  const words = joinLabels(volunteer);
   return (
     <>
       {modes.includes("application") && (
-        <ActionButton action={apply} fields={{ jobId }} label="Apply for This Job" pendingLabel="Applying…" variant="btn-primary btn-lg w-full" />
+        <ActionButton action={apply} fields={{ jobId }} label={words.apply} pendingLabel={words.applying} variant="btn-primary btn-lg w-full" />
       )}
       {modes.includes("instant_claim") && (
-        <ActionButton action={claim} fields={{ jobId }} label="Claim a spot" pendingLabel="Claiming…" variant={modes.includes("application") ? "btn-secondary btn-lg w-full" : "btn-primary btn-lg w-full"} />
+        <ActionButton action={claim} fields={{ jobId }} label={words.claim} pendingLabel={words.claiming} variant={modes.includes("application") ? "btn-secondary btn-lg w-full" : "btn-primary btn-lg w-full"} />
       )}
     </>
   );
@@ -255,6 +266,8 @@ async function WorkerPanel({
   acceptedCount,
   pref,
   paused,
+  paidHere,
+  volunteerEnds,
 }: {
   job: JobWithRefs;
   engagement: { id: string; jobId: string; status: EngagementStatus; createdAt: Date; applicationSnapshot: unknown; inviteNote: string | null; inviteExpiresAt: Date | null } | null;
@@ -265,6 +278,10 @@ async function WorkerPanel({
   pref: WorkerPref;
   /** Why hiring is paused on this job (empty = open): no joining or accepting is offered while it is. */
   paused: string[];
+  /** A volunteer job with an organization the worker has had paid work with: no place is offered (VOLUNTEERS.md). */
+  paidHere: boolean;
+  /** On a paid job: the worker's volunteer sign-ups with this organization that a hire here would end (0 = none). */
+  volunteerEnds: number;
 }) {
   const reasons = ownExclusions(pref, job);
   const excluded = (
@@ -295,6 +312,8 @@ async function WorkerPanel({
           Your status <StatusBadge status={engagementStatus(engagement, facts, new Date())} />
         </p>
         {paused.length > 0 && (engagement.status === "INVITED" || engagement.status === "OFFERED") && <PausedNote reasons={paused} />}
+        {paidHere && <p role="status" className="alert-info text-sm">{paidVolunteerMessage("worker")}</p>}
+        {volunteerEnds > 0 && <p role="note" className="alert-warning text-sm">{endsVolunteeringNote(volunteerEnds)}</p>}
         {engagement.status === "INVITED" && (
           <>
             {closed ? (
@@ -305,7 +324,7 @@ async function WorkerPanel({
               engagement.inviteExpiresAt && <p className="text-muted-sm">Answer by {day(engagement.inviteExpiresAt)}. The organization&apos;s note, if any, is in the history below.</p>
             )}
             <div className="flex flex-wrap items-start gap-2">
-              {!closed && !inviteExpired && !paused.length && <ActionButton action={acceptInvitation} fields={fields} label="Accept invitation" />}
+              {!closed && !inviteExpired && !paused.length && !paidHere && <ActionButton action={acceptInvitation} fields={fields} label="Accept invitation" />}
               <ActionButton action={declineAsWorker} fields={fields} label="Decline" pendingLabel="Declining…" variant="btn-ghost" confirm={{ text: `Decline this invitation? ${final}`, label: "Yes, decline" }} />
             </div>
             <WillSee sharing={(await loadSharing(workerId)).choices} approved={job.org.approved} invited kept={engagement.applicationSnapshot != null} />
@@ -321,7 +340,7 @@ async function WorkerPanel({
                   : `The organization offered you a spot. Nothing starts until you accept (${timeLeft(offerDeadline)}). Any note it sent is in the history below.`}
             </p>
             <div className="flex flex-wrap items-start gap-2">
-              {!offerExpired && offerDeadline && !closed && !paused.length && <ActionButton action={acceptInvitation} fields={fields} label="Accept offer" pendingLabel="Accepting…" />}
+              {!offerExpired && offerDeadline && !closed && !paused.length && !paidHere && <ActionButton action={acceptInvitation} fields={fields} label="Accept offer" pendingLabel="Accepting…" />}
               <ActionButton action={declineAsWorker} fields={fields} label="Decline offer" pendingLabel="Declining…" variant="btn-ghost" confirm={{ text: `Decline this offer? ${final}`, label: "Yes, decline the offer" }} />
             </div>
           </div>
@@ -387,14 +406,19 @@ async function WorkerPanel({
       {/* From 1280 the action sits here, in the aside beside the page. Below that it is the page's foot, which stays on screen. */}
       {paused.length ? (
         <PausedNote reasons={paused} />
+      ) : paidHere ? (
+        <p role="status" className="alert-info text-sm">{paidVolunteerMessage("worker")}</p>
       ) : canJoin(modes) ? (
+        <>
+        {volunteerEnds > 0 && <p role="note" className="alert-warning text-sm">{endsVolunteeringNote(volunteerEnds)}</p>}
         <div className="job-cta-bar hidden xl:block">
-          <JoinButtons jobId={job.id} modes={modes} />
+          <JoinButtons jobId={job.id} modes={modes} volunteer={isVolunteer(job.compensationMethod)} />
         </div>
+        </>
       ) : (
         <p className="text-muted-sm">This job hires by invitation only.</p>
       )}
-      <WillSee sharing={sharing.choices} approved={job.org.approved} join={joinText(modes)} />
+      <WillSee sharing={sharing.choices} approved={job.org.approved} join={joinText(modes, isVolunteer(job.compensationMethod))} />
     </section>
     <section className="section">
       <h2 className="section-title">Why it fits</h2>
@@ -420,9 +444,10 @@ async function WorkerPanel({
 }
 
 /** What a worker can do on an open job, in words; null when it hires by invitation only. */
-const joinText = (modes: string[]) => {
+const joinText = (modes: string[], volunteer = false) => {
   const apply = modes.includes("application");
   const claim = modes.includes("instant_claim");
+  if (volunteer) return apply && claim ? "sign up or volunteer for a spot" : apply ? "sign up" : claim ? "volunteer for a spot" : null;
   return apply && claim ? "apply or claim a spot" : apply ? "apply" : claim ? "claim a spot" : null;
 };
 

@@ -2,7 +2,7 @@ import { CalendarDays, MapPin, Scale, ShieldCheck, Users, Wallet } from "lucide-
 import type { ComponentType, ReactNode } from "react";
 import { day } from "@/components/DateRangeChip";
 import { readLaunch } from "@/lib/job-launch";
-import { jobCardAnswers, jobRulesLabel, jurisdictionProblems, readHiringModes, type CompensationMethod, type JobType } from "@/lib/jobs";
+import { isVolunteer, jobCardAnswers, jobRulesLabel, jurisdictionProblems, readHiringModes, type CompensationMethod, type JobType } from "@/lib/jobs";
 import type { JobStatus, JurisdictionProfile } from "@prisma/client";
 
 /**
@@ -75,7 +75,7 @@ export function JobFacts({
             ? "A spot goes to each person hired or who claims one."
             : "A spot goes to each person hired."}
       </Fact>
-      <Fact icon={Wallet} title="What counts as payable">
+      <Fact icon={Wallet} title={isVolunteer(job.compensationMethod) ? "What gets verified" : "What counts as payable"}>
         {a.payable}
       </Fact>
       <Fact icon={ShieldCheck} title="Credentials needed">

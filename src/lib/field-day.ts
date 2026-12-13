@@ -367,7 +367,11 @@ export interface ProgressStep {
 }
 
 /** `payout`: the pay step as the caller may show it (lib/pay-data shiftPay), with the way to unblock it when there is one. */
-export function shiftProgress(s: ShiftFacts, payout?: { done: boolean; detail: string; at?: Date; action?: ProgressStep["action"] }): ProgressStep[] {
+export function shiftProgress(
+  s: ShiftFacts,
+  payout?: { done: boolean; detail: string; at?: Date; action?: ProgressStep["action"] },
+  opts: { volunteer?: boolean } = {}
+): ProgressStep[] {
   const st = shiftState(s);
   const petition = s.workType === "PETITION";
   const returned = st.checkedOutAt !== null && st.packetsOut.length === 0;
@@ -415,6 +419,8 @@ export function shiftProgress(s: ShiftFacts, payout?: { done: boolean; detail: s
     },
     { key: "payout", label: "Payout", done: payout?.done ?? false, at: payout?.at, detail: payout?.detail ?? "Paid in the app after your supervisor approves the shift", ...(payout?.action ? { action: payout.action } : {}) },
   ];
+  // Volunteer work has no pay (VOLUNTEERS.md): the shift ends at its review, with no payout step waiting after it.
+  if (opts.volunteer) raw.pop();
   let current = false;
   return raw.map(({ done, ...step }) => {
     if (done) return { ...step, state: "done" as const };

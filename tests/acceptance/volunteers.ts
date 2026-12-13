@@ -12,9 +12,14 @@ import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
 import { saveSharing } from "@/lib/sharing-data";
 import { DEFAULT_SHARING } from "@/lib/sharing";
+import { acceptEngagement, applyToJob, claimJob, inviteWorker, moveEngagement } from "@/lib/engagements-data";
+import { cancellationOf } from "@/lib/scorecard";
+import { HIRED_FOR_PAY_NOTE, paidVolunteerMessage, VOLUNTEER_SHIFT_UNDER_WAY } from "@/lib/volunteer-engagements";
 
 const ORG = "00000000-0000-0000-0000-000000000001";
 const W1 = "00000000-0000-0000-0000-000000000101";
+const W2 = "00000000-0000-0000-0000-000000000102";
+const W3 = "00000000-0000-0000-0000-000000000103";
 const JUR = "00000000-0000-0000-0000-000000000021"; // the seeded CO/Denver profile
 const OWNER = "00000000-0000-0000-0000-0000000009b1";
 const H = 3_600_000;
@@ -145,6 +150,61 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   check("…and the job is as it was", (await p.job.findUniqueOrThrow({ where: { id: paid.id } })).compensationMethod === "SHIFT_RATE");
   const empty = await job({ compensationMethod: "HOURLY", payRateCents: 2500, title: "Nobody on it" });
   check("…and a job nobody is on may still be turned into a volunteer one", (await refused(() => p.job.update({ where: { id: empty.id }, data: { compensationMethod: "VOLUNTEER", payRateCents: null } }))) === null);
+  // --- Signing up: paid or volunteer, never both, per organization (slice 3) ---
+  // W1 has paid work with this organization (above), so its volunteer places are closed to them, however they start.
+  const claimW1 = await claimJob(W1, W1, vol.id);
+  check("someone with paid work for the organization can't claim a volunteer place with it, and is told why", !claimW1.ok && claimW1.reason === paidVolunteerMessage("worker"), claimW1);
+  const volApply = await job({ status: "PUBLISHED", hiringMethod: { modes: ["application"] } as Prisma.InputJsonValue });
+  const applyW1 = await applyToJob(W1, W1, volApply.id);
+  check("…nor sign up on one that takes applications", !applyW1.ok && applyW1.reason === paidVolunteerMessage("worker"), applyW1);
+  const inviteW1 = await inviteWorker(ORG, OWNER, volApply.id, W1);
+  check("…and the organization can't invite them to one: it is told why in its own words", !inviteW1.ok && inviteW1.reason === paidVolunteerMessage("org"), inviteW1);
+  check("…nothing was written for any of it", (await p.engagement.count({ where: { workerId: W1, jobId: { in: [vol.id, volApply.id] } } })) === 1);
+
+  // W2 volunteers first, then is hired for pay: their volunteer sign-ups with the organization end, nothing is rewritten.
+  const claimW2 = await claimJob(W2, W2, vol.id);
+  check("someone with no paid work for the organization volunteers for it", claimW2.ok && claimW2.status === "CLAIMED", claimW2);
+  const appliedW2 = await applyToJob(W2, W2, volApply.id);
+  check("…and signs up on a second volunteer job of its", appliedW2.ok, appliedW2);
+  const volEngW2 = claimW2.ok ? claimW2.engagementId : "";
+  const soon = new Date(Date.now() + 48 * H);
+  const futureShift = await p.shift.create({ data: { engagementId: volEngW2, startsAt: soon, endsAt: new Date(soon.getTime() + 4 * H), status: "SCHEDULED" } });
+  const pastStart = new Date(Date.now() - 30 * H);
+  const missedShift = await p.shift.create({ data: { engagementId: volEngW2, startsAt: pastStart, endsAt: new Date(pastStart.getTime() + 4 * H), status: "SCHEDULED" } });
+  const paidClaim = await job({ compensationMethod: "HOURLY", payRateCents: 2500, status: "PUBLISHED" });
+  const paidAppliedW2 = await applyToJob(W2, W2, (await job({ compensationMethod: "HOURLY", payRateCents: 2500, status: "PUBLISHED", hiringMethod: { modes: ["application"] } as Prisma.InputJsonValue })).id);
+  check("applying for paid work leaves their volunteer places as they are (only a hire ends them)", paidAppliedW2.ok && (await p.engagement.findUniqueOrThrow({ where: { id: volEngW2 } })).status === "CLAIMED", paidAppliedW2);
+  const hiredW2 = await claimJob(W2, W2, paidClaim.id);
+  check("a volunteer may be hired for pay by the same organization", hiredW2.ok && hiredW2.status === "CLAIMED", hiredW2);
+  const volRows = await p.engagement.findMany({ where: { workerId: W2, job: { compensationMethod: "VOLUNTEER" } }, include: { events: { orderBy: { createdAt: "asc" } } } });
+  check("…which ends both their volunteer sign-ups with it", volRows.length === 2 && volRows.every((e) => e.status === "WITHDRAWN"), volRows.map((e) => e.status));
+  check("…each with a new history line saying why, the earlier lines kept", volRows.every((e) => e.events.length === 2 && e.events[1].type === "WITHDRAWN" && e.events[1].note === HIRED_FOR_PAY_NOTE), volRows.map((e) => e.events.map((x) => x.type)));
+  const cancelled = await p.shift.findUniqueOrThrow({ where: { id: futureShift.id }, include: { events: true, validations: true } });
+  const why = cancelled.events.find((e) => e.type === "SHIFT_CANCELLED");
+  check("…its unstarted volunteer shift is cancelled, with the reason on the shift", cancelled.status === "CANCELLED" && !!why && (why.payload as { hiredForPay?: boolean }).hiredForPay === true, { status: cancelled.status, why });
+  check("…and the scorecard excuses it: taking paid work is never a no-show", cancellationOf({ ...cancelled, scheduledAt: cancelled.createdAt, events: cancelled.events, validations: cancelled.validations } as never) === "excused");
+  check("…a shift whose time already passed is left as it stands (cancelling it now would read as a no-show)", (await p.shift.findUniqueOrThrow({ where: { id: missedShift.id } })).status === "SCHEDULED");
+  const againW2 = await claimJob(W2, W2, (await job({ status: "PUBLISHED" })).id);
+  check("…and from then on they can't volunteer for the organization", !againW2.ok && againW2.reason === paidVolunteerMessage("worker"), againW2);
+
+  // W3 is out volunteering when the paid hire comes: it waits for the check-out, and nothing moves meanwhile.
+  const claimW3 = await claimJob(W3, W3, vol.id);
+  const volEngW3 = claimW3.ok ? claimW3.engagementId : "";
+  const nowStart = new Date(Date.now() - H);
+  await p.shift.create({ data: { engagementId: volEngW3, startsAt: nowStart, endsAt: new Date(nowStart.getTime() + 4 * H), status: "ACTIVE", checkInAt: nowStart } });
+  const paidInvite = await job({ compensationMethod: "HOURLY", payRateCents: 2500, status: "PUBLISHED", hiringMethod: { modes: ["invite"] } as Prisma.InputJsonValue });
+  const inviteW3 = await inviteWorker(ORG, OWNER, paidInvite.id, W3);
+  check("an organization may invite its volunteer to paid work", claimW3.ok && inviteW3.ok, { claimW3, inviteW3 });
+  const acceptW3 = inviteW3.ok ? await acceptEngagement(inviteW3.engagementId, { kind: "worker", profileId: W3, workerId: W3 }) : null;
+  check("accepting it while a volunteer shift with the organization is under way waits for the check-out", !!acceptW3 && !acceptW3.ok && acceptW3.reason === VOLUNTEER_SHIFT_UNDER_WAY, acceptW3);
+  check("…and nothing moved: the invitation is open, the volunteer place stands", inviteW3.ok && (await p.engagement.findUniqueOrThrow({ where: { id: inviteW3.engagementId } })).status === "INVITED" && (await p.engagement.findUniqueOrThrow({ where: { id: volEngW3 } })).status === "CLAIMED");
+  // The open paid invitation already counts as paid work: an offer on a volunteer application is refused too.
+  const appliedW3 = await applyToJob(W3, W3, volApply.id);
+  check("once invited to paid work, a new volunteer sign-up is refused", !appliedW3.ok && appliedW3.reason === paidVolunteerMessage("worker"), appliedW3);
+  const appW2 = await p.engagement.findFirstOrThrow({ where: { workerId: W2, jobId: volApply.id } });
+  const offerW2 = await moveEngagement(appW2.id, "offer", { kind: "org", profileId: OWNER, orgId: ORG });
+  check("…and an offer on an ended volunteer application can't be made", !offerW2.ok, offerW2);
+
 
   // --- Who may see volunteer history: the worker's choice, nobody until they make one ---
   const first = await saveSharing(W1, W1, DEFAULT_SHARING);

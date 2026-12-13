@@ -17,7 +17,8 @@ import {
   type EngagementAction,
   type HiringSnapshot,
 } from "@/lib/engagements";
-import { exclusionReasons, hiringPausedMessage, hiringPausedReasons, readDisclosure, readHiringModes, UUID_RE } from "@/lib/jobs";
+import { exclusionReasons, hiringPausedMessage, hiringPausedReasons, isVolunteer, readDisclosure, readHiringModes, UUID_RE } from "@/lib/jobs";
+import { HIRED_FOR_PAY_NOTE, HIRED_FOR_PAY_REASON, paidVolunteerMessage, VOLUNTEER_SHIFT_UNDER_WAY } from "@/lib/volunteer-engagements";
 import { effectivePreference, employerFitView } from "@/lib/political-fit";
 import { loadLatestPreference, orgHasRelationship } from "@/lib/political-fit-data";
 import { loadScorecard } from "@/lib/scorecard-data";
@@ -42,6 +43,60 @@ async function liveOffers(tx: Tx, jobId: string, exceptId: string | null, now: D
     select: { events: { where: { type: "OFFERED" }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } },
   });
   return offered.filter((o) => o.events[0] && offerExpiresAt(o.events[0].createdAt) > now).length;
+}
+
+/**
+ * Paid or volunteer, never both, per organization (docs/product/VOLUNTEERS.md, decisions 1 and 5): any engagement on
+ * one of the organization's paid jobs, in any state and at any time, keeps this worker from volunteering for it.
+ * Read under the worker's lock, which every way an engagement starts or moves holds first.
+ */
+async function hasPaidWorkWith(tx: Tx | ReturnType<typeof db>, workerId: string, orgId: string): Promise<boolean> {
+  return (await tx.engagement.count({ where: { workerId, job: { orgId, compensationMethod: { not: "VOLUNTEER" } } } })) > 0;
+}
+
+/** For the job page: whether a volunteer place there would be refused (the same rule, read without the locks). */
+export const hasPaidWorkWithOrg = (workerId: string, orgId: string) => hasPaidWorkWith(db(), workerId, orgId);
+
+/** Volunteer engagements with this organization that a paid hire ends: still waiting, or hired. */
+const ENDED_BY_PAID_HIRE = ["APPLIED", "INVITED", "OFFERED", "CLAIMED", "ACTIVE"] as const;
+
+/**
+ * Hired for pay by an organization: the worker's volunteer sign-ups with it end (decision 5), each with a new
+ * WITHDRAWN line and its unstarted shifts cancelled, excused (nothing is rewritten: statuses move as any withdrawal
+ * moves them). Returns a reason instead when one of those shifts is under way, so the hire waits for the check-out.
+ * Runs inside the hiring transaction, after the worker's and the paid job's locks.
+ */
+async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, actorId: string, at: Date): Promise<string | null> {
+  const ended = await tx.engagement.findMany({
+    where: { workerId, status: { in: [...ENDED_BY_PAID_HIRE] }, job: { orgId, compensationMethod: "VOLUNTEER" } },
+    select: { id: true, status: true, hiredById: true, jobId: true, worker: { select: { profileId: true, closedAt: true } }, job: { select: { orgId: true } } },
+    orderBy: { id: "asc" },
+  });
+  if (!ended.length) return null;
+  const ids = ended.map((e) => e.id);
+  const future = await tx.shift.findMany({ where: { engagementId: { in: ids }, status: "SCHEDULED", endsAt: { gt: at } }, select: { id: true }, orderBy: { id: "asc" } });
+  // A shift whose time has passed without a check-in is left as it stands: cancelling it now would read as a no-show.
+  // Worker → job → shift, the order field actions respect (a check-in holds only the shift's lock).
+  for (const s of future) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shift:${s.id}`}))`;
+  if (await tx.shift.count({ where: { engagementId: { in: ids }, status: "ACTIVE" } })) return VOLUNTEER_SHIFT_UNDER_WAY;
+  const payload = { by: "WORKER", reason: HIRED_FOR_PAY_REASON, hiredForPay: true };
+  for (const s of future) {
+    const { count } = await tx.shift.updateMany({ where: { id: s.id, status: "SCHEDULED" }, data: { status: "CANCELLED" } });
+    // Can't happen under the shift's lock; thrown so the hire rolls back whole.
+    if (!count) throw new Error("A volunteer shift changed while a paid hire ended it.");
+    await tx.workEvent.create({ data: { shiftId: s.id, type: "SHIFT_CANCELLED", payload, actorId, createdAt: at } });
+    await tx.auditEvent.create({ data: { actorId, action: "shift.cancelled", entityType: "Shift", entityId: s.id, metadata: payload, createdAt: at } });
+  }
+  for (const e of ended) {
+    const { count } = await tx.engagement.updateMany({ where: { id: e.id, status: e.status }, data: { status: "WITHDRAWN" } });
+    if (!count) throw new Error("A volunteer engagement changed while a paid hire ended it.");
+    await tx.engagementEvent.create({ data: { engagementId: e.id, type: "WITHDRAWN", actorId, note: HIRED_FOR_PAY_NOTE, createdAt: at } });
+    await notifyStep(tx, "WITHDRAWN", e, actorId, at);
+    await tx.auditEvent.create({
+      data: { actorId, action: "engagement.volunteer_ended", entityType: "Engagement", entityId: e.id, metadata: { from: e.status, reason: "hired_for_pay" }, createdAt: at },
+    });
+  }
+  return null;
 }
 
 
@@ -186,6 +241,9 @@ async function open(
       });
       if (recent >= INVITES_PER_WEEK) return { ok: false as const, reason: `You've sent this worker ${INVITES_PER_WEEK} invitations this week, the most allowed. Try again in a few days.` };
     }
+    if (isVolunteer(fresh.compensationMethod) && (await hasPaidWorkWith(tx, workerId, fresh.orgId))) {
+      return { ok: false as const, reason: paidVolunteerMessage(actor.kind) };
+    }
     const t = transition(existing?.status ?? null, action, actor.kind, {
       jobStatus: fresh.status,
       hiringModes: readHiringModes(fresh.hiringMethod),
@@ -195,6 +253,11 @@ async function open(
       inviteExpired: !!existing && inviteLapsed(existing.status, existing.inviteExpiresAt, at),
     });
     if (!t.ok) return { ok: false as const, reason: t.reason };
+    // An instant claim on a paid job hires: the worker's volunteer sign-ups with this organization end.
+    if (!isVolunteer(fresh.compensationMethod) && ACCEPTED_STATUSES.includes(t.status)) {
+      const blocked = await endVolunteerSignUps(tx, workerId, fresh.orgId, actor.profileId, at);
+      if (blocked) return { ok: false as const, reason: blocked };
+    }
     // Who the worker's direct messages are with: the inviter, or for an
     // instant claim the job's creator (else the owner). Applications get
     // theirs when someone accepts.
@@ -317,6 +380,10 @@ export async function moveEngagement(
       const missing = await credentialsMissing(tx, job, e.workerId, at);
       if (missing.length) return { ok: false as const, reason: missingCredentialsMessage(missing) };
     }
+    // Offering or accepting a volunteer place: paid or volunteer, never both (as in open()).
+    if ((action === "offer" || action === "accept") && isVolunteer(job.compensationMethod) && (await hasPaidWorkWith(tx, e.workerId, job.orgId))) {
+      return { ok: false as const, reason: paidVolunteerMessage(actor.kind) };
+    }
     const t = transition(current.status, action, actor.kind, {
       jobStatus: job.status,
       hiringModes: readHiringModes(job.hiringMethod),
@@ -328,6 +395,11 @@ export async function moveEngagement(
       liveOffers: offers,
     });
     if (!t.ok) return { ok: false as const, reason: t.reason };
+    // Hired for pay (an accepted invitation or offer): the worker's volunteer sign-ups with this organization end.
+    if (!isVolunteer(job.compensationMethod) && ACCEPTED_STATUSES.includes(t.status) && !ACCEPTED_STATUSES.includes(current.status)) {
+      const blocked = await endVolunteerSignUps(tx, e.workerId, job.orgId, actor.profileId, at);
+      if (blocked) return { ok: false as const, reason: blocked };
+    }
     // The worker's contact: whoever sends the offer, or the inviter.
     const hiredById =
       actor.kind === "org" && t.status === "OFFERED" ? actor.profileId : (current.hiredById ?? (t.status === "ACTIVE" ? await defaultBoss(tx, e.jobId, job.orgId) : null));

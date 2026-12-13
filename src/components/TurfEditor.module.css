@@ -155,7 +155,9 @@
   z-index: 2;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  max-height: min(48%, 26rem);
+  /* Tall enough that the preview, the size and the action all show at once; it folds away while drawing. */
+  /* As tall as it can be while the map's zoom buttons, top left, stay clear of it. */
+  max-height: calc(100% - 6.5rem);
   margin: 0 0.5rem 0.5rem;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -183,13 +185,25 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 0.875rem 0.875rem;
+  padding: 0 0.875rem;
+  /* Whatever is brought into view (a focused field, the size stepper) stops above the pinned footer, never under it. */
+  scroll-padding-bottom: 8.5rem;
 }
 .panel:not([data-open]) .panelBody { display: none; }
-/* The step's one action stays in reach at the foot of the sheet however far its content scrolls. */
+/* Open, the handle has an edge, so content scrolled under it reads as scrolled, not cut off. */
+.panel[data-open] .sheetHandle { border-bottom: 1px solid var(--border); margin-bottom: 0.5rem; }
+/* The sheet keeps to what decides the cut, so a phone shows it all at once: tighter steps, and no heading or
+   aside that the wide panel has room for. */
+.panelBody :global(.cut-panel) { display: grid; gap: 0.75rem; }
+.panelBody :global(.cut-panel) > :global(*) { margin-block: 0; }
+.panelBody :global(.cut-size-label),
+.panelBody :global(.cut-books-heading),
+.panelBody :global(.cut-order-hint) { display: none; }
+/* The step's one action is the sheet's footer (last in the panel): in reach however far the content above it
+   scrolls, and nothing sits under it to be cut off. */
 .panelBody :global(.cut-actions) {
   position: sticky;
-  bottom: -0.875rem;
+  bottom: 0;
   z-index: 1;
   margin-inline: -0.875rem;
   padding: 0.625rem 0.875rem 0.875rem;
@@ -210,8 +224,12 @@
     box-shadow: none;
   }
   .sheetHandle { display: none; }
+  .panelBody :global(.cut-panel) { gap: 1rem; }
+  .panelBody :global(.cut-size-label) { display: block; }
+  .panelBody :global(.cut-order-hint),
+  .panelBody :global(.cut-books-heading) { display: block; }
   .panel:not([data-open]) .panelBody { display: block; }
-  .panelBody { padding: 1rem 1.25rem 1.25rem; }
+  .panelBody { padding: 1rem 1.25rem 1.25rem; scroll-padding-bottom: 0; }
   .panelBody :global(.cut-actions) { position: static; margin: 0; padding: 0; border: 0; }
 }
 

@@ -76,8 +76,9 @@ export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData)
   // "Only doors inside an area I draw": the map's drawing travels as text. Ticked with nothing drawn is a mistake, never a whole-file cut.
   const area = fd.get("inArea") === "on" ? str(fd, "turfArea") : null;
   if (area === "") return { ok: false, message: "Draw the area first: tap the map at three or more corners.", errors: {} };
-  // From a preview: the cut takes exactly the doors it showed, or refuses.
-  const expectKey = str(fd, "previewKey") || null;
+  // From a preview, always: the cut takes exactly the doors it showed, or refuses. Without one nothing is cut.
+  const expectKey = str(fd, "previewKey");
+  if (!expectKey) return { ok: false, message: "Preview first: the cut makes exactly what the preview shows.", errors: {} };
   const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area, { by: str(fd, "cutBy"), count: str(fd, "bookCount") }, { expectKey }));
   if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {}, ...("changed" in r && r.changed ? { changed: true } : {}) };

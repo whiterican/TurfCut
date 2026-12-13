@@ -1312,6 +1312,10 @@ body {
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-button)] px-4 py-2 text-sm font-semibold transition;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
   }
+  /* Unavailable but still focusable (aria-disabled), so focus never drops to the page while a button waits. */
+  :is(.btn, .btn-primary, .btn-secondary, .btn-ghost)[aria-disabled="true"] {
+    @apply cursor-not-allowed opacity-50;
+  }
   .btn-primary {
     background: var(--primary);
     color: var(--on-primary);
@@ -1426,8 +1430,6 @@ body {
   .chip:has(input:disabled) {
     @apply cursor-not-allowed border-dashed text-subtle;
   }
-  /* The same switch as a button (role="switch", aria-checked), for forms where a checkbox would be reset when the
-     form is sent and its state travels in a hidden field instead. */
   /* Cutting walkbooks (staff): the map takes the room, the panel stays beside it on wide screens and under it on
      phones; in the full-screen map the same panel is a sheet (TurfEditor.module.css). */
   .cut-studio {
@@ -1479,6 +1481,8 @@ body {
     .cut-step { border-color: CanvasText; }
   }
 
+  /* The same switch as a button (role="switch", aria-checked), for forms where a checkbox would be reset when the
+     form is sent and its state travels in a hidden field instead. */
   .switch-btn {
     @apply relative inline-flex min-h-11 cursor-pointer items-center gap-3 pl-[3.25rem] text-left text-sm font-semibold text-fg;
   }

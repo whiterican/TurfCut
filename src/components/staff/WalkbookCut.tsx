@@ -8,7 +8,7 @@ import { DEFAULT_STOPS_PER_BOOK, MAX_BOOKS_PER_CUT, MAX_STOPS_PER_BOOK } from "@
 import { BookMarked, CircleCheck, FileText, MapPinOff, Maximize, Minus, Pentagon, Plus, RotateCcw, SquareDashed } from "lucide-react";
 import { PendingButton } from "@/components/PendingButton";
 import { TurfMap, type MapPin } from "@/components/TurfMap";
-import { bookColor, BOOK_INK, UNCUT_DOOR } from "@/lib/book-colors";
+import { bookColor, UNCUT_DOOR } from "@/lib/book-colors";
 import type { TurfPolygon } from "@/lib/field-day";
 
 const initial: WalkbookFormState = { ok: false, message: "", errors: {} };
@@ -27,7 +27,9 @@ function readDraft(key: string): TurfPolygon | null {
   try {
     const raw = window.sessionStorage.getItem(key);
     const t = raw ? (JSON.parse(raw) as TurfPolygon) : null;
-    return t?.type === "Polygon" && Array.isArray(t.coordinates?.[0]) ? t : null;
+    const ring = t?.type === "Polygon" ? t.coordinates?.[0] : null;
+    const isPoint = (c: unknown) => Array.isArray(c) && c.length === 2 && c.every((v) => typeof v === "number" && Number.isFinite(v));
+    return Array.isArray(ring) && ring.length >= 4 && ring.every(isPoint) ? t : null;
   } catch {
     return null;
   }
@@ -55,7 +57,7 @@ type Asked = { sig: string; preview: CutPreview };
 export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string; areaFile?: string | null; imports: Array<{ id: string; label: string; unassigned: number; hasPoints?: boolean; points?: Array<{ lat: number; lng: number }>; pointsMore?: boolean }> }) {
   // After a cut: made, the drawn area is cleared for the next one; refused as changed, the new preview is fetched straight away.
   const afterCut = useRef<(r: WalkbookFormState) => void>(() => {});
-  const [state, action] = useActionState(async (prev: WalkbookFormState, fd: FormData) => {
+  const [state, action, cutting] = useActionState(async (prev: WalkbookFormState, fd: FormData) => {
     const r = await cutWalkbooksAction(prev, fd);
     afterCut.current(r);
     return r;
@@ -80,6 +82,8 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   const [openMap, setOpenMap] = useState(0);
   // A new map (and a cleared draft) after a cut is made, so the next area starts empty.
   const [mapRound, setMapRound] = useState(0);
+  // The map couldn't load (no signal): no area can be drawn, so the whole file is the way on.
+  const [mapDown, setMapDown] = useState(false);
   // After a cut empties the chosen file, fall back to the next one with addresses left.
   const chosen = open.find((i) => i.id === importId) ?? open[0];
   // Off: the whole file. On: only the doors inside an area drawn on the map. One value decides the panel, the map and
@@ -118,29 +122,43 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   const sig = `${chosenId}|${inArea ? turfText : "file"}|${by}|${by === "doors" ? per : count}`;
   const current = asked && asked.sig === sig ? asked.preview : null;
   const ready = !!chosen && valid && (!inArea || !!turf) && !loadingMap;
+  // Only the newest preview asked for is shown: an older answer arriving late is dropped.
+  const asking = useRef(0);
   const runPreview = () => {
     if (!ready || !chosen) return;
     const want = sig;
+    const n = ++asking.current;
     setProblem("");
     startPreview(async () => {
       const r = await previewCutAction({ jobId, importId: chosen.id, cutBy: by, stopsPerBook: per, bookCount: count, turfArea: inArea ? turfText : null });
+      if (n !== asking.current) return;
       if (r.ok) setAsked({ sig: want, preview: r.preview });
       else setProblem(r.message);
     });
   };
-  // Sizing changed after a preview: preview again by itself, after a pause (not while the area is being drawn).
+  // Sizing changed after a preview of this same file and area: preview again by itself, once the number settles.
   const sizingSig = `${by}|${by === "doors" ? per : count}`;
   const lastSizing = useRef(sizingSig);
+  const autoPreview = useRef(() => {});
+  useEffect(() => {
+    const scope = (s: string) => s.split("|").slice(0, 2).join("|");
+    autoPreview.current = () => {
+      if (asked && scope(asked.sig) === scope(sig)) runPreview();
+    };
+  });
   useEffect(() => {
     if (lastSizing.current === sizingSig) return;
     lastSizing.current = sizingSig;
-    if (!asked || !ready || asked.sig.split("|").slice(0, 2).join("|") !== sig.split("|").slice(0, 2).join("|")) return;
-    const t = setTimeout(runPreview, 450);
+    const t = setTimeout(() => autoPreview.current(), 450);
     return () => clearTimeout(t);
-  });
+  }, [sizingSig]);
   useEffect(() => {
     afterCut.current = (r) => {
-      if (r.changed) runPreview();
+      // Refused because the doors changed: the old preview goes (its Create with it) and the new one is fetched.
+      if (r.changed) {
+        setAsked(null);
+        runPreview();
+      }
       if (r.ok && chosen) {
         writeDraft(draftKey(jobId, chosen.id), null);
         setAsked(null);
@@ -151,8 +169,17 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   });
 
   // Always on the page, whatever is shown with it: a screen reader announces a region that changes, often not one
-  // that appears already holding its message. A cut that used up the last addresses still says what it did.
-  const result = <p role="status" className={state.message ? (state.ok ? "text-success-msg" : "text-danger-msg") : "sr-only"}>{state.message}</p>;
+  // that appears already holding its message. A cut that used up the last addresses still says what it did. After a
+  // cut, focus comes here: the button that was pressed (and the full-screen map, if it was open) is gone.
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state.ok && state.message) resultRef.current?.focus();
+  }, [state]);
+  const result = (
+    <p ref={resultRef} tabIndex={-1} role="status" className={state.message ? (state.ok ? "text-success-msg" : "text-danger-msg") : "sr-only"}>
+      {state.message}
+    </p>
+  );
   if (!open.length)
     return (
       <div className="space-y-2">
@@ -195,9 +222,11 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
       stale={!!asked && !current}
       problem={problem}
       onPreview={runPreview}
-      onOpenMap={inArea && !expanded ? () => setOpenMap((n) => n + 1) : null}
+      onOpenMap={inArea && !expanded && !mapDown ? () => setOpenMap((n) => n + 1) : null}
+      mapDown={inArea && mapDown}
       state={state}
-      result={result}
+      // In the full-screen map the page's own message is behind the dialog: a refusal is said in the panel too.
+      refusal={expanded && !state.ok ? state.message : ""}
     />
   );
 
@@ -206,10 +235,13 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
       <form
         action={action}
         className="card space-y-4"
-        // Only "Create" sends this form, and only for a preview still on screen: Enter in a field, or closing the
-        // map, never cuts anything.
+        // Only "Create" sends this form, and only for a preview still on screen and once: Enter in a field, or
+        // closing the map, never cuts anything.
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+        }}
         onSubmit={(e) => {
-          if (loadingMap || !current || !current.doors || current.problem) e.preventDefault();
+          if (cutting || loadingMap || !current || !current.doors || current.problem) e.preventDefault();
         }}
       >
         <input type="hidden" name="jobId" value={jobId} />
@@ -275,6 +307,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
                   onTurf={setTurf}
                   openSignal={openMap}
                   onExpanded={setExpanded}
+                  onUnavailable={() => setMapDown(true)}
                   workspace={{ title: "Cut walkbooks", panel, summary }}
                 />
               ) : (
@@ -289,25 +322,28 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
           panel
         )}
       </form>
+      {/* Second in both returns, so the same region stays mounted when the last cut empties the file. */}
+      {result}
     </div>
   );
 }
 
 /** The map an area is drawn on: the file's uncut doors in grey and, once previewed, each door in its book's colour. */
-function AreaMap({ storeKey, points, preview, onTurf, openSignal, onExpanded, workspace }: {
+function AreaMap({ storeKey, points, preview, onTurf, openSignal, onExpanded, onUnavailable, workspace }: {
   storeKey: string;
   points: Array<{ lat: number; lng: number }>;
   preview: CutPreview | null;
   onTurf: (t: TurfPolygon | null) => void;
   openSignal: number;
   onExpanded: (open: boolean) => void;
+  onUnavailable: () => void;
   workspace: { title: string; panel: React.ReactNode; summary: React.ReactNode };
 }) {
   // The draft is read once, when this map is made (in the browser only), and saved with every change.
   const [draft] = useState(() => readDraft(storeKey));
   const base = useMemo<MapPin[]>(() => points.map((p, i) => ({ id: `p${i}`, lat: p.lat, lng: p.lng, color: UNCUT_DOOR, label: "A door not yet on a walkbook" })), [points]);
   const pins = useMemo<MapPin[]>(
-    () => (preview?.points.length ? [...base, ...preview.points.map((p, i) => ({ id: `b${i}`, lat: p.lat, lng: p.lng, color: bookColor(p.book), markInk: BOOK_INK, label: `Walkbook ${p.book}` }))] : base),
+    () => (preview?.points.length ? [...base, ...preview.points.map((p, i) => ({ id: `b${i}`, lat: p.lat, lng: p.lng, color: bookColor(p.book), label: `Walkbook ${p.book}` }))] : base),
     [base, preview]
   );
   return (
@@ -325,6 +361,8 @@ function AreaMap({ storeKey, points, preview, onTurf, openSignal, onExpanded, wo
       }}
       openSignal={openSignal}
       onExpandedChange={onExpanded}
+      onUnavailable={onUnavailable}
+      unavailableText="The map didn't load (no signal?), so no area can be drawn. Take the whole file, or reload."
       workspace={workspace}
     />
   );
@@ -351,14 +389,28 @@ function CutPanel(p: {
   problem: string;
   onPreview: () => void;
   onOpenMap: (() => void) | null;
+  mapDown: boolean;
   state: WalkbookFormState;
-  result: React.ReactNode;
+  refusal: string;
 }) {
   const { current } = p;
   const canCreate = !!current && current.doors > 0 && !current.problem && !p.previewing;
+  // The button pressed is swapped for the next step's (Preview for Create): where focus was left on nothing, it
+  // goes to the action now on offer.
+  const actions = useRef<HTMLDivElement>(null);
+  const key = current?.key ?? "";
+  useEffect(() => {
+    const at = document.activeElement;
+    if (key && (!at || at === document.body)) actions.current?.querySelector("button")?.focus();
+  }, [key]);
+  const preview = () => {
+    if (p.ready && !p.previewing) p.onPreview();
+  };
+  const line = p.problem || (p.previewing ? "Counting the doors…" : p.refusal || (p.stale ? "Something changed. Preview again." : ""));
   return (
-    <div className="space-y-4">
-      {p.inArea && !p.hasTurf && (
+    <div className="cut-panel space-y-4">
+      {p.mapDown && !p.hasTurf && <p className="field-error">The map didn&apos;t load, so no area can be drawn. Take the whole file, or reload.</p>}
+      {p.inArea && !p.hasTurf && !p.mapDown && (
         <div className="cut-step">
           <Pentagon aria-hidden className="size-5 shrink-0 text-[var(--link)]" />
           <div className="min-w-0 space-y-2">
@@ -374,34 +426,12 @@ function CutPanel(p: {
       )}
       {current && !p.stale && <PreviewResult preview={current} inArea={p.inArea} />}
       {/* One line that is always on the page, so a screen reader hears the preview arrive or go stale. */}
-      <p aria-live="polite" className={p.problem ? "field-error" : "text-hint"}>
-        {p.problem || (p.previewing ? "Counting the doors…" : p.stale ? "Something changed. Preview again to see what will be made." : "")}
+      <p aria-live="polite" className={!line ? "sr-only" : p.problem || (!p.previewing && p.refusal) ? "field-error" : "text-hint"}>
+        {line}
       </p>
 
-      {canCreate ? (
-        <>
-          <button type="button" role="switch" aria-checked={p.handOut} className="switch-btn" onClick={() => p.setHandOut(!p.handOut)}>
-            Hand them out to hired workers
-          </button>
-          <div className="cut-actions flex flex-wrap items-center gap-2">
-            <PendingButton pendingLabel="Creating…" doneLabel="Created" result={p.state.message ? p.state : null}>
-              Create {plural(current!.sizes.length, "walkbook", "walkbooks")}
-            </PendingButton>
-            <button type="button" className="btn-ghost min-h-11" onClick={p.onPreview} disabled={p.previewing}>
-              <RotateCcw aria-hidden className="size-4" /> Preview again
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="cut-actions">
-        <button type="button" className="btn-primary min-h-12 w-full justify-center sm:w-auto" onClick={p.onPreview} disabled={!p.ready || p.previewing} aria-busy={p.previewing || undefined}>
-          {p.previewing ? "Counting doors…" : current && !current.doors ? "Preview again" : "Preview"}
-        </button>
-        </div>
-      )}
-      {p.result}
       <div className="space-y-2 border-t border-border pt-3">
-        <p className="label">Walkbook size</p>
+        <p className="cut-size-label label">Walkbook size</p>
         <div role="group" aria-label="Size walkbooks by" className="segmented">
           <button type="button" aria-pressed={p.by === "doors"} onClick={() => p.setBy("doors")}>Doors each</button>
           <button type="button" aria-pressed={p.by === "books"} onClick={() => p.setBy("books")}>Walkbooks</button>
@@ -429,6 +459,28 @@ function CutPanel(p: {
         </div>
         {(p.errors.stopsPerBook || p.errors.bookCount) && <p className="field-error">{p.errors.stopsPerBook || p.errors.bookCount}</p>}
       </div>
+      {/* Last, so on a phone it is the sheet's footer: pinned in reach, with nothing below it to be cut off. */}
+      {canCreate ? (
+        <>
+          <button type="button" role="switch" aria-checked={p.handOut} className="switch-btn" onClick={() => p.setHandOut(!p.handOut)}>
+            Hand them out to hired workers
+          </button>
+          <div ref={actions} className="cut-actions flex flex-wrap items-center gap-2">
+            <PendingButton pendingLabel="Creating…" doneLabel="Created" result={p.state.message ? p.state : null}>
+              Create {plural(current!.sizes.length, "walkbook", "walkbooks")}
+            </PendingButton>
+            <button type="button" className="btn-ghost min-h-11" onClick={preview} aria-disabled={p.previewing || undefined}>
+              <RotateCcw aria-hidden className="size-4" /> Preview again
+            </button>
+          </div>
+        </>
+      ) : (
+        <div ref={actions} className="cut-actions">
+          <button type="button" className="btn-primary min-h-12 w-full justify-center sm:w-auto" onClick={preview} aria-disabled={!p.ready || p.previewing || undefined} aria-busy={p.previewing || undefined}>
+            {p.previewing ? "Counting…" : current && !current.doors ? "Preview again" : "Preview"}
+          </button>
+        </div>
+      )}
 
     </div>
   );
@@ -437,9 +489,9 @@ function CutPanel(p: {
 /** The preview: the one number that matters, why the rest is left out, and the books as they would be made. */
 function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boolean }) {
   const rows = [
-    { show: preview.booked > 0, icon: BookMarked, text: `${plural(preview.booked, "is", "are")} already on a walkbook`, n: preview.booked },
+    { show: preview.booked > 0, icon: BookMarked, text: "already on a walkbook", n: preview.booked },
     { show: inArea && preview.outside > 0, icon: SquareDashed, text: `outside the area`, n: preview.outside },
-    { show: preview.noPoint > 0, icon: MapPinOff, text: inArea ? "with no map point (can't be placed in an area)" : "with no map point: in the books, not on the map", n: preview.noPoint },
+    { show: preview.noPoint > 0, icon: MapPinOff, text: inArea ? "with no map point" : "with no map point: in the books, not on the map", n: preview.noPoint },
   ].filter((r) => r.show);
   const last = preview.firstNumber + preview.sizes.length - 1;
   return (
@@ -450,12 +502,12 @@ function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boole
         <p className="font-semibold">{preview.doors === 1 ? "door" : "doors"} to cut{inArea ? " in this area" : ""}</p>
       </div>
       {rows.length > 0 && (
-        <ul className="space-y-1.5">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
           {rows.map((r) => (
             <li key={r.text} className="flex items-center gap-2 text-sm text-muted">
               <r.icon aria-hidden className="size-4 shrink-0" />
               <span>
-                <span className="font-semibold tabular-nums text-fg">{n0(r.n)}</span> {r.text.replace(/^\d[\d,]* (is|are) /, "")}
+                <span className="font-semibold tabular-nums text-fg">{n0(r.n)}</span> {r.text}
               </span>
             </li>
           ))}
@@ -465,10 +517,10 @@ function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boole
       {preview.doors === 0 && !preview.problem && <p className="text-hint">{inArea ? "Draw a different area, or take the whole file." : "Nothing left in this file to cut."}</p>}
       {preview.sizes.length > 0 && !preview.problem && (
         <div className="space-y-1.5">
-          <p className="text-sm font-semibold">
+          <p className="cut-books-heading text-sm font-semibold">
             {preview.sizes.length === 1 ? `Walkbook ${preview.firstNumber}` : `Walkbooks ${preview.firstNumber}–${last}`}
           </p>
-          <ul aria-label="Doors in each walkbook" className="flex flex-wrap gap-1.5">
+          <ul aria-label="The walkbooks it would make, with their doors" className="flex flex-wrap gap-1.5">
             {preview.sizes.slice(0, 24).map((size, i) => (
               <li key={i} className="cut-book" style={{ "--book": bookColor(preview.firstNumber + i) } as React.CSSProperties}>
                 <span className="cut-book-n">{preview.firstNumber + i}</span>
@@ -478,7 +530,7 @@ function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boole
             ))}
             {preview.sizes.length > 24 && <li className="grid place-items-center px-1 text-xs font-semibold text-muted">+{n0(preview.sizes.length - 24)}</li>}
           </ul>
-          <p className="text-hint">In walking order, street by street. Split, join or move doors after; nothing is handed out unless you ask.</p>
+          <p className="cut-order-hint text-hint">In walking order. Split, join or move doors after.</p>
         </div>
       )}
     </div>

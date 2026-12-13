@@ -94,6 +94,8 @@ export function TurfMap({
   workspace,
   openSignal = 0,
   onExpandedChange,
+  onUnavailable,
+  unavailableText = "The map needs signal. The staging point and turf details are on this page.",
 }: {
   turf?: TurfPolygon | null;
   staging?: Point | null;
@@ -138,6 +140,10 @@ export function TurfMap({
   openSignal?: number;
   /** Told when the full-screen map opens and closes. */
   onExpandedChange?: (open: boolean) => void;
+  /** Told once if the map can't load (no signal), so a page that relies on drawing can offer another way. */
+  onUnavailable?: () => void;
+  /** What stands in for the map when it can't load. */
+  unavailableText?: string;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const inlineDock = useRef<HTMLDivElement>(null);
@@ -253,6 +259,13 @@ export function TurfMap({
   }, [focusLat, focusLng]);
   // The map's code or tiles can't load (no signal on a page saved offline).
   const [failed, setFailed] = useState(false);
+  const onUnavailableRef = useRef(onUnavailable);
+  useEffect(() => {
+    onUnavailableRef.current = onUnavailable;
+  });
+  useEffect(() => {
+    if (failed) onUnavailableRef.current?.();
+  }, [failed]);
   // Create the map once.
   useEffect(() => {
     let cancelled = false;
@@ -633,7 +646,7 @@ export function TurfMap({
     <div className="space-y-2">
       {failed ? (
         <p className={`turf-map flex w-full items-center justify-center rounded-[var(--radius-card)] border border-border p-4 text-center text-muted-sm ${className}`}>
-          The map needs signal. The staging point and turf details are on this page.
+          {unavailableText}
         </p>
       ) : (
         <div className="relative">
@@ -734,12 +747,11 @@ export function TurfMap({
             </div>
             {workspace && expanded && (
               <aside className={editor.panel} data-open={sheetOpen || undefined} aria-label={workspace.title}>
-                <button type="button" className={editor.sheetHandle} aria-expanded={sheetOpen} onClick={() => setSheetOpen(!sheetOpen)}>
+                <button type="button" className={editor.sheetHandle} aria-expanded={sheetOpen} aria-controls={`${dialogId}-panel`} onClick={() => setSheetOpen(!sheetOpen)}>
                   <span className="min-w-0 flex-1 text-left">{workspace.summary}</span>
                   {sheetOpen ? <ChevronDown aria-hidden size={18} /> : <ChevronUp aria-hidden size={18} />}
-                  <span className="sr-only">{sheetOpen ? "Fold the panel away" : "Open the panel"}</span>
                 </button>
-                <div className={editor.panelBody}>{workspace.panel}</div>
+                <div id={`${dialogId}-panel`} className={editor.panelBody}>{workspace.panel}</div>
               </aside>
             )}
             <footer className={editor.footer}>

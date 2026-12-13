@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireArea } from "@/lib/employer-session";
-import { assignWalkbook, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, moveStop, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { assignWalkbook, cutWalkbooks, previewCut, type CutPreview, geocodeImport, handOutRest, importAddresses, joinWalkbooks, moveStop, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { HAND_OUT_AT_ONCE, MAX_FILE_BYTES } from "@/lib/walkbooks";
 import { UUID_RE } from "@/lib/jobs";
 import { check } from "@/lib/rate-limit";
@@ -13,6 +13,29 @@ export interface WalkbookFormState {
   ok: boolean;
   message: string;
   errors: Record<string, string>;
+  /** The doors changed since the preview the cut was sent with: nothing was made; preview again. */
+  changed?: boolean;
+}
+
+export type CutPreviewState = { ok: true; preview: CutPreview } | { ok: false; message: string; errors: Record<string, string> };
+
+/**
+ * What "Create walkbooks" would make from these inputs, made by nothing: the cut itself, stopped before writing.
+ * Sent when the organizer asks (never while drawing), with the same fields the cut form sends.
+ */
+export async function previewCutAction(raw: { jobId?: unknown; importId?: unknown; cutBy?: unknown; stopsPerBook?: unknown; bookCount?: unknown; turfArea?: unknown }): Promise<CutPreviewState> {
+  const actor = await staff();
+  const input = raw && typeof raw === "object" ? raw : {};
+  const verdict = await check("walkbook-preview", actor.profileId);
+  if (verdict === "unavailable") return { ok: false, message: "Previews are unavailable right now. Try again in a moment.", errors: {} };
+  if (verdict === "limited") return { ok: false, message: "That's a lot of previews in a minute. Wait a moment, then preview again.", errors: {} };
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const area = input.turfArea === null || input.turfArea === undefined ? null : text(input.turfArea);
+  if (area === "") return { ok: false, message: "Draw the area first: three or more corners.", errors: {} };
+  const r = await orTryAgain("walkbook preview", () => previewCut(actor, text(input.jobId), text(input.importId), text(input.stopsPerBook), new Date(), area, { by: text(input.cutBy), count: text(input.bookCount) }));
+  if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
+  if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
+  return { ok: true, preview: { doors: r.doors, booked: r.booked, noPoint: r.noPoint, outside: r.outside, sizes: r.sizes, firstNumber: r.firstNumber, key: r.key, points: r.points, problem: r.problem } };
 }
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -53,9 +76,12 @@ export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData)
   // "Only doors inside an area I draw": the map's drawing travels as text. Ticked with nothing drawn is a mistake, never a whole-file cut.
   const area = fd.get("inArea") === "on" ? str(fd, "turfArea") : null;
   if (area === "") return { ok: false, message: "Draw the area first: tap the map at three or more corners.", errors: {} };
-  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area, { by: str(fd, "cutBy"), count: str(fd, "bookCount") }));
+  // From a preview, always: the cut takes exactly the doors it showed, or refuses. Without one nothing is cut.
+  const expectKey = str(fd, "previewKey");
+  if (!expectKey) return { ok: false, message: "Preview first: the cut makes exactly what the preview shows.", errors: {} };
+  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area, { by: str(fd, "cutBy"), count: str(fd, "bookCount") }, { expectKey }));
   if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
-  if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
+  if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {}, ...("changed" in r && r.changed ? { changed: true } : {}) };
   changed(r.jobId);
   const repeats = r.repeats ? ` ${r.repeats.toLocaleString("en-US")} ${r.repeats === 1 ? "address was" : "addresses were"} already on this job's walkbooks and left out.` : "";
   const left = r.left ? ` ${r.left.toLocaleString("en-US")} outside the area or without a map point ${r.left === 1 ? "is" : "are"} left for a later cut.` : "";

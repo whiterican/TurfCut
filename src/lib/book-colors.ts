@@ -8,3 +8,6 @@ export const BOOK_HUES = ["#5b3fa8", "#0f766e", "#b45309", "#be185d", "#1d4ed8",
 export const BOOK_INK = "#ffffff";
 
 export const bookColor = (bookNumber: number): string => BOOK_HUES[(((Math.trunc(bookNumber) - 1) % BOOK_HUES.length) + BOOK_HUES.length) % BOOK_HUES.length];
+
+/** A door not in the cut being previewed (outside the area, or not yet previewed): a quiet grey, so the books' colours stand out. */
+export const UNCUT_DOOR = "#8b919c";

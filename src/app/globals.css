@@ -1312,6 +1312,10 @@ body {
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-button)] px-4 py-2 text-sm font-semibold transition;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
   }
+  /* Unavailable but still focusable (aria-disabled), so focus never drops to the page while a button waits. */
+  :is(.btn, .btn-primary, .btn-secondary, .btn-ghost)[aria-disabled="true"] {
+    @apply cursor-not-allowed opacity-50;
+  }
   .btn-primary {
     background: var(--primary);
     color: var(--on-primary);
@@ -1426,6 +1430,57 @@ body {
   .chip:has(input:disabled) {
     @apply cursor-not-allowed border-dashed text-subtle;
   }
+  /* Cutting walkbooks (staff): the map takes the room, the panel stays beside it on wide screens and under it on
+     phones; in the full-screen map the same panel is a sheet (TurfEditor.module.css). */
+  .cut-studio {
+    display: grid;
+    gap: 1rem;
+  }
+  @media (min-width: 64rem) {
+    .cut-studio {
+      grid-template-columns: minmax(0, 1fr) 22rem;
+      align-items: start;
+    }
+  }
+  .cut-studio-map {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .cut-step {
+    display: flex;
+    gap: 0.75rem;
+    padding: 0.875rem;
+    border: 1px dashed var(--border-strong, var(--border));
+    border-radius: var(--radius-card);
+    background: var(--surface-2);
+  }
+  /* A proposed walkbook: its colour on the map, its number, its doors. */
+  .cut-book {
+    display: grid;
+    grid-template-rows: auto auto;
+    justify-items: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.375rem;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--book, var(--border));
+    background: var(--surface);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .cut-book-n {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  @media (forced-colors: active) {
+    .cut-book { border-top-color: CanvasText; }
+    .cut-step { border-color: CanvasText; }
+  }
+
   /* The same switch as a button (role="switch", aria-checked), for forms where a checkbox would be reset when the
      form is sent and its state travels in a hidden field instead. */
   .switch-btn {

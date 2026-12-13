@@ -10,8 +10,8 @@ import { loadWorkerEarnings, openDispute } from "@/lib/pay-data";
 import { closureFacts, exportAccount } from "@/lib/account-data";
 import { closureProblems } from "@/lib/account-closure";
 import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
-import { validateDraft, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
-import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
+import { validateDraft, validateJob, volunteeringLive, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
+import { approveJurisdictionVersion, proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
 import { loadSharing, saveSharing } from "@/lib/sharing-data";
 import { loadOrgProfile } from "@/lib/org-profile-data";
@@ -38,8 +38,10 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
 };
 
 (async () => {
-  // The first checks are about the off state: off whatever the shell running this has exported.
+  // On in this build (slice 5c); the first checks are about the emergency stop, TURFCUT_VOLUNTEERS=0.
   delete process.env.TURFCUT_VOLUNTEERS;
+  check("volunteering is on by default in this build", volunteeringLive());
+  process.env.TURFCUT_VOLUNTEERS = "0";
   const p = db();
   await p.profile.create({ data: { id: OWNER, role: "OWNER", orgId: ORG, displayName: "Vol Owner" } });
   const actor = { profileId: OWNER, orgId: ORG };
@@ -63,21 +65,21 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const paid = await job({ compensationMethod: "HOURLY", payRateCents: 2500, title: "Paid canvass", status: "PUBLISHED" });
   check("paid jobs are as they were: a rate, any status", paid.payRateCents === 2500);
 
-  // --- Off until the last slice is merged: nothing below can be reached in production ---
+  // --- The emergency stop (TURFCUT_VOLUNTEERS=0): nothing below can be reached while it is set ---
   const form = { type: "CANVASS", title: "Weekend door knock", jurisdictionId: JUR, city: "Denver", state: "CO", compensationMethod: "VOLUNTEER", payRate: "", headcount: "10", hiringModes: ["instant_claim"] };
   const profile = await p.jurisdictionProfile.findUniqueOrThrow({ where: { id: JUR } });
   const rules = profile.rules as Record<string, unknown>;
   const offForm = validateJob(form);
-  check("while volunteering is off, the form refuses a volunteer job", !offForm.ok && offForm.errors.compensationMethod === VOLUNTEERING_NOT_YET, offForm);
+  check("while volunteering is stopped, the form refuses a volunteer job", !offForm.ok && offForm.errors.compensationMethod === VOLUNTEERING_NOT_YET, offForm);
   const offPublish = await publishJob(vol.id, ORG, OWNER);
   check("…a stored one cannot be published", !offPublish.ok && offPublish.reasons.includes(VOLUNTEERING_NOT_YET), offPublish);
   const versionsBefore = await p.jurisdictionProfile.count();
   const offRules = await proposeJurisdictionVersion({ userId: OWNER, staff: true }, { state: "CO", locality: "Denver", rules: { ...readRules(profile.rules), compensationAllowed: ["HOURLY", "VOLUNTEER"] }, effectiveFrom: null, reason: "A crafted request" });
-  check("…and staff cannot list it on a rule profile, whatever is posted", !offRules.ok && offRules.message.includes("can't be allowed on a rule profile yet"), offRules);
+  check("…and staff cannot list it on a rule profile, whatever is posted", !offRules.ok && offRules.message.includes("can't be allowed on a rule profile right now"), offRules);
   check("…no version was written", (await p.jurisdictionProfile.count()) === versionsBefore);
 
-  // --- From here on: the rules once volunteering is on (the last slice switches it on; tests do it with this) ---
-  process.env.TURFCUT_VOLUNTEERS = "1";
+  // --- From here on: the rules with volunteering on, as in production (no stop set) ---
+  delete process.env.TURFCUT_VOLUNTEERS;
 
   // --- The app's rules: the form, the draft writer, the publish gate ---
   const withRate = validateJob({ ...form, payRate: "25" });
@@ -330,6 +332,19 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   check("a paid application still carries the fit answers the worker shared, in its snapshot and the organization's view", paidW7.ok && fitShared(paidSnap?.fit) && fitShared((await loadOrgProfile(W7, ORG))?.fit), { paidW7, fit: paidSnap?.fit });
   const paidOnly = await loadOrgScorecard(W1, ORG);
   check("the shared scorecard still has no volunteer work in it (the paid canvass shift had no doors; the volunteer one had 2)", paidOnly.segments.filter((sg) => sg.workType === "CANVASS").every((sg) => sg.history !== null && sg.history.doorsAttempted === 0), paidOnly.segments.map((sg) => [sg.workType, sg.history?.doorsAttempted]));
+
+  // --- The stop leaves running volunteer jobs alone: it blocks new ones, never strands live ones ---
+  const proposed = await proposeJurisdictionVersion({ userId: OWNER, staff: true }, { state: "CO", locality: "Denver", rules: { ...readRules(rules), compensationAllowed: ["HOURLY", "VOLUNTEER"] }, effectiveFrom: null, reason: "Next version, still listing volunteer work" });
+  process.env.TURFCUT_VOLUNTEERS = "0";
+  const approved = proposed.ok ? await approveJurisdictionVersion({ userId: OWNER, staff: true }, proposed.id, { approvalExpiresAt: null, reason: "Approved while volunteering is stopped" }) : null;
+  const liveVol = await p.job.findUniqueOrThrow({ where: { id: vol.id } });
+  check("while stopped, approving a version that lists volunteer work moves the live volunteer job onto it, still published", proposed.ok && !!approved?.ok && liveVol.jurisdictionId === proposed.id && liveVol.status === "PUBLISHED", { proposed, approved, at: liveVol.jurisdictionId, status: liveVol.status });
+  const W8 = "00000000-0000-0000-0000-000000000108";
+  await p.profile.create({ data: { id: W8, role: "WORKER" } });
+  await p.worker.create({ data: { id: W8, profileId: W8, displayName: "Vol Eight" } });
+  const claimW8 = await claimJob(W8, W8, vol.id);
+  check("…and it keeps taking volunteers", claimW8.ok && claimW8.status === "CLAIMED", claimW8);
+  delete process.env.TURFCUT_VOLUNTEERS;
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} FAILED`); process.exit(1); }

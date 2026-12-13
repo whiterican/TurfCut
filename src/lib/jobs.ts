@@ -66,15 +66,24 @@ export type CompensationMethod = (typeof COMPENSATION_METHODS)[number]["value"];
 export type PaidMethod = Exclude<CompensationMethod, "VOLUNTEER">;
 export const PAID_METHODS = COMPENSATION_METHODS.filter((m) => m.value !== "VOLUNTEER") as readonly { value: PaidMethod; label: string }[];
 /**
- * Whether volunteering is switched on in this build. Off until the last slice of the volunteer work is merged
- * (docs/product/VOLUNTEERS.md, "Switching it on"): until then the app has gaps a live volunteer job would fall into
- * (the paid-or-volunteer rule, who may see volunteer history), so the server refuses to list it on a rule profile, to
- * save a volunteer job and to publish one, whatever is posted. The last slice sets the constant to true.
- * Tests and a local dev server switch it on with TURFCUT_VOLUNTEERS=1, which a production build ignores.
+ * Whether volunteering is switched on (docs/product/VOLUNTEERS.md, "Switching it on"). On since its last slice
+ * merged. It is still only half of the lock: a place allows volunteer work only once staff list it on that place's
+ * rule profile, after counsel's word for that state.
+ * TURFCUT_VOLUNTEERS=0 switches it off again, in any environment: an emergency stop that can only restrict. While
+ * off, the server refuses to list it on a rule profile, to save a volunteer job and to publish one, whatever is
+ * posted; volunteer jobs already published keep running.
  */
-const VOLUNTEERING_LIVE = false;
-export const volunteeringLive = (): boolean => VOLUNTEERING_LIVE || (process.env.NODE_ENV !== "production" && process.env.TURFCUT_VOLUNTEERS === "1");
-export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available yet.";
+const VOLUNTEERING_LIVE = true;
+/**
+ * The stop is TURFCUT_VOLUNTEERS. It fails safe: unset or empty, or 1/on/true, means live; any other value
+ * (0, off, false, "stop", a typo) stops new volunteer jobs. Published volunteer jobs keep running either way.
+ */
+export function volunteeringLive(): boolean {
+  if (!VOLUNTEERING_LIVE) return false;
+  const v = (process.env.TURFCUT_VOLUNTEERS ?? "").trim().toLowerCase();
+  return v === "" || v === "1" || v === "on" || v === "true";
+}
+export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available right now.";
 /** A volunteer job: unpaid by its nature, so no rate, no pay line, no earnings (docs/product/VOLUNTEERS.md). */
 export const isVolunteer = (method: string | null | undefined): method is "VOLUNTEER" => method === "VOLUNTEER";
 export type HiringMode = (typeof HIRING_MODES)[number]["value"];
@@ -612,8 +621,9 @@ export function compensationProblem(method: CompensationMethod, rules: unknown):
   const r = obj(rules);
   const allowed = Array.isArray(r.compensationAllowed) ? (r.compensationAllowed as unknown[]) : [];
   // Volunteer work is allowed only where the rule profile says so, like any method but hourly: no silent default.
+  // Rules only, never the stop: this decides which version a live job moves to and whether it freezes, and a
+  // stop must not strand jobs already running. The stop is checked where jobs are saved and published.
   if (isVolunteer(method)) {
-    if (!volunteeringLive()) return VOLUNTEERING_NOT_YET;
     return allowed.includes(method) ? null : "This jurisdiction's rules don't cover volunteer work yet. Counsel has to add it to the rule profile before a volunteer job can be published here.";
   }
   const label = COMPENSATION_METHODS.find((m) => m.value === method)!.label.toLowerCase();
@@ -700,6 +710,7 @@ export function publishBlockerList(f: PublishFacts, now: Date = new Date()): Pub
     }
   }
   if (isVolunteer(f.job.compensationMethod)) {
+    if (!volunteeringLive()) job(VOLUNTEERING_NOT_YET, "compensationMethod");
     // Unpaid by its nature, and door canvassing only (the database refuses both too: prisma/v1-volunteers.sql).
     if (f.job.payRateCents) job("A volunteer job has no pay rate. Remove it.", "payRate");
     if (f.job.type !== "CANVASS") job("Volunteer jobs are door-to-door canvassing only for now.", "compensationMethod");

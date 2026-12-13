@@ -1,4 +1,4 @@
-import { affiliationLabel, cardAffiliation, jobCardAnswers, readDisclosure, type CompensationMethod, type JobType } from "@/lib/jobs";
+import { affiliationLabel, cardAffiliation, isVolunteer, jobCardAnswers, readDisclosure, type CompensationMethod, type JobType } from "@/lib/jobs";
 import { readLaunch } from "@/lib/job-launch";
 import { readTools, toolsText } from "@/lib/job-tools";
 import { CAMPAIGN_TYPES, issueLabel } from "@/lib/political-fit";
@@ -38,12 +38,14 @@ export function JobCard({
   const d = readDisclosure(job.campaignDisclosure);
   const aff = cardAffiliation(job.campaignDisclosure);
   const issues = Object.entries(d?.issues ?? {});
+  // Volunteer work (VOLUNTEERS.md): the card asks the same questions without promising pay, and has no pay disputes.
+  const unpaid = isVolunteer(job.compensationMethod);
   return (
     <div className="space-y-4">
       <dl className="list-card">
         <Row label="Who you work for">{a.who}</Row>
-        <Row label="What you're paid">{a.paidFor}</Row>
-        <Row label="What counts as payable">{a.payable}</Row>
+        <Row label={unpaid ? "Pay" : "What you're paid"}>{a.paidFor}</Row>
+        <Row label={unpaid ? "What gets verified" : "What counts as payable"}>{a.payable}</Row>
         <Row label="Credentials needed">{a.credentials.join(" · ") || "None"}</Row>
         {job.providesTraining && (
           <Row label="We provide training">
@@ -54,7 +56,7 @@ export function JobCard({
           {a.contacts ? (
             <>
               <span className="block">Emergencies: {a.contacts.emergency}</span>
-              <span className="block">Pay disputes: {a.contacts.disputes}</span>
+              {!unpaid && <span className="block">Pay disputes: {a.contacts.disputes}</span>}
               <span className="block">Lost materials: {a.contacts.lostMaterials}</span>
             </>
           ) : "Not set"}

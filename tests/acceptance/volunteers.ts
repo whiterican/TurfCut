@@ -5,7 +5,8 @@
    audience is nobody by default and is carried from one sharing version to the next. */
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { supervisorShiftAction } from "@/lib/field-day-data";
+import { loadFieldWindow, supervisorShiftAction } from "@/lib/field-day-data";
+import { loadWorkerEarnings, openDispute } from "@/lib/pay-data";
 import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
 import { validateDraft, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
 import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
@@ -14,7 +15,7 @@ import { saveSharing } from "@/lib/sharing-data";
 import { DEFAULT_SHARING } from "@/lib/sharing";
 import { acceptEngagement, applyToJob, claimJob, inviteWorker, moveEngagement } from "@/lib/engagements-data";
 import { cancellationOf } from "@/lib/scorecard";
-import { HIRED_FOR_PAY_NOTE, paidVolunteerMessage, VOLUNTEER_SHIFT_UNDER_WAY } from "@/lib/volunteer-engagements";
+import { HIRED_FOR_PAY_NOTE, paidVolunteerMessage, VOLUNTEER_NO_DISPUTE, VOLUNTEER_SHIFT_UNDER_WAY } from "@/lib/volunteer-engagements";
 
 const ORG = "00000000-0000-0000-0000-000000000001";
 const W1 = "00000000-0000-0000-0000-000000000101";
@@ -137,6 +138,17 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   // A line is refused if EITHER thing it names is volunteer work: a paid engagement cannot lend its name to a volunteer shift.
   check("a pay line naming a paid engagement and a volunteer shift is refused", /volunteer job has no pay/.test((await refused(() => p.payout.create({ data: { ...line, engagementId: paidEng.id, shiftId: shift.id } }))) ?? ""));
   check("…and one naming a volunteer engagement and a paid shift", /volunteer job has no pay/.test((await refused(() => p.payout.create({ data: { ...line, engagementId: eng.id, shiftId: paidShift.id } }))) ?? ""));
+
+  // --- The day and after: no pay anywhere for volunteer work (slice 4) ---
+  const earnings = await loadWorkerEarnings(W1);
+  const listed = earnings.campaigns.flatMap((c) => c.shifts.map((x) => x.shiftId));
+  check("Earnings never list a volunteer shift, not even at $0; the paid one is there", !listed.includes(shift.id) && listed.includes(paidShift.id), listed);
+  check("…and no campaign there is the volunteer job", !earnings.campaigns.some((c) => c.jobId === vol.id));
+  const disputeVol = await openDispute({ workerId: W1, profileId: W1 }, shift.id, "The count on this shift was wrong by ten doors.");
+  check("a pay dispute can't be opened on a volunteer shift, and says why", !disputeVol.ok && disputeVol.reason === VOLUNTEER_NO_DISPUTE, disputeVol);
+  check("…none was written", (await p.payDispute.count({ where: { shiftId: shift.id } })) === 0);
+  const board = await loadFieldWindow(ORG, new Date(start.getTime() - H), new Date(start.getTime() + 5 * H));
+  check("the field board marks the volunteer shift, and not the paid one", board.find((r) => r.shiftId === shift.id)?.volunteer === true && board.find((r) => r.shiftId === paidShift.id)?.volunteer === false, board.map((r) => [r.jobTitle, r.volunteer]));
 
   // --- People signed up for one or the other ---
   check("a volunteer job with people on it cannot become paid", /can't change between paid and volunteer/.test((await refused(() => p.job.update({ where: { id: vol.id }, data: { compensationMethod: "HOURLY", payRateCents: 2500 } }))) ?? ""));

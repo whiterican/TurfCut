@@ -125,9 +125,12 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
     isWorker && pay?.state.status === "APPROVED" && pay.amountCents > 0 && readiness === "setup"
       ? payoutCta(readiness, !!(await db().worker.findUnique({ where: { id: s.engagement.workerId }, select: { stripeAccountId: true } }))?.stripeAccountId)
       : null;
+  const volunteerShift = s.engagement.job.compensationMethod === "VOLUNTEER";
   const steps = shiftProgress(
     f,
-    pay
+    volunteerShift
+      ? undefined
+      : pay
       ? {
           done: pay.state.status === "PAID",
           at: pay.state.paidAt ?? undefined,
@@ -136,7 +139,8 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
         }
       : st.closeout?.status === "REJECTED"
         ? { done: false, detail: "No pay recorded — the shift wasn't approved" }
-        : undefined
+        : undefined,
+    { volunteer: volunteerShift }
   );
   // What approving would record, so the supervisor sees the pay they approve.
   const job0 = s.engagement.job;
@@ -332,7 +336,8 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
           <h2 className="section-title">Who handles problems</h2>
           <dl className="list-card">
             <Row label="Emergencies">{contacts.emergency}</Row>
-            <Row label="Pay disputes">{contacts.disputes}</Row>
+            {/* Volunteer work has no pay, so there is nothing to dispute (VOLUNTEERS.md). */}
+            {!volunteerShift && <Row label="Pay disputes">{contacts.disputes}</Row>}
             <Row label="Lost materials">{contacts.lostMaterials}</Row>
           </dl>
         </section>
@@ -570,7 +575,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
               </li>
             ))}
           </ul>
-          <p className="text-hint">Your original entries are kept. If a correction is wrong, dispute this shift&apos;s pay from Earnings.</p>
+          <p className="text-hint">Your original entries are kept. If a correction is wrong, {volunteerShift ? "ask the organization: volunteer work has no pay to dispute." : <>dispute this shift&apos;s pay from Earnings.</>}</p>
         </section>
       )}
       {!isWorker && turfSection}

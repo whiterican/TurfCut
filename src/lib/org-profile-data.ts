@@ -44,5 +44,6 @@ export async function loadOrgProfile(workerId: string, orgId: string, now = new 
 /** The same view for a viewer the worker picks on the preview (C2.6). */
 export async function previewOrgProfile(workerId: string, viewer: OrgOrPublic, now = new Date()): Promise<OrgProfileView | null> {
   const src = await loadProfileSource(workerId);
-  return src && orgProfileView(src, viewer, now);
+  // The preview pictures an organization "after you apply to one of its jobs": a paid application, which counts for fit.
+  return src && orgProfileView(src, viewer, now, true);
 }

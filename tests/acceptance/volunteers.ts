@@ -15,7 +15,7 @@ import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
 import { loadSharing, saveSharing } from "@/lib/sharing-data";
 import { loadOrgProfile } from "@/lib/org-profile-data";
-import { orgHasFitRelationship, orgHasRelationship } from "@/lib/political-fit-data";
+import { orgHasFitRelationship, orgHasRelationship, savePreferences } from "@/lib/political-fit-data";
 import { loadOrgScorecard } from "@/lib/shared-scorecard-data";
 import { DEFAULT_SHARING, SHARING_TEXT_VERSION } from "@/lib/sharing";
 import { acceptEngagement, applyToJob, claimJob, inviteWorker, moveEngagement } from "@/lib/engagements-data";
@@ -317,10 +317,17 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const W7 = "00000000-0000-0000-0000-000000000107";
   await p.profile.create({ data: { id: W7, role: "WORKER" } });
   await p.worker.create({ data: { id: W7, profileId: W7, displayName: "Vol Seven" } });
+  await savePreferences(W7, W7, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [] }, null);
   const appliedW7 = await applyToJob(W7, W7, volApply.id);
   check("a volunteer sign-up is a relationship for the sharing audiences (signing up counts as applying)", appliedW7.ok && (await orgHasRelationship(W7, ORG)), appliedW7);
   check("…but never for political-fit answers, which count paid work only", !(await orgHasFitRelationship(W7, ORG)));
-  check("…while paid work still is", await orgHasFitRelationship(W2, ORG));
+  const fitShared = (fit: unknown) => !!(fit as { fields?: { identity?: { shared?: boolean } } } | null)?.fields?.identity?.shared;
+  const volSnap = (await p.engagement.findFirstOrThrow({ where: { workerId: W7, jobId: volApply.id } })).applicationSnapshot as { fit?: unknown } | null;
+  check("…so the volunteer sign-up's hiring snapshot holds none of the shared fit answers", !!volSnap && !fitShared(volSnap.fit), volSnap?.fit);
+  check("…nor does the organization's view of the worker", !fitShared((await loadOrgProfile(W7, ORG))?.fit));
+  const paidW7 = await applyToJob(W7, W7, paidApply.id);
+  const paidSnap = (await p.engagement.findFirstOrThrow({ where: { workerId: W7, jobId: paidApply.id } })).applicationSnapshot as { fit?: unknown } | null;
+  check("a paid application still carries the fit answers the worker shared, in its snapshot and the organization's view", paidW7.ok && fitShared(paidSnap?.fit) && fitShared((await loadOrgProfile(W7, ORG))?.fit), { paidW7, fit: paidSnap?.fit });
   const paidOnly = await loadOrgScorecard(W1, ORG);
   check("the shared scorecard still has no volunteer work in it (the paid canvass shift had no doors; the volunteer one had 2)", paidOnly.segments.filter((sg) => sg.workType === "CANVASS").every((sg) => sg.history !== null && sg.history.doorsAttempted === 0), paidOnly.segments.map((sg) => [sg.workType, sg.history?.doorsAttempted]));
 

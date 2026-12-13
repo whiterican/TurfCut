@@ -51,8 +51,8 @@ export default async function MyWalkbooksPage() {
                 </div>
                 <div className={hasMapPoints(b.stops) ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start" : "max-w-2xl"}>
                   {hasMapPoints(b.stops) && (
-                    <div className="lg:sticky lg:top-4 lg:order-2">
-                      <WorkerMap userId={userId} stops={b.stops} className="h-56 lg:h-96" />
+                    <div className="walk-host lg:sticky lg:top-4 lg:order-2">
+                      <WorkerMap userId={userId} stops={b.stops} className="h-[52svh] min-h-64 lg:h-96" name={b.name} record={{ jobType: b.job.type, holding: b.holding, hasPoll: b.poll.length > 0 }} />
                       {/* The key is for the pins: in the list every stop says its outcome in words. */}
                       <OutcomeLegend className="mt-2" />
                     </div>

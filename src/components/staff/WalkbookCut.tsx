@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cutWalkbooksAction, type WalkbookFormState } from "@/app/jobs/[jobId]/walkbooks/actions";
-import { DEFAULT_STOPS_PER_BOOK, MAX_STOPS_PER_BOOK } from "@/lib/walkbooks";
+import { bookSizes, cutWords, DEFAULT_STOPS_PER_BOOK, MAX_BOOKS_PER_CUT, MAX_STOPS_PER_BOOK } from "@/lib/walkbooks";
+import { Minus, Plus } from "lucide-react";
 import { PendingButton } from "@/components/PendingButton";
 import { TurfMap } from "@/components/TurfMap";
 import { UNVISITED_COLOR } from "@/lib/stop-outcomes";
@@ -16,6 +17,29 @@ const NO_POINTS: Array<{ lat: number; lng: number }> = [];
 function AreaMap({ points }: { points: Array<{ lat: number; lng: number }> }) {
   const pins = useMemo(() => points.map((p, i) => ({ id: `p${i}`, lat: p.lat, lng: p.lng, color: UNVISITED_COLOR, label: "A door still to cut" })), [points]);
   return <TurfMap editable allowStaging={false} className="h-80" label="Draw the area to cut walkbooks from" noun="area" pins={pins} />;
+}
+
+/** The cut before it is made: one small tile per walkbook with its doors, then the same in words. */
+function CutPreview({ sizes, tooBig, inArea }: { sizes: number[] | null; tooBig: boolean; inArea: boolean }) {
+  const shown = !inArea && !tooBig && sizes?.length ? sizes.slice(0, 10) : [];
+  const words = inArea ? "Sized from the doors inside your area, in walking order." : tooBig ? `More than ${MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.` : sizes?.length ? cutWords(sizes) : "";
+  return (
+    <div className="space-y-1.5">
+      {shown.length > 0 && (
+        <div aria-hidden className="flex flex-wrap gap-1.5">
+          {shown.map((n, i) => (
+            <span key={i} className="grid h-11 min-w-9 place-items-center rounded-[var(--radius-xs)] border border-border bg-surface-2 px-1.5 text-xs font-bold tabular-nums text-fg">
+              {n}
+            </span>
+          ))}
+          {sizes!.length > shown.length && <span className="grid h-11 place-items-center px-1 text-xs font-semibold text-muted">+{(sizes!.length - shown.length).toLocaleString("en-US")}</span>}
+        </div>
+      )}
+      {/* One line that is always on the page, so a screen reader hears it change (an inserted region often goes unread). */}
+      <p aria-live="polite" className={tooBig ? "field-error" : inArea ? "text-hint" : "text-sm font-semibold text-fg"}>{words}</p>
+      {shown.length > 0 && <p className="text-hint">In walking order, street by street.</p>}
+    </div>
+  );
 }
 
 /**
@@ -33,6 +57,10 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   const open = imports.filter((i) => i.unassigned > 0);
   const [importId, setImportId] = useState(areaFile && open.some((i) => i.id === areaFile) ? areaFile : (open[0]?.id ?? ""));
   const [per, setPer] = useState(String(DEFAULT_STOPS_PER_BOOK));
+  // Sized by doors in each walkbook, or by how many walkbooks to make. Each keeps its own number.
+  const [by, setBy] = useState<"doors" | "books">("doors");
+  const [count, setCount] = useState("4");
+  const [handOut, setHandOut] = useState(false);
   // After a cut empties the chosen file, fall back to the next one with addresses left.
   const chosen = open.find((i) => i.id === importId) ?? open[0];
   // Off: the whole file. On: only the doors inside an area drawn on the map. One value decides the hint, the map and
@@ -54,8 +82,20 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
     const qs = q.toString();
     startMap(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   };
-  const n = Number(per);
-  const books = chosen && Number.isInteger(n) && n >= 1 && n <= MAX_STOPS_PER_BOOK ? Math.ceil(chosen.unassigned / n) : null;
+  const value = by === "doors" ? per : count;
+  const setValue = by === "doors" ? setPer : setCount;
+  const most = by === "doors" ? MAX_STOPS_PER_BOOK : MAX_BOOKS_PER_CUT;
+  const n = Number(value);
+  const valid = /^\d+$/.test(value.trim()) && n >= 1 && n <= most;
+  // The plan as it would come out for the whole file. With an area, how many doors are inside is known only once it is cut.
+  const sizes = chosen && valid && !inArea ? bookSizes(chosen.unassigned, by === "doors" ? { by, doors: n } : { by, books: n }) : null;
+  // By fives for doors, landing on the fives (3 + 5 is 5, not 8); by ones for walkbooks.
+  const step = (d: number) => {
+    const from = valid ? n : 0;
+    const size = Math.abs(d);
+    const next = size > 1 ? (d > 0 ? Math.floor(from / size) + 1 : Math.ceil(from / size) - 1) * size : from + d;
+    setValue(String(Math.min(most, Math.max(1, next))));
+  };
   // Always on the page, whatever is shown with it: a screen reader announces a region that changes, often not one
   // that appears already holding its message. A cut that used up the last addresses still says what it did.
   const result = <p role="status" className={state.message ? (state.ok ? "text-success-msg" : "text-danger-msg") : "sr-only"}>{state.message}</p>;
@@ -78,7 +118,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
       }}
     >
       <input type="hidden" name="jobId" value={jobId} />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr]">
+      <div>
         <label className="min-w-0 space-y-1.5">
           <span className="label">File</span>
           {/* The file travels in a hidden field that follows the state: a form that has just been sent resets its
@@ -102,23 +142,48 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
             ))}
           </select>
         </label>
-        <label className="min-w-0 space-y-1.5">
-          <span className="label">Stops per walkbook</span>
-          <input name="stopsPerBook" type="number" inputMode="numeric" min={1} max={MAX_STOPS_PER_BOOK} step={1} className="field" required value={per} onChange={(e) => setPer(e.target.value)} />
-          {state.errors.stopsPerBook && <p className="field-error">{state.errors.stopsPerBook}</p>}
-        </label>
       </div>
-      <p className="text-hint">
-        Stops go in walking order: by ZIP and street, up the odd side and back down the even side.
-        {books !== null && !inArea && ` That makes ${books.toLocaleString("en-US")} ${books === 1 ? "walkbook" : "walkbooks"}.`}
-      </p>
+      {/* Hidden fields that follow the state: a form that has just been sent resets its own controls. */}
+      <input type="hidden" name="cutBy" value={by} />
+      <input type="hidden" name="stopsPerBook" value={per} />
+      <input type="hidden" name="bookCount" value={count} />
+      <input type="hidden" name="handOut" value={handOut ? "on" : ""} />
+      <div className="space-y-3">
+        <div role="group" aria-label="Size walkbooks by" className="segmented">
+          <button type="button" aria-pressed={by === "doors"} onClick={() => setBy("doors")}>Doors each</button>
+          <button type="button" aria-pressed={by === "books"} onClick={() => setBy("books")}>Walkbooks</button>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn-secondary size-12 shrink-0 justify-center !p-0" onClick={() => step(by === "doors" ? -5 : -1)} aria-label={by === "doors" ? "5 fewer doors" : "One fewer walkbook"}>
+            <Minus aria-hidden className="size-5" />
+          </button>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={most}
+            step={1}
+            required
+            className="field text-center text-xl font-bold tabular-nums"
+            aria-label={by === "doors" ? "Doors in each walkbook" : "Number of walkbooks"}
+            aria-invalid={!valid || undefined}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <button type="button" className="btn-secondary size-12 shrink-0 justify-center !p-0" onClick={() => step(by === "doors" ? 5 : 1)} aria-label={by === "doors" ? "5 more doors" : "One more walkbook"}>
+            <Plus aria-hidden className="size-5" />
+          </button>
+        </div>
+        {(state.errors.stopsPerBook || state.errors.bookCount) && <p className="field-error">{state.errors.stopsPerBook || state.errors.bookCount}</p>}
+        <CutPreview sizes={sizes} tooBig={!!chosen && valid && !inArea && sizes === null} inArea={inArea} />
+      </div>
       {/* A button and a hidden field, not a checkbox: a form that has just been sent resets its checkboxes, and a
           lost tick here would turn "only this area" into "the whole file". The field follows the state, always. */}
       <input type="hidden" name="inArea" value={inArea ? "on" : ""} />
       {chosen?.hasPoints && (
         <div className="space-y-2">
-          <button type="button" role="switch" aria-checked={inArea} aria-busy={loadingMap} disabled={loadingMap} className="btn-secondary" onClick={() => setArea(inArea ? null : chosen.id)}>
-            {loadingMap ? "One moment…" : inArea ? "Cut the whole file instead" : "Only doors inside an area I draw"}
+          <button type="button" role="switch" aria-checked={inArea} aria-busy={loadingMap} disabled={loadingMap} className="switch-btn" onClick={() => setArea(inArea ? null : chosen.id)}>
+            {loadingMap ? "One moment…" : "Only doors inside an area I draw"}
           </button>
           {inArea && (
             <>
@@ -130,8 +195,11 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
           )}
         </div>
       )}
-      <PendingButton pendingLabel="Cutting…" doneLabel="Cut" result={state.message ? state : null}>
-        Cut walkbooks
+      <button type="button" role="switch" aria-checked={handOut} className="switch-btn" onClick={() => setHandOut(!handOut)}>
+        Hand them out to hired workers
+      </button>
+      <PendingButton pendingLabel="Making…" doneLabel="Made" result={state.message ? state : null}>
+        Make walkbooks
       </PendingButton>
     </form>
     {result}

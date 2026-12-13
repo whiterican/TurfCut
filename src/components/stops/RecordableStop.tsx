@@ -1,6 +1,6 @@
 "use client";
 
-import { OPEN_PIN_EVENT } from "@/lib/map-events";
+import { OPEN_PIN_EVENT, WALK_ATTR } from "@/lib/map-events";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, CloudOff, Minus, Plus } from "lucide-react";
 import { newId } from "@/lib/client-id";
@@ -127,6 +127,8 @@ export function RecordableStop({
   });
   useEffect(() => {
     const onPin = (e: Event) => {
+      // While the map fills the screen its own card shows the tapped door; this row, behind it, stays as it is.
+      if (document.documentElement.hasAttribute(WALK_ATTR)) return;
       if ((e as CustomEvent<string>).detail === fromServer.id) fromPin.current();
     };
     window.addEventListener(OPEN_PIN_EVENT, onPin);

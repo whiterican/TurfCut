@@ -28,7 +28,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { bookName, cutBooks, MAX_STOPS_PER_BOOK, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, readStopsPerBook, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { bookName, HAND_OUT_AT_ONCE, bookSizes, cutBooks, readCutPlan, MAX_STOPS_PER_BOOK, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -153,8 +153,10 @@ export async function cutWalkbooks(
   perBookRaw: unknown,
   now = new Date(),
   /** A drawn area (the map's GeoJSON, as text): only the file's doors with a map point inside it are cut; the rest stay for a later cut. */
-  areaRaw: unknown = null
-): Promise<{ ok: true; books: number; stops: number; repeats: number; left: number; jobId: string } | Fail> {
+  areaRaw: unknown = null,
+  /** Sized by number of walkbooks instead of doors per walkbook: `{ by: "books", count }` as the form sent them. */
+  sizing: { by?: unknown; count?: unknown } = {}
+): Promise<{ ok: true; books: number; stops: number; repeats: number; left: number; jobId: string; firstNumber: number } | Fail> {
   if (!UUID_RE.test(jobId)) return { ok: false, reason: "Job not found." };
   let area: TurfPolygon | null = null;
   // Anything given as an area that isn't a drawn shape (empty text included) is refused: only "no area at all" means the whole file.
@@ -168,8 +170,9 @@ export async function cutWalkbooks(
   }
   if (!UUID_RE.test(importId)) return { ok: false, reason: "Pick a file to cut from." };
   // The lock is keyed on job.id as read back from the database, not on jobId as it arrived.
-  const per = readStopsPerBook(perBookRaw);
-  if (!per.ok) return { ok: false, reason: per.reason, errors: { stopsPerBook: per.reason } };
+  const read = readCutPlan(sizing.by, perBookRaw, sizing.count);
+  if (!read.ok) return { ok: false, reason: read.reason, errors: { [read.field]: read.reason } };
+  const plan = read.plan;
   return db().$transaction(
     async (tx) => {
       const job = await tx.job.findFirst({ where: { id: jobId, orgId: actor.orgId }, select: { id: true } });
@@ -195,16 +198,18 @@ export async function cutWalkbooks(
       if (!free.length) return { ok: false as const, reason: "No door of this file with a map point is inside that area." };
       const left = all.length - free.length;
       const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
-      const books = cutBooks(walkOrderByMap(free), per.value, (last._max.number ?? 0) + 1);
-      if (books[books.length - 1].number > MAX_BOOK_NUMBER) return { ok: false as const, reason: "That's more walkbooks than one job can hold. Use more stops per walkbook." };
+      const sizes = bookSizes(free.length, plan);
+      if (!sizes) return { ok: false as const, reason: `That would put more than ${MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.`, errors: { bookCount: "Ask for more walkbooks." } };
+      const books = cutBooks(walkOrderByMap(free), sizes, (last._max.number ?? 0) + 1);
+      if (books[books.length - 1].number > MAX_BOOK_NUMBER) return { ok: false as const, reason: plan.by === "books" ? "That's more walkbooks than one job can hold. Ask for fewer." : "That's more walkbooks than one job can hold. Use more doors per walkbook." };
       // Two statements however many books: ids are made here so the stops can name their book.
       const made = books.map((b) => ({ ...b, id: randomUUID() }));
       await tx.walkbook.createMany({ data: made.map((b) => ({ id: b.id, jobId: job.id, importId: imp.id, number: b.number, name: b.name, createdById: actor.profileId, createdAt: now })) });
       await tx.walkbookStop.createMany({ data: made.flatMap((b) => b.stops.map((s, i) => ({ walkbookId: b.id, addressId: s.id, stopNumber: i + 1 }))) });
       await tx.auditEvent.create({
-        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, stopsPerBook: per.value, firstNumber: books[0].number, ...(area ? { insideDrawnArea: true, leftForLater: left, area: JSON.parse(JSON.stringify(area)) as Prisma.InputJsonValue } : {}) }, createdAt: now },
+        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, largestBook: sizes[0], smallestBook: sizes[sizes.length - 1], ...(plan.by === "books" ? { booksAsked: plan.books } : { doorsAsked: plan.doors }), firstNumber: books[0].number, ...(area ? { insideDrawnArea: true, leftForLater: left, area: JSON.parse(JSON.stringify(area)) as Prisma.InputJsonValue } : {}) }, createdAt: now },
       });
-      return { ok: true as const, books: books.length, stops: free.length, repeats, left, jobId: job.id };
+      return { ok: true as const, books: books.length, stops: free.length, repeats, left, jobId: job.id, firstNumber: books[0].number };
     },
     { timeout: 30_000 }
   );
@@ -303,11 +308,17 @@ export async function assignWalkbook(
  * notice, and only if the book is still unheld and the worker still holds none when its turn comes: what another
  * staff member did meanwhile is left alone and counted as skipped. The first refusal or failure stops the rest and
  * is returned with how many were given before it, so the page can show what did happen.
+ *
+ * `only` narrows it to the books numbered in a range (the ones a cut just made, so "hand them out" on the cut form
+ * never sends out an older book someone was holding back) and can lower the most given in one go.
  */
-export async function handOutRest(actor: Staff, jobId: string, now = new Date()): Promise<{ ok: true; given: number; skipped: number; jobId: string; stopped: string | null } | Fail> {
+export async function handOutRest(actor: Staff, jobId: string, now = new Date(), only: { from?: number; to?: number; max?: number } = {}): Promise<{ ok: true; given: number; skipped: number; jobId: string; stopped: string | null } | Fail> {
   const data = await loadJobWalkbooks(actor.orgId, jobId);
   if (!data) return { ok: false, reason: "Job not found." };
-  const plan = handOutPlan(data.books, data.hired);
+  const { from, to: upTo } = only;
+  const offered = (n: number) => from === undefined || upTo === undefined || (n >= from && n <= upTo);
+  // Held books all stay in (a worker holding an older book is not free); of the unheld, only the range is offered.
+  const plan = handOutPlan(data.books.filter((b) => b.holder || offered(b.number)), data.hired, Math.max(1, Math.min(only.max ?? HAND_OUT_AT_ONCE, HAND_OUT_AT_ONCE)));
   let given = 0;
   let skipped = 0;
   for (const { book, to } of plan) {
@@ -560,6 +571,8 @@ export async function loadJobWalkbooks(
     /** Also give, per file, the map points of its doors still to cut (the page's "inside an area" map): points only, no address. */
     /** The one file whose uncut doors the cut-by-area map dots (the file the organizer switched the map on for). */
     cutPointsFor?: string | null;
+    /** Also give where each book's doors are (the page's map of the walkbooks): the book's number and a point, nothing else. */
+    bookPoints?: boolean;
   } = {}
 ) {
   if (!UUID_RE.test(jobId)) return null;
@@ -644,6 +657,25 @@ export async function loadJobWalkbooks(
     : [];
   const cutPointsBy = new Map<string, Array<{ lat: number; lng: number }>>();
   for (const r of cutPointRows) cutPointsBy.set(r.importId, [...(cutPointsBy.get(r.importId) ?? []), { lat: r.lat, lng: r.lng }]);
+  // Dots for the map of the walkbooks: a book number and a point (to about a metre), nothing else. Every book gets
+  // its share of the cap, its doors taken evenly along the walk, so a large job shows all its books thinly and not
+  // its first few in full. Never a file past its date, deleted yet or not: the 30 days are a promise, not a schedule.
+  const perBook = Math.max(1, Math.floor(BOOK_POINTS_SHOWN / Math.max(1, books.length)));
+  const bookPointRows = opts.bookPoints && books.length
+    ? await db().$queryRaw<Array<{ number: number; lat: number; lng: number; thinned: boolean }>>(addressSql`
+        SELECT x."number", x."lat", x."lng", (x.n > ${perBook}) AS "thinned" FROM (
+          SELECT w."number", round(a."lat"::numeric, 5)::float8 AS "lat", round(a."lng"::numeric, 5)::float8 AS "lng",
+                 row_number() OVER (PARTITION BY w."id" ORDER BY s."stopNumber") AS rn,
+                 count(*) OVER (PARTITION BY w."id") AS n
+          FROM "public"."WalkbookStop" s
+          JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
+          JOIN "public"."ImportedAddress" a ON a."id" = s."addressId"
+          JOIN "public"."AddressImport" i ON i."id" = a."importId" AND i."purgedAt" IS NULL AND i."deleteAfter" > now()
+          WHERE w."jobId" = ${job.id}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL
+        ) x
+        WHERE (x.rn - 1) % GREATEST(1, ceil(x.n::numeric / ${perBook})::int) = 0
+        ORDER BY x."number", x.rn LIMIT ${BOOK_POINTS_SHOWN}`)
+    : [];
   const withoutBy = new Map<string, typeof firstWithout>();
   for (const r of firstWithout) withoutBy.set(r.importId, [...(withoutBy.get(r.importId) ?? []), r]);
   const progress = await loadJobProgress(job.id, new Map(books.map((b) => [b.id, b._count.stops])));
@@ -658,6 +690,9 @@ export async function loadJobWalkbooks(
     hired: hired.map((e) => ({ engagementId: e.id, name: e.worker.displayName })),
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
+    bookPoints: bookPointRows.map((r) => ({ number: r.number, lat: r.lat, lng: r.lng })),
+    // Some book has more doors with a point than its share of the map: its doors are drawn thinned.
+    bookPointsThinned: bookPointRows.some((r) => r.thinned),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
     imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, expired: !i.purgedAt && !live.has(i.id), hasPoints: live.has(i.id) && placed.has(i.id), cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),
@@ -898,6 +933,8 @@ export async function geocodeImport(
 
 /** How many of a file's uncut doors the cut-by-area map dots. */
 const CUT_POINTS_SHOWN = 1500;
+/** The most dots the map of a job's walkbooks draws. */
+const BOOK_POINTS_SHOWN = 2000;
 /** How many of a file's addresses without a map point the walkbooks page lists. */
 const UNPLACED_SHOWN = 20;
 

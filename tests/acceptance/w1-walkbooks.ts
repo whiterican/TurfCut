@@ -521,11 +521,21 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   // Renumbering, each way it is done. Six stops, from the middle and from the end.
   const ids = async (id: string) => (await loadWalkbookForStaff(ORG, id))!.stops.map((x) => x.id);
   const numbered = async (id: string) => (await loadWalkbookForStaff(ORG, id))!.stops.every((x, k) => x.stopNumber === k + 1);
+  // Two books of `per` and `rows - per` stops, from one file. A cut evens its books out, so the uneven pair is made the
+  // way staff would make it: one book split where it should end, or (past 500 doors) two books, a split and a join.
   const pair = async (rows: number, per: number, street: string) => {
     const f = await importAddresses(owner, META, "address,city,state,zip\n" + Array.from({ length: rows }, (_, k) => `${k + 1} ${street},Denver,CO,80202`).join("\n") + "\n");
-    const two = f.ok && (await cutWalkbooks(owner, job.id, f.importId, String(per))).ok ? await p.walkbook.findMany({ where: { importId: f.importId }, orderBy: { number: "asc" }, select: { id: true } }) : [];
-    if (two.length !== 2) throw new Error(`the stage for ${street} isn't set`);
-    return [two[0].id, two[1].id] as const;
+    const made = f.ok && (await cutWalkbooks(owner, job.id, f.importId, "500")).ok ? await p.walkbook.findMany({ where: { importId: f.importId }, orderBy: { number: "asc" }, select: { id: true, _count: { select: { stops: true } } } }) : [];
+    const fail = () => new Error(`the stage for ${street} isn't set`);
+    if (made.length === 1) {
+      const cut = await splitWalkbook(owner, made[0].id, per);
+      if (!cut.ok) throw fail();
+      return [made[0].id, cut.newId] as const;
+    }
+    if (made.length !== 2) throw fail();
+    const cut = await splitWalkbook(owner, made[1].id, per - made[0]._count.stops);
+    if (!cut.ok || !(await joinWalkbooks(owner, made[0].id, made[1].id)).ok) throw fail();
+    return [made[0].id, cut.newId] as const;
   };
   const [six, sixTo] = await pair(8, 6, "Six St");
   const sixBefore = await ids(six);
@@ -548,6 +558,35 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("a stop from the middle of a full book moves out, and the other 499 keep their order, numbered 1 to 499", fullMove.ok && JSON.stringify(await ids(full)) === JSON.stringify([...fullBefore.slice(0, 249), ...fullBefore.slice(250)]) && (await numbered(full)), fullMove);
   check("…and the page offers that book as somewhere to move a stop, though the two are too big to join", (await loadWalkbookForStaff(ORG, fullTo, new Date(), { joinable: true }))!.movable.some((o) => o.id === full) && !(await loadWalkbookForStaff(ORG, fullTo, new Date(), { joinable: true }))!.joinable.some((o) => o.id === full));
 
+  // --- Cut by number of walkbooks, evenly, and hand out only what the cut made ---
+  const evenFile = await importAddresses(owner, META, "address,city,state,zip\n" + Array.from({ length: 1003 }, (_, k) => `${k + 1} Even St,Denver,CO,80202`).join("\n") + "\n");
+  if (!evenFile.ok) throw new Error(`the even file didn't import: ${JSON.stringify(evenFile)}`);
+  const tooFew = await cutWalkbooks(owner, job.id, evenFile.importId, "", new Date(), null, { by: "books", count: "2" });
+  check("two walkbooks from 1,003 doors is refused (over 500 each), and nothing is made", !tooFew.ok && /more than 500/.test(tooFew.reason) && (await p.walkbook.count({ where: { importId: evenFile.importId } })) === 0, tooFew);
+  for (const bad of ["0", "-1", "2.5", "many", ""]) {
+    const r = await cutWalkbooks(owner, job.id, evenFile.importId, "60", new Date(), null, { by: "books", count: bad });
+    check(`a number of walkbooks of "${bad}" is refused`, !r.ok && (await p.walkbook.count({ where: { importId: evenFile.importId } })) === 0, r);
+  }
+  // An older book comes back from a hired worker first: now there is a free worker and an older unheld book,
+  // which is exactly what "hand out the new ones" must leave alone.
+  const stage = (await loadJobWalkbooks(ORG, job.id))!;
+  const heldByHired = stage.books.find((b) => b.holder && stage.hired.some((h) => h.engagementId === b.holder!.engagementId));
+  if (!heldByHired || !(await assignWalkbook(owner, heldByHired.id, "")).ok) throw new Error("the stage for the narrowed hand-out isn't set");
+  const unheldBefore = (await loadJobWalkbooks(ORG, job.id))!.books.filter((b) => !b.holder).map((b) => b.id);
+  const even = await cutWalkbooks(owner, job.id, evenFile.importId, "", new Date(), null, { by: "books", count: "3" });
+  const evenBooks = await p.walkbook.findMany({ where: { importId: evenFile.importId }, orderBy: { number: "asc" }, select: { id: true, number: true, _count: { select: { stops: true } } } });
+  check("three walkbooks from 1,003 doors are 335, 334 and 334", even.ok && even.books === 3 && JSON.stringify(evenBooks.map((b) => b._count.stops)) === "[335,334,334]" && even.firstNumber === evenBooks[0].number, even);
+  const evenAudit = await p.auditEvent.findFirst({ where: { action: "walkbook.cut", entityId: job.id }, orderBy: { createdAt: "desc" } });
+  const evenMeta = evenAudit?.metadata as Record<string, unknown> | undefined;
+  check("the cut is audited with what was asked and the sizes made", evenMeta?.importId === evenFile.importId && evenMeta?.booksAsked === 3 && evenMeta?.largestBook === 335 && evenMeta?.smallestBook === 334 && !("stopsPerBook" in (evenMeta ?? {})), evenMeta);
+  const evenWas = (await loadJobWalkbooks(ORG, job.id))!;
+  const freeWorkers = evenWas.hired.filter((h) => !evenWas.books.some((b) => b.holder?.engagementId === h.engagementId)).length;
+  const only = await handOutRest(owner, job.id, new Date(), { from: evenBooks[0].number, to: evenBooks[1].number, max: 1 });
+  const evenNow = (await loadJobWalkbooks(ORG, job.id))!;
+  const newlyHeld = evenNow.books.filter((b) => b.holder && !evenWas.books.find((x) => x.id === b.id)?.holder).map((b) => b.number);
+  check("a hand-out narrowed to the new books gives no older book and no more than asked", only.ok && only.given === Math.min(freeWorkers, 1) && newlyHeld.length === only.given && newlyHeld.every((n) => n === evenBooks[0].number) && unheldBefore.every((id) => !evenNow.books.find((b) => b.id === id)?.holder), { only, freeWorkers, newlyHeld });
+  check("…and there was a free worker to give one to, so that check is not empty", freeWorkers > 0, freeWorkers);
+
   // --- Cut only the doors inside a drawn area ---
   const areaFile = await importAddresses(owner, META, "address,city,state,zip,lat,lng\n1 In St,Denver,CO,80202,39.7500,-104.9900\n2 In St,Denver,CO,80202,39.7502,-104.9902\n9 Out St,Denver,CO,80202,39.9000,-104.5000\n5 Nowhere St,Denver,CO,80202,,\n");
   if (!areaFile.ok) throw new Error(`the area file didn't import: ${JSON.stringify(areaFile)}`);
@@ -568,6 +607,17 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const restCut = await cutWalkbooks(owner, job.id, areaFile.importId, "50");
   check("a cut with no area takes the rest, point or no point", restCut.ok && restCut.stops === 2 && restCut.left === 0, restCut);
   check("the audit says the cut was by area", ((await p.auditEvent.findFirst({ where: { action: "walkbook.cut", entityId: job.id, metadata: { path: ["importId"], equals: areaFile.importId } }, orderBy: { createdAt: "asc" } }))?.metadata as { insideDrawnArea?: boolean; leftForLater?: number })?.insideDrawnArea === true);
+
+  // --- The map of the job's walkbooks: a book number and a point per door, and never a file past its date ---
+  const areaBooks = (await p.walkbook.findMany({ where: { importId: areaFile.importId }, select: { number: true } })).map((b) => b.number);
+  const drawn = (await loadJobWalkbooks(ORG, job.id, { bookPoints: true }))!;
+  check("the map of walkbooks is given a book number and a point per door, and nothing else", drawn.bookPoints.length > 0 && drawn.bookPoints.every((c) => Object.keys(c).sort().join() === "lat,lng,number") && areaBooks.length > 0 && areaBooks.every((n) => drawn.bookPoints.some((c) => c.number === n)), { areaBooks, n: drawn.bookPoints.length });
+  check("…and only when the page asks for it", (await loadJobWalkbooks(ORG, job.id))!.bookPoints.length === 0);
+  const areaDate = (await p.addressImport.findUniqueOrThrow({ where: { id: areaFile.importId }, select: { deleteAfter: true, createdAt: true } }));
+  await p.addressImport.update({ where: { id: areaFile.importId }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) }, select: { id: true } });
+  const afterDate = (await loadJobWalkbooks(ORG, job.id, { bookPoints: true }))!;
+  check("a file past its date gives the map none of its doors, deleted yet or not", areaBooks.every((n) => !afterDate.bookPoints.some((c) => c.number === n)), afterDate.bookPoints.filter((c) => areaBooks.includes(c.number)).length);
+  await p.addressImport.update({ where: { id: areaFile.importId }, data: areaDate, select: { id: true } });
 
   // --- Take back from people who left ---
   const tb = (await loadJobWalkbooks(ORG, job.id))!;

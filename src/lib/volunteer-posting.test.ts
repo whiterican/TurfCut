@@ -1,7 +1,7 @@
 /**
- * Volunteers slice 2 (docs/product/VOLUNTEERS.md): posting and finding a volunteer job. Volunteering stays off in
- * this build; these pin how the builder and the feed behave once it is on, and that the browser's copy of the
- * switch never decides for the server.
+ * Volunteers slice 2 (docs/product/VOLUNTEERS.md): posting and finding a volunteer job. These pin how the builder and
+ * the feed behave, and that the browser's copy of the switch never decides for the server (stopped here with
+ * TURFCUT_VOLUNTEERS=0, the emergency stop).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { jobCardAnswers, parseFeedFilters, validateJob, validateJobInBrowser, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
@@ -12,9 +12,9 @@ const payErrors = (v: ReturnType<typeof validateJob>) => (v.ok ? {} : Object.fro
 const form = { type: "CANVASS", title: "Door knock", jurisdictionId: "00000000-0000-0000-0000-000000000021", city: "Denver", state: "CO", compensationMethod: "VOLUNTEER", payRate: "", headcount: "5", hiringModes: ["instant_claim"] };
 
 describe("the builder's volunteer option", () => {
-  beforeEach(() => vi.stubEnv("TURFCUT_VOLUNTEERS", ""));
+  beforeEach(() => vi.stubEnv("TURFCUT_VOLUNTEERS", "0"));
 
-  it("the server refuses a volunteer job while volunteering is off, whatever the form claims", () => {
+  it("the server refuses a volunteer job while volunteering is stopped, whatever the form claims", () => {
     const v = validateJob(form);
     expect(!v.ok && v.errors.compensationMethod).toBe(VOLUNTEERING_NOT_YET);
   });
@@ -32,7 +32,7 @@ describe("the builder's volunteer option", () => {
     expect(!v.ok && v.errors.compensationMethod).toBe(VOLUNTEERING_NOT_YET);
   });
 
-  it("the server's check takes no switch from anyone: one argument, and the switch it reads is off", () => {
+  it("the server's check takes no switch from anyone: one argument, and the switch it reads is stopped", () => {
     expect(validateJob.length).toBe(1);
     const v = (validateJob as (...a: unknown[]) => ReturnType<typeof validateJob>)(form, { volunteering: true });
     expect(!v.ok && v.errors.compensationMethod).toBe(VOLUNTEERING_NOT_YET);

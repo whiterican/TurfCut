@@ -40,9 +40,9 @@ export function rulesProblems(rules: JurisdictionRules): string[] {
   const out: string[] = [];
   if (!rules.compensationAllowed.length) out.push("Allow at least one pay method.");
   if (rules.compensationAllowed.some((m) => !isMethod(m))) out.push("Unknown pay method.");
-  // Listing it is what switches volunteering on in a place. Refused here, not only left off the form, until the
-  // volunteer work is finished (lib/jobs volunteeringLive): a crafted request must not be able to switch it on early.
-  if (rules.compensationAllowed.includes("VOLUNTEER") && !volunteeringLive()) out.push("Volunteer work can't be allowed on a rule profile yet: it isn't available.");
+  // Listing it is what switches volunteering on in a place. Refused here, not only left off the form, while
+  // volunteering is stopped (lib/jobs volunteeringLive): a crafted request must not be able to get round the stop.
+  if (rules.compensationAllowed.includes("VOLUNTEER") && !volunteeringLive()) out.push("Volunteer work can't be allowed on a rule profile right now: volunteering is stopped.");
   if (rules.compensationAllowed.includes("PER_UNIT") !== rules.perUnitAllowed) out.push("Per-unit pay is allowed only with counsel's explicit per-unit approval, and that approval means the method is allowed.");
   if (rules.notes.length > NOTES_MAX) out.push(`Keep the notes to ${NOTES_MAX} characters or fewer.`);
   return out;

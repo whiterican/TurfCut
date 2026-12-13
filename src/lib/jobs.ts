@@ -66,15 +66,16 @@ export type CompensationMethod = (typeof COMPENSATION_METHODS)[number]["value"];
 export type PaidMethod = Exclude<CompensationMethod, "VOLUNTEER">;
 export const PAID_METHODS = COMPENSATION_METHODS.filter((m) => m.value !== "VOLUNTEER") as readonly { value: PaidMethod; label: string }[];
 /**
- * Whether volunteering is switched on in this build. Off until the last slice of the volunteer work is merged
- * (docs/product/VOLUNTEERS.md, "Switching it on"): until then the app has gaps a live volunteer job would fall into
- * (the paid-or-volunteer rule, who may see volunteer history), so the server refuses to list it on a rule profile, to
- * save a volunteer job and to publish one, whatever is posted. The last slice sets the constant to true.
- * Tests and a local dev server switch it on with TURFCUT_VOLUNTEERS=1, which a production build ignores.
+ * Whether volunteering is switched on (docs/product/VOLUNTEERS.md, "Switching it on"). On since its last slice
+ * merged. It is still only half of the lock: a place allows volunteer work only once staff list it on that place's
+ * rule profile, after counsel's word for that state.
+ * TURFCUT_VOLUNTEERS=0 switches it off again, in any environment: an emergency stop that can only restrict. While
+ * off, the server refuses to list it on a rule profile, to save a volunteer job and to publish one, whatever is
+ * posted; volunteer jobs already published keep running.
  */
-const VOLUNTEERING_LIVE = false;
-export const volunteeringLive = (): boolean => VOLUNTEERING_LIVE || (process.env.NODE_ENV !== "production" && process.env.TURFCUT_VOLUNTEERS === "1");
-export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available yet.";
+const VOLUNTEERING_LIVE = true;
+export const volunteeringLive = (): boolean => VOLUNTEERING_LIVE && process.env.TURFCUT_VOLUNTEERS !== "0";
+export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available right now.";
 /** A volunteer job: unpaid by its nature, so no rate, no pay line, no earnings (docs/product/VOLUNTEERS.md). */
 export const isVolunteer = (method: string | null | undefined): method is "VOLUNTEER" => method === "VOLUNTEER";
 export type HiringMode = (typeof HIRING_MODES)[number]["value"];

@@ -28,12 +28,16 @@ export interface FieldRow {
   state: ShiftState;
   /** The turf the shift was given, for the coverage map (P1.7). */
   turf: TurfPolygon | null;
+  /** Unpaid volunteer work (VOLUNTEERS.md): labelled on the board so it is never read as a paid shift. */
+  volunteer?: boolean;
 }
 
 export interface FieldGroup {
   jobId: string;
   jobTitle: string;
   staging: string | null;
+  /** The job is volunteer work. */
+  volunteer: boolean;
   rows: FieldRow[];
   checkedIn: number;
   packetsOut: number;
@@ -48,7 +52,7 @@ export function groupField(rows: FieldRow[]): FieldGroup[] {
   for (const r of rows) {
     const k = `${r.jobId}\u0000${r.staging ?? ""}`;
     let g = by.get(k);
-    if (!g) by.set(k, (g = { jobId: r.jobId, jobTitle: r.jobTitle, staging: r.staging, rows: [], checkedIn: 0, packetsOut: 0, packetsHeld: 0, signatures: 0 }));
+    if (!g) by.set(k, (g = { jobId: r.jobId, jobTitle: r.jobTitle, staging: r.staging, volunteer: !!r.volunteer, rows: [], checkedIn: 0, packetsOut: 0, packetsHeld: 0, signatures: 0 }));
     g.rows.push(r);
     if (r.state.checkedInAt) g.checkedIn++;
     g.packetsOut += r.state.packetsOut.length;

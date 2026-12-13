@@ -49,7 +49,8 @@ export default async function MyShiftsPage({ searchParams }: { searchParams: Pro
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
         title: s.engagement.job.title,
-        org: s.engagement.job.org.name,
+        // Unpaid work is always labelled (VOLUNTEERS.md), so a volunteer shift never reads like a paid one.
+        org: s.engagement.job.compensationMethod === "VOLUNTEER" ? `${s.engagement.job.org.name} · Volunteer` : s.engagement.job.org.name,
         staging: s.stagingLocation,
         status: shiftStatusLabel(shiftState(facts(s)), { endsAt: s.endsAt, now }),
       }))}

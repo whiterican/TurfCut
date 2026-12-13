@@ -140,9 +140,19 @@ place's profile on counsel's word, and nowhere else.
   a spot with or accept an invitation from" sharing audience, as the consent's words read (signing up is applying).
   It is also what lets the organization open its volunteer's profile to schedule them. Leaving it out would need
   new consent wording; say if you want that.
-- Slice 4: the shift page still shows a pay step; a worker's earnings would list a volunteer shift at $0; a pay
-  dispute could be opened on one; a volunteer review has no "final" state (that comes from pay lines today); job
-  cards answer "is this payable" as if every job paid.
+- ~~Slice 4: the shift page still shows a pay step; earnings would list a volunteer shift at $0; a pay dispute could
+  be opened on one; job cards answer "is this payable" as if every job paid.~~ Closed by slice 4:
+  - **Shift page:** a volunteer shift's steps end at its review, with no payout step after it, no pay estimate, and
+    no "Pay disputes" contact.
+  - **Earnings:** volunteer shifts are left out entirely, not shown at $0; statements were already built from pay
+    lines, which volunteer work never has.
+  - **Pay disputes:** refused on a volunteer shift, with the reason.
+  - **Job card:** asks "Pay" and "What gets verified" in place of "What you're paid" and "What counts as payable",
+    with no disputes contact.
+  - **Field board and review queue:** the job reads "Volunteer".
+  **For Caden:** a paid review becomes final once its pay is approved for payment. A volunteer review has no pay line,
+  so it stays open to re-review, as slice 1's tests already expect. Nothing is owed on it, so this seems harmless. Say
+  if you'd rather it close after a set time.
 - Slice 5: the scorecard, shared scorecards, Matches and Applicants would show volunteer work to people the worker
   has not chosen. The sharing form does not carry the volunteer setting yet (saving it keeps the stored value, and
   no row means nobody); adding it means a new version of the consent text.

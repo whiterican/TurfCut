@@ -29,3 +29,10 @@ describe("FieldBoard: a worker's shared area (F2)", () => {
     expect(renderToStaticMarkup(<FieldBoard rows={[row()]} empty="" showArea />)).not.toMatch(/39\.735|104\.995/);
   });
 });
+
+describe("FieldBoard: volunteer work is labelled (VOLUNTEERS.md, slice 4)", () => {
+  it("a volunteer job's group says Volunteer; a paid one doesn't", () => {
+    expect(renderToStaticMarkup(<FieldBoard rows={[{ ...row(), volunteer: true }]} empty="" />)).toContain(">Volunteer<");
+    expect(renderToStaticMarkup(<FieldBoard rows={[row()]} empty="" />)).not.toContain("Volunteer");
+  });
+});

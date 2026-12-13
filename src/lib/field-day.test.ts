@@ -349,6 +349,16 @@ describe("progress timeline", () => {
     expect(shiftProgress(s)[2].detail).toBe("23 submitted");
   });
 
+  it("a volunteer shift ends at its review: no payout step waits after it (VOLUNTEERS.md)", () => {
+    const s = shift([ev("CHECK_IN", 0), ev("CHECK_OUT", 240)], {
+      validations: [{ workEventId: null, status: "APPROVED", reason: null, createdAt: at(250) }],
+    });
+    const steps = shiftProgress(s, undefined, { volunteer: true });
+    expect(steps.map((p) => p.key)).not.toContain("payout");
+    expect(steps.at(-1)).toMatchObject({ key: "return", state: "done" });
+    expect(steps.map((p) => p.detail).join(" ")).not.toMatch(/pay/i);
+  });
+
   it("shows the reviewer's reason when a shift isn't approved", () => {
     const s = shift([ev("CHECK_IN", 0), ev("CHECK_OUT", 240)], {
       validations: [{ workEventId: null, status: "REJECTED", reason: "Sheets missing", createdAt: at(250) }],

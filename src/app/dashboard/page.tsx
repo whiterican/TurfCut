@@ -102,7 +102,7 @@ const homeShifts = cache(async (workerId: string) => {
     // the phone shows on the shift page).
     db().shift.findFirst({
       where: { ...mine, status: "ACTIVE", checkInAt: { not: null }, checkOutAt: null, endsAt: { lt: now } },
-      select: { id: true, endsAt: true, engagement: { select: { job: { select: { title: true } } } } },
+      select: { id: true, endsAt: true, engagement: { select: { job: { select: { title: true, compensationMethod: true } } } } },
       orderBy: [{ endsAt: "desc" }, { id: "asc" }],
     }),
     db().shift.findMany({
@@ -149,8 +149,8 @@ async function LaterShifts({ workerId }: { workerId: string }) {
 }
 
 /** A shift still checked in after its end: the words and the way to fix it (#111: never "on task" once the shift has ended). */
-function OverdueShift({ shift, compact }: { shift: { id: string; endsAt: Date; engagement: { job: { title: string } } }; compact?: boolean }) {
-  const how = "Check out, or ask your organizer to fix the end time. Pay counts verified time only.";
+function OverdueShift({ shift, compact }: { shift: { id: string; endsAt: Date; engagement: { job: { title: string; compensationMethod: string } } }; compact?: boolean }) {
+  const how = `Check out, or ask your organizer to fix the end time.${shift.engagement.job.compensationMethod === "VOLUNTEER" ? " Only verified time counts on your record." : " Pay counts verified time only."}`;
   return (
     <section className="work-card space-y-3" aria-label="Shift without a check-out">
       <div className="flex items-start justify-between gap-3">
@@ -210,7 +210,7 @@ async function WorkerHero({ workerId }: { workerId: string }) {
           </dl>
           <Readiness workerId={workerId} shift={shift} isLive={isLive} />
           <Link transitionTypes={["nav-forward"]} href={`/shifts/${shift.id}`} className="btn-primary btn-lg w-full">{isLive ? "Open field day" : nextShiftAction(shift.startsAt, now).label}</Link>
-          <p className="text-xs text-subtle">{job.org.name}{isLive ? " · time since check-in, not verified pay time" : ""}</p>
+          <p className="text-xs text-subtle">{job.org.name}{isLive ? (isVolunteer(job.compensationMethod) ? " · time since check-in, not verified time" : " · time since check-in, not verified pay time") : ""}</p>
         </section>
       </>
     );

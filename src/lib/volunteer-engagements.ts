@@ -30,3 +30,6 @@ export function joinLabels(volunteer: boolean) {
 export function endsVolunteeringNote(signUps: number): string {
   return `Taking this paid job ends your ${signUps === 1 ? "volunteer sign-up" : `${signUps} volunteer sign-ups`} with this organization, and cancels your volunteer shifts with it that you haven't checked in to (one that has already started counts as a late cancellation). A person is either paid by an organization or volunteers for it, never both.`;
 }
+
+/** Volunteers, slice 4: a pay dispute can't be opened on a volunteer shift, since nothing is paid. */
+export const VOLUNTEER_NO_DISPUTE = "Volunteer work has no pay, so there's nothing to dispute. Ask the organization about the review itself.";

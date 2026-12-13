@@ -6,7 +6,7 @@ import { needsReview } from "@/lib/field-view";
 import { db } from "@/lib/db";
 import { areaMembers } from "@/lib/access-data";
 import { ASSIGN_TX, assignProblem, sameTurf } from "@/lib/turf-assign";
-import { canScheduleShift, UUID_RE } from "@/lib/jobs";
+import { canScheduleShift, isVolunteer, UUID_RE } from "@/lib/jobs";
 import { applyReviewPlan, payLock, planReview, reviewLockProblem, withdrawStalePay } from "@/lib/pay-data";
 import { correctTime, placeTime, timeProblem, wasOffline, type QueuedAction } from "@/lib/offline-sync";
 import {
@@ -719,6 +719,7 @@ export async function loadFieldWindow(orgId: string, from: Date, to: Date): Prom
     endsAt: s.endsAt,
     state: shiftState(facts(s)),
     turf: readTurf(s.turfArea),
+    volunteer: isVolunteer(s.engagement.job.compensationMethod),
   }));
 }
 
@@ -734,6 +735,7 @@ export function liveRows(rows: Array<{ shift: LoadedShift; state: ReturnType<typ
     endsAt: s.endsAt,
     state,
     turf: readTurf(s.turfArea),
+    volunteer: isVolunteer(s.engagement.job.compensationMethod),
   }));
 }
 
@@ -761,6 +763,7 @@ export async function loadReviewCandidates(orgId: string, now = new Date(), days
   return shifts.map((s) => ({
     shiftId: s.id,
     jobTitle: s.engagement.job.title,
+    volunteer: isVolunteer(s.engagement.job.compensationMethod),
     worker: s.engagement.worker.displayName,
     startsAt: s.startsAt,
     state: shiftState(facts(s)),

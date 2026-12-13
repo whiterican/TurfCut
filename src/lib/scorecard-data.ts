@@ -8,6 +8,8 @@ import {
   type ScorecardOptions,
   type ScorecardShift,
   type WorkType,
+  volunteerRecord,
+  type VolunteerRecord,
 } from "@/lib/scorecard";
 
 const SCORECARD_WORK_TYPES: WorkType[] = ["PETITION", "CANVASS"];
@@ -21,10 +23,16 @@ const SCORECARD_WORK_TYPES: WorkType[] = ["PETITION", "CANVASS"];
  * Petition and canvass shifts only. Phone banking has no scorecard measures
  * yet (calls and conversations land with its record slice), so a phone shift
  * is left out rather than counted as a canvass shift with no doors.
+ *
+ * Paid work by default. Volunteer work (`pay: "volunteer"`) is its own record
+ * and never enters the scorecard, its rates or its show rate, so every screen
+ * that reads the scorecard (Matches, Applicants, hiring snapshots, shared
+ * views) sees paid work only.
  */
-export async function loadScorecardShifts(workerId: string): Promise<ScorecardShift[]> {
+export async function loadScorecardShifts(workerId: string, pay: "paid" | "volunteer" = "paid"): Promise<ScorecardShift[]> {
+  const compensationMethod = pay === "volunteer" ? ("VOLUNTEER" as const) : { not: "VOLUNTEER" as const };
   const shifts = await db().shift.findMany({
-    where: { engagement: { workerId, job: { type: { in: SCORECARD_WORK_TYPES } } } },
+    where: { engagement: { workerId, job: { type: { in: SCORECARD_WORK_TYPES }, compensationMethod } } },
     select: {
       id: true,
       status: true,
@@ -38,6 +46,7 @@ export async function loadScorecardShifts(workerId: string): Promise<ScorecardSh
           job: {
             select: {
               id: true,
+              orgId: true,
               title: true,
               type: true,
               measureIds: true,
@@ -70,7 +79,13 @@ export async function loadScorecardShifts(workerId: string): Promise<ScorecardSh
     measureIds: s.engagement.job.measureIds,
     jobId: s.engagement.job.id,
     jobTitle: s.engagement.job.title,
+    orgId: s.engagement.job.orgId,
   }));
+}
+
+/** The worker's volunteer work, apart from the paid scorecard (VOLUNTEERS.md slice 5). Seen by the worker. */
+export async function loadVolunteerRecord(workerId: string, now = new Date()): Promise<VolunteerRecord | null> {
+  return volunteerRecord(await loadScorecardShifts(workerId, "volunteer"), now);
 }
 
 /** Verified work per campaign, newest first (profile "Recent history"). */

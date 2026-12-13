@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { DateRangeChip } from "@/components/DateRangeChip";
-import { cardAffiliation, payShort } from "@/lib/jobs";
+import { cardAffiliation, isVolunteer, payShort } from "@/lib/jobs";
 import { embedState } from "@/lib/campaign-social";
 import type { PublicPost } from "@/lib/campaign-social-data";
 
@@ -32,7 +32,7 @@ export function JobEmbedCard({ post, signedIn, now = new Date() }: { post: Publi
         {aff ? <span className={`badge-party badge-party-${aff.affiliation} whitespace-normal`}>{type} · {aff.label}</span> : <span className="tag">{type}</span>}
       </p>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm font-bold text-fg tabular-nums">{payShort(j.compensationMethod, j.payRateCents, j.type)} <span className="font-normal text-muted">gross</span></span>
+        <span className="text-sm font-bold text-fg tabular-nums">{payShort(j.compensationMethod, j.payRateCents, j.type)} {!isVolunteer(j.compensationMethod) && <span className="font-normal text-muted">gross</span>}</span>
         {state === "open" ? (
           <Link href={applyHref} className="btn-secondary btn-sm" aria-label={`View job: ${j.title}`}>View job</Link>
         ) : (

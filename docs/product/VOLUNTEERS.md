@@ -158,11 +158,17 @@ place's profile on counsel's word, and nowhere else.
   snapshots, shared scorecards, the organization's worker page and the preview), reads paid work only. Volunteer
   work is its own record of counts (verified shifts, hours, doors, contacts, organizations), never a rate or a
   show rate, on the worker's own profile only; the data export says which shifts and engagements were volunteer work.
-  Still open for slice 5b: the sharing form does not carry the volunteer setting yet (saving it keeps the stored
-  value, and no row means nobody); adding it means a new version of the consent text, and only then do
-  organizations see volunteer work on a worker's profile. Also 5b: a volunteer label in Applicants. A volunteer
-  sign-up still counts as a relationship for the sharing and political-fit audiences (see the note above); 5b's
-  wording should say so.
+  ~~Still open for slice 5b: the sharing setting, and a volunteer label in Applicants.~~ Closed by slice 5b:
+  - **Sharing:** Who sees what and the first-run setup gain "Volunteer work", Nobody by default, with the same three
+    audiences. The wording is a new version (`v5-2026-12-13`), so every worker is asked again; their choices stay in
+    force meanwhile. The wording says that signing up to volunteer counts as applying, for every setting on the page.
+  - **What an organization sees:** only when the worker shares it, and then totals only (verified volunteer shifts,
+    hours, doors, contacts, how many organizations). Never which campaigns or organizations, nor dates: which
+    campaigns someone volunteered for could say what they believe (working agreement 4). It is still never part of
+    the scorecard, Matches, Applicants' columns or any ranking.
+  - **Labels:** the Applicants page of a volunteer job and its Desk row say "Volunteer".
+  **For Caden:** organizations see volunteer totals, never campaign names, even when the worker shares. Showing names
+  would need new consent wording; say if you want that.
 
 ## Not in the first version
 

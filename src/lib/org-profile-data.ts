@@ -4,7 +4,7 @@ import { loadAvailability } from "@/lib/availability-data";
 import { loadCredentials } from "@/lib/credentials-data";
 import { orgProfileView, type OrgOrPublic, type ProfileSource } from "@/lib/org-profile";
 import { loadLatestPreference } from "@/lib/political-fit-data";
-import { loadScorecardPeriods } from "@/lib/scorecard-data";
+import { loadScorecardPeriods, loadVolunteerRecord } from "@/lib/scorecard-data";
 import { loadSharing, orgViewer } from "@/lib/sharing-data";
 
 /**
@@ -13,7 +13,7 @@ import { loadSharing, orgViewer } from "@/lib/sharing-data";
  * inspector view, redesign §4.3).
  */
 async function loadProfileSource(workerId: string, fit = true): Promise<ProfileSource<ExperienceRecord> | null> {
-  const [worker, sharing, periods, avail, credentials, experience, preference] = await Promise.all([
+  const [worker, sharing, periods, avail, credentials, experience, preference, volunteer] = await Promise.all([
     db().worker.findUnique({ where: { id: workerId }, select: { displayName: true } }),
     loadSharing(workerId),
     loadScorecardPeriods(workerId),
@@ -21,9 +21,10 @@ async function loadProfileSource(workerId: string, fit = true): Promise<ProfileS
     loadCredentials(workerId),
     db().experienceRecord.findMany({ where: { workerId }, orderBy: { startDate: "desc" } }),
     fit ? loadLatestPreference(workerId) : null,
+    loadVolunteerRecord(workerId),
   ]);
   if (!worker) return null;
-  return { displayName: worker.displayName, sharing: sharing.choices, periods, availability: avail.availability, credentials, experience, preference };
+  return { displayName: worker.displayName, sharing: sharing.choices, periods, availability: avail.availability, credentials, experience, preference, volunteer };
 }
 
 export type OrgProfileView = ReturnType<typeof orgProfileView<ExperienceRecord>>;

@@ -71,6 +71,14 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
                 </li>
               ))}
             </ul>
+            {/* Volunteer work is apart from the scorecard, with its own audience (VOLUNTEERS.md slice 5). */}
+            <div className="space-y-0.5 text-sm">
+              <span className="flex flex-wrap justify-between gap-x-4">
+                <span className="text-fg">{PART_DETAILS.volunteer.label}</span>
+                <span className="text-muted">{SHORT[c.audiences.volunteer]}</span>
+              </span>
+              <span className="text-hint block">{SETUP_COPY.volunteerIntro(PART_DETAILS.volunteer.covers)}</span>
+            </div>
             <Link href="/profile/sharing" className="link text-sm">Change who sees what</Link>
           </>
         )}

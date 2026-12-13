@@ -98,6 +98,7 @@ export function SharingForm({ choices, unplacedArea = null }: { choices: Sharing
               </label>
             ))}
           </div>
+          {part === "volunteer" && <p className="text-hint pt-1">{SHARING_COPY.volunteerHint}</p>}
           {err(part)}
         </fieldset>
       ))}

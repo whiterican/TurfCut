@@ -48,6 +48,17 @@ export function OrgProfileSections({ view, heading = "What they share with you n
           : view.experience.length ? plural(view.experience.length, "experience record") : "No experience yet"}>
           {view.experience !== "withheld" && view.experience.length > 0 && <ExperienceList records={view.experience} />}
         </Part>
+        {/* Volunteer work: its own audience, totals only, never which campaigns or organizations (VOLUNTEERS.md slice 5). */}
+        <Part name="Volunteer work" summary={view.volunteer === "withheld" ? <NotSharedChip what="volunteer work" />
+          : view.volunteer ? plural(view.volunteer.verifiedShifts, "verified volunteer shift") : "No verified volunteer work yet."}>
+          {view.volunteer && view.volunteer !== "withheld" && (
+            <p className="text-sm text-muted">
+              {plural(Math.round(view.volunteer.activeHours * 10) / 10, "active hour")}, {plural(view.volunteer.doorsAttempted, "door")},{" "}
+              {plural(view.volunteer.contacts, "contact")}, for {plural(view.volunteer.organizationsCount, "organization")}. Unpaid; kept apart
+              from the scorecard and never used to match or rank.
+            </p>
+          )}
+        </Part>
         <Part name="Political fit" summary={sharedFit ? `${sharedFit} of ${FIT_FIELDS.length} fields shared`
           : <><NotSharedChip what="political fit" /><span className="text-hint mt-1 block">{view.fit.basis}</span></>}>
           {sharedFit > 0 && <FitSignals view={view.fit} />}

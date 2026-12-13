@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { VolunteerRecord } from "@/lib/scorecard";
 
 const n = (v: number, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : many}`;
@@ -7,7 +8,7 @@ const n = (v: number, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : 
  * (VOLUNTEERS.md slice 5): totals of verified volunteer shifts only. Counts,
  * never a rate or a rank, and never blended into the paid scorecard.
  */
-export function VolunteerRecordPanel({ record }: { record: VolunteerRecord }) {
+export function VolunteerRecordPanel({ record, seenBy }: { record: VolunteerRecord; /** Who else sees the totals (the worker's volunteer audience), in words. */ seenBy: string }) {
   const hours = Math.round(record.activeHours * 10) / 10;
   const tiles = [
     { label: record.verifiedShifts === 1 ? "Verified volunteer shift" : "Verified volunteer shifts", value: record.verifiedShifts },
@@ -54,10 +55,11 @@ export function VolunteerRecordPanel({ record }: { record: VolunteerRecord }) {
           )}
         </>
       )}
-      {/* Slice 5b (the sharing setting) must change this sentence in the same PR. */}
       <p className="text-hint">
         Unpaid work, kept apart from your paid work record. It never changes your rates or show rate, and is never used
-        to match or rank you. Only you see this summary.
+        to match or rank you. Seen by: {seenBy}; organizations see the totals only, never which campaigns or
+        organizations.{" "}
+        <Link href="/profile/sharing" className="link">Change</Link>
       </p>
     </div>
   );

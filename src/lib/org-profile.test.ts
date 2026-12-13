@@ -31,6 +31,11 @@ const source = (sharing: SharingChoices = DEFAULT_SHARING): ProfileSource<{ id: 
     { id: "x2", campaign: "Transit measure", referenceContact: null },
   ],
   preference: { ...pref, expiresAt: null, consentTextVersion: CONSENT_TEXT_VERSION },
+  volunteer: {
+    verifiedShifts: 3, pendingReviewShifts: 1, activeHours: 9.5, doorsAttempted: 120, contacts: 40, organizationsCount: 2,
+    dateLabel: "Oct 1 – Oct 9, 2026",
+    campaigns: [{ jobId: "j1", title: "Yes on 7 canvass", workType: "CANVASS", verifiedShifts: 3, accepted: 0, reviewed: 0, doors: 120, lastAt: "2026-10-09T00:00:00.000Z" }],
+  },
 });
 const applied = { kind: "org", approved: true, relationship: true } as const;
 const stranger = { kind: "org", approved: true, relationship: false } as const;
@@ -95,5 +100,24 @@ describe("orgProfileView", () => {
 
   it("dates credential expiry the way every credential screen does (UTC−10)", () => {
     expect(orgProfileView(source(), applied, now).today).toBe("2026-10-06");
+  });
+});
+
+describe("volunteer work on the organization's view (VOLUNTEERS.md slice 5)", () => {
+  it("is withheld by default, even from an organization the worker applied to", () => {
+    expect(orgProfileView(source(), applied, now).volunteer).toBe("withheld");
+  });
+
+  it("when shared, is totals only: never which campaigns or organizations, nor dates", () => {
+    const sharing = { ...DEFAULT_SHARING, audiences: { ...DEFAULT_SHARING.audiences, volunteer: "RELATIONSHIP" as const } };
+    const v = orgProfileView(source(sharing), applied, now).volunteer;
+    expect(v).toEqual({ verifiedShifts: 3, activeHours: 9.5, doorsAttempted: 120, contacts: 40, organizationsCount: 2 });
+    expect(JSON.stringify(v)).not.toMatch(/Yes on 7|Oct/);
+    expect(orgProfileView(source(sharing), stranger, now).volunteer).toBe("withheld");
+  });
+
+  it("shared with no verified volunteer work reads as none, not withheld", () => {
+    const sharing = { ...DEFAULT_SHARING, audiences: { ...DEFAULT_SHARING.audiences, volunteer: "ANY_APPROVED_ORG" as const } };
+    expect(orgProfileView({ ...source(sharing), volunteer: null }, stranger, now).volunteer).toBeNull();
   });
 });

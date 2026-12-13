@@ -121,7 +121,7 @@ describe("phone banking stays off", () => {
   });
 
   it("sharing keeps only the work types its page offers", () => {
-    const row = { outputAudience: "RELATIONSHIP", qualityAudience: "RELATIONSHIP", reliabilityAudience: "RELATIONSHIP", historyAudience: "RELATIONSHIP", availabilityAudience: "RELATIONSHIP", credentialsAudience: "RELATIONSHIP", readReceipts: true, findable: true, workTypes: ["PHONE", "PETITION"], homeArea: "Denver", travelMiles: 10 } as const;
+    const row = { outputAudience: "RELATIONSHIP", qualityAudience: "RELATIONSHIP", reliabilityAudience: "RELATIONSHIP", historyAudience: "RELATIONSHIP", availabilityAudience: "RELATIONSHIP", credentialsAudience: "RELATIONSHIP", volunteerAudience: "NOBODY", readReceipts: true, findable: true, workTypes: ["PHONE", "PETITION"], homeArea: "Denver", travelMiles: 10 } as const;
     expect(sharingFromRow(row).workTypes).toEqual(["PETITION"]);
     expect(DEFAULT_SHARING.workTypes).toEqual([]);
   });

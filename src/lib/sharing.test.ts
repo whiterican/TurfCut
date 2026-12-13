@@ -54,13 +54,17 @@ describe("who sees what", () => {
 
   it("each part follows its own audience", () => {
     const c = { ...DEFAULT_SHARING, audiences: { ...DEFAULT_SHARING.audiences, quality: "NOBODY" as const, availability: "ANY_APPROVED_ORG" as const } };
-    expect(visibleParts(c, approved)).toEqual({ output: false, quality: false, reliability: false, history: false, availability: true, credentials: false });
-    expect(visibleParts(c, related)).toEqual({ output: true, quality: false, reliability: true, history: true, availability: true, credentials: true });
+    expect(visibleParts(c, approved)).toEqual({ output: false, quality: false, reliability: false, history: false, availability: true, credentials: false, volunteer: false });
+    expect(visibleParts(c, related)).toEqual({ output: true, quality: false, reliability: true, history: true, availability: true, credentials: true, volunteer: false });
     expect(Object.values(visibleParts(c, self)).every(Boolean)).toBe(true);
   });
 
-  it("defaults keep what organizations saw before C2: related orgs see everything, nobody else does, not findable", () => {
-    expect(Object.values(visibleParts(DEFAULT_SHARING, related)).every(Boolean)).toBe(true);
+  it("defaults keep what organizations saw before C2: related orgs see everything but volunteer work, nobody else does, not findable", () => {
+    const { volunteer, ...rest } = visibleParts(DEFAULT_SHARING, related);
+    expect(Object.values(rest).every(Boolean)).toBe(true);
+    // Volunteer work is seen by nobody until the worker chooses (VOLUNTEERS.md decision 3).
+    expect(volunteer).toBe(false);
+    expect(DEFAULT_SHARING.audiences.volunteer).toBe("NOBODY");
     expect(Object.values(visibleParts(DEFAULT_SHARING, approved)).some(Boolean)).toBe(false);
     expect(Object.values(visibleParts(DEFAULT_SHARING, pub)).some(Boolean)).toBe(false);
     expect(DEFAULT_SHARING.findable).toBe(false);
@@ -84,7 +88,7 @@ describe("validateSharing", () => {
     expect(v.ok).toBe(false);
     if (!v.ok) expect(Object.keys(v.errors).sort()).toEqual(["audiences", "quality"]);
     const missing = validateSharing({ audiences: { output: "NOBODY" } });
-    expect(!missing.ok && Object.keys(missing.errors).length).toBe(5);
+    expect(!missing.ok && Object.keys(missing.errors).length).toBe(6);
   });
 
   it("findable needs work types, a typed area and a radius", () => {

@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { loadFieldWindow, supervisorShiftAction } from "@/lib/field-day-data";
 import { loadWorkerEarnings, openDispute } from "@/lib/pay-data";
-import { closureFacts } from "@/lib/account-data";
+import { closureFacts, exportAccount } from "@/lib/account-data";
 import { closureProblems } from "@/lib/account-closure";
 import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
 import { validateDraft, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
@@ -17,6 +17,7 @@ import { saveSharing } from "@/lib/sharing-data";
 import { DEFAULT_SHARING } from "@/lib/sharing";
 import { acceptEngagement, applyToJob, claimJob, inviteWorker, moveEngagement } from "@/lib/engagements-data";
 import { cancellationOf } from "@/lib/scorecard";
+import { loadScorecardShifts, loadVolunteerRecord } from "@/lib/scorecard-data";
 import { HIRED_FOR_PAY_NOTE, paidVolunteerMessage, VOLUNTEER_NO_DISPUTE, VOLUNTEER_SHIFT_UNDER_WAY } from "@/lib/volunteer-engagements";
 
 const ORG = "00000000-0000-0000-0000-000000000001";
@@ -146,6 +147,20 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const listed = earnings.campaigns.flatMap((c) => c.shifts.map((x) => x.shiftId));
   check("Earnings never list a volunteer shift, not even at $0; the paid one is there", !listed.includes(shift.id) && listed.includes(paidShift.id), listed);
   check("…and no campaign there is the volunteer job", !earnings.campaigns.some((c) => c.jobId === vol.id));
+  // --- The record (slice 5): volunteer work apart from the paid scorecard ---
+  const reApproved = await supervisorShiftAction(actor, shift.id, { kind: "closeout", status: "APPROVED", reason: null });
+  const paidInput = (await loadScorecardShifts(W1)).map((x) => x.id);
+  const volInput = (await loadScorecardShifts(W1, "volunteer")).map((x) => x.id);
+  check("the scorecard (and so every shared view, Matches and Applicants) reads paid work only", reApproved.ok && paidInput.includes(paidShift.id) && !paidInput.includes(shift.id), { reApproved, paidInput });
+  check("…and volunteer work is read on its own", volInput.length === 1 && volInput[0] === shift.id, volInput);
+  const volRecord = await loadVolunteerRecord(W1);
+  check("the volunteer record counts the verified shift, its doors and contacts, and the organization", !!volRecord && volRecord.verifiedShifts === 1 && volRecord.doorsAttempted === 2 && volRecord.contacts === 1 && volRecord.organizationsCount === 1 && volRecord.campaigns.some((c) => c.jobId === vol.id), volRecord);
+  check("a worker with no volunteer shift has no volunteer record", (await loadVolunteerRecord(W3)) === null);
+  const exported = await exportAccount({ userId: W1, workerId: W1 });
+  const shiftsCsv = exported.find((f) => f.name === "shifts.csv")?.text ?? "";
+  const engCsv = exported.find((f) => f.name === "engagements.csv")?.text ?? "";
+  const rowOf = (csv: string, id: string) => csv.split("\n").find((l) => l.startsWith(`"${id}"`)) ?? "";
+  check("the data export says which shifts and engagements were volunteer work", shiftsCsv.split("\n")[0].includes('"pay"') && rowOf(shiftsCsv, shift.id).includes('"volunteer"') && rowOf(shiftsCsv, paidShift.id).includes('"paid"') && rowOf(engCsv, eng.id).includes('"volunteer"'), { head: shiftsCsv.split("\n")[0], row: rowOf(shiftsCsv, shift.id), eng: rowOf(engCsv, eng.id) });
   const disputeVol = await openDispute({ workerId: W1, profileId: W1 }, shift.id, "The count on this shift was wrong by ten doors.");
   check("a pay dispute can't be opened on a volunteer shift, and says why", !disputeVol.ok && disputeVol.reason === VOLUNTEER_NO_DISPUTE, disputeVol);
   check("…none was written", (await p.payDispute.count({ where: { shiftId: shift.id } })) === 0);

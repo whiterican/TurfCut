@@ -79,6 +79,8 @@ export interface ScorecardShift {
   /** For the per-campaign history list. */
   jobId?: string;
   jobTitle?: string;
+  /** The organization that posted the job (the volunteer record counts organizations). */
+  orgId?: string;
 }
 
 export interface CampaignHistory {
@@ -501,6 +503,50 @@ export function campaignHistory(shifts: ScorecardShift[], limit = 5): CampaignHi
     by.set(s.jobId, h);
   }
   return [...by.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, limit);
+}
+
+/**
+ * A worker's volunteer work, kept apart from the paid scorecard: totals of
+ * verified volunteer shifts only, under the same verification rules. Counts,
+ * never a rate, a rank or a show rate (working agreement 5), and never read by
+ * matching or ranking (agreement 4). null when the worker has no volunteer
+ * shift at all.
+ */
+export interface VolunteerRecord {
+  verifiedShifts: number;
+  pendingReviewShifts: number;
+  activeHours: number;
+  doorsAttempted: number;
+  contacts: number;
+  organizationsCount: number;
+  dateLabel: string | null;
+  campaigns: CampaignHistory[];
+}
+
+export function volunteerRecord(shifts: ScorecardShift[], now = new Date(), limit = 5): VolunteerRecord | null {
+  if (!shifts.length) return null;
+  const card = computeScorecard(shifts, { now });
+  const sum = (pick: (s: ScorecardSegment) => number) => card.segments.reduce((a, s) => a + pick(s), 0);
+  const verifiedOrgs = new Set<string>();
+  const starts: string[] = [];
+  for (const s of shifts) {
+    if (!ACCEPTED_ENGAGEMENT.has(s.engagementStatus) || s.startsAt.getTime() > now.getTime()) continue;
+    if (s.status === "CANCELLED" || cancellationOf(s)) continue;
+    if (shiftFacts(s).verification !== "verified") continue;
+    if (s.orgId) verifiedOrgs.add(s.orgId);
+    starts.push(day(s.startsAt));
+  }
+  starts.sort();
+  return {
+    verifiedShifts: sum((s) => s.shiftsCount),
+    pendingReviewShifts: sum((s) => s.verificationBreakdown.pendingReviewShifts),
+    activeHours: round(sum((s) => s.activeHours)),
+    doorsAttempted: sum((s) => s.doorsAttempted),
+    contacts: sum((s) => s.contacts),
+    organizationsCount: verifiedOrgs.size,
+    dateLabel: starts.length ? rangeLabel(starts[0], starts[starts.length - 1]) : null,
+    campaigns: campaignHistory(shifts, limit),
+  };
 }
 
 /**

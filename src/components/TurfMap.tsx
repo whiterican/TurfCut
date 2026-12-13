@@ -265,7 +265,7 @@ export function TurfMap({
         m.addLayer({ id: "tc-dash", type: "line", source: "tc-shapes", filter: ["all", ["!=", ["geometry-type"], "Point"], ["has", "dash"]], paint: { "line-color": ["case", ["has", "ink"], INK, STROKE], "line-width": 2, "line-dasharray": [3, 3] } }, overBuildings);
         // Dots sit flat to the screen and are drawn after the buildings, so a block in front never hides a door.
         m.addLayer({ id: "tc-corner", type: "circle", source: "tc-shapes", filter: ["has", "corner"], paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": STROKE, "circle-stroke-width": 2 } });
-        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", layout: { "circle-sort-key": ["case", ["==", ["get", "next"], true], 1, 0] }, paint: { "circle-radius": ["case", ["==", ["get", "next"], true], 12, 8], "circle-color": ["get", "color"], "circle-stroke-color": ["case", ["==", ["get", "next"], true], INK, "#ffffff"], "circle-stroke-width": ["case", ["==", ["get", "next"], true], 3, 2] } });
+        m.addLayer({ id: "tc-pins", type: "circle", source: "tc-pins", layout: { "circle-sort-key": ["case", ["==", ["get", "next"], true], 1, ["-", 0, ["get", "order"]]] }, paint: { "circle-radius": ["case", ["==", ["get", "next"], true], 12, 8], "circle-color": ["get", "color"], "circle-stroke-color": ["case", ["==", ["get", "next"], true], INK, "#ffffff"], "circle-stroke-width": ["case", ["==", ["get", "next"], true], 3, 2] } });
         // A stop's number on its dot. Only where the map's style brings letter shapes (the bare offline map has none);
         // where dots crowd, numbers that would collide are left out and the next door's is placed first.
         if (m.getStyle().glyphs) {
@@ -347,7 +347,8 @@ export function TurfMap({
   useEffect(() => {
     const source = ready ? (map.current?.getSource("tc-pins") as GeoJSONSource | undefined) : undefined;
     if (!source) return;
-    source.setData(collection(pins.map((pin) => ({ type: "Feature", properties: { id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next, ...(pin.mark ? { mark: pin.mark } : {}), ...(pin.markInk ? { ink: pin.markInk } : {}) }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
+    // order: where dots overlap, the one on top is the one whose mark is drawn (marks go to the earlier pin), so a number never sits on another dot's colour.
+    source.setData(collection(pins.map((pin, order) => ({ type: "Feature", properties: { order: order + 1, id: pin.id, color: pin.color, label: pin.label, opens: !!pin.opens, next: !!pin.next, ...(pin.mark ? { mark: pin.mark } : {}), ...(pin.markInk ? { ink: pin.markInk } : {}) }, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } }))));
   }, [ready, pins]);
 
   // Where the reader is, once they ask: watched by the phone, drawn here, sent nowhere.

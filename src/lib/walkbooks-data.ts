@@ -662,8 +662,8 @@ export async function loadJobWalkbooks(
   // its first few in full. Never a file past its date, deleted yet or not: the 30 days are a promise, not a schedule.
   const perBook = Math.max(1, Math.floor(BOOK_POINTS_SHOWN / Math.max(1, books.length)));
   const bookPointRows = opts.bookPoints && books.length
-    ? await db().$queryRaw<Array<{ number: number; lat: number; lng: number }>>(addressSql`
-        SELECT x."number", x."lat", x."lng" FROM (
+    ? await db().$queryRaw<Array<{ number: number; lat: number; lng: number; thinned: boolean }>>(addressSql`
+        SELECT x."number", x."lat", x."lng", (x.n > ${perBook}) AS "thinned" FROM (
           SELECT w."number", round(a."lat"::numeric, 5)::float8 AS "lat", round(a."lng"::numeric, 5)::float8 AS "lng",
                  row_number() OVER (PARTITION BY w."id" ORDER BY s."stopNumber") AS rn,
                  count(*) OVER (PARTITION BY w."id") AS n
@@ -691,8 +691,8 @@ export async function loadJobWalkbooks(
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
     bookPoints: bookPointRows.map((r) => ({ number: r.number, lat: r.lat, lng: r.lng })),
-    // Some book has more doors than its share of the map: its doors are drawn thinned.
-    bookPointsThinned: !!opts.bookPoints && books.some((b) => b._count.stops > perBook),
+    // Some book has more doors with a point than its share of the map: its doors are drawn thinned.
+    bookPointsThinned: bookPointRows.some((r) => r.thinned),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
     imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, expired: !i.purgedAt && !live.has(i.id), hasPoints: live.has(i.id) && placed.has(i.id), cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),

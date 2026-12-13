@@ -21,7 +21,7 @@
 import { orgAvailabilityView, type Availability } from "@/lib/availability";
 import { expiryToday, orgCredentialView, type CredentialRow } from "@/lib/credentials";
 import { effectivePreference, employerFitView } from "@/lib/political-fit";
-import type { Period, Scorecard } from "@/lib/scorecard";
+import type { Period, Scorecard, VolunteerRecord } from "@/lib/scorecard";
 import { shareScorecardPeriodsForOrg } from "@/lib/shared-scorecard";
 import { visibleParts, type SharingChoices, type Viewer } from "@/lib/sharing";
 
@@ -35,11 +35,38 @@ export interface ProfileSource<E extends { referenceContact: string | null }> {
   credentials: CredentialRow[];
   experience: E[];
   preference: Parameters<typeof effectivePreference>[0];
+  /** Volunteer work, apart from the paid scorecard (loadVolunteerRecord); null = none. */
+  volunteer: VolunteerRecord | null;
+}
+
+/**
+ * What an organization sees of volunteer work: totals only. Which campaigns or
+ * organizations someone volunteered for could say what they believe (working
+ * agreement 4), so neither is ever shown to an organization.
+ */
+export interface SharedVolunteer {
+  verifiedShifts: number;
+  activeHours: number;
+  doorsAttempted: number;
+  contacts: number;
+  organizationsCount: number;
+}
+
+export function shareVolunteer(record: VolunteerRecord | null, shared: boolean): SharedVolunteer | null | "withheld" {
+  if (!shared) return "withheld";
+  if (!record || record.verifiedShifts === 0) return null;
+  const { verifiedShifts, activeHours, doorsAttempted, contacts, organizationsCount } = record;
+  return { verifiedShifts, activeHours, doorsAttempted, contacts, organizationsCount };
 }
 
 export type OrgOrPublic = Exclude<Viewer, { kind: "self" }>;
 
-export function orgProfileView<E extends { referenceContact: string | null }>(src: ProfileSource<E>, viewer: OrgOrPublic, now = new Date()) {
+/**
+ * `fitRelationship`: whether this organization's relationship counts for political fit, which is paid work only
+ * (orgHasFitRelationship). Required, so no organization-facing caller can forget it and show fit answers through a
+ * volunteer sign-up.
+ */
+export function orgProfileView<E extends { referenceContact: string | null }>(src: ProfileSource<E>, viewer: OrgOrPublic, now: Date, fitRelationship: boolean) {
   const parts = visibleParts(src.sharing, viewer);
   const approvedOrg = viewer.kind === "org" && viewer.approved;
   return {
@@ -47,6 +74,8 @@ export function orgProfileView<E extends { referenceContact: string | null }>(sr
     scorecard: shareScorecardPeriodsForOrg(src.periods, parts),
     availability: orgAvailabilityView(src.availability, parts.availability, now.toISOString().slice(0, 10)),
     credentials: orgCredentialView(src.credentials, parts.credentials),
+    /** Its own audience, Nobody by default; never part of the scorecard, Matches or ranking. */
+    volunteer: shareVolunteer(src.volunteer, parts.volunteer),
     /** "Today" for credential expiry (expiryToday). */
     today: expiryToday(now),
     experience: parts.history
@@ -55,6 +84,6 @@ export function orgProfileView<E extends { referenceContact: string | null }>(sr
     // Issue overlap is per campaign, so this job-independent view never shows
     // it; it appears on each applicant's hiring snapshot. The full
     // questionnaire is never shown.
-    fit: employerFitView(effectivePreference(src.preference, now), { orgHasRelationship: approvedOrg && viewer.relationship, campaign: null }),
+    fit: employerFitView(effectivePreference(src.preference, now), { orgHasRelationship: approvedOrg && viewer.relationship && fitRelationship, campaign: null }),
   };
 }

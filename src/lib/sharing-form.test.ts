@@ -14,6 +14,7 @@ const audiences: Array<[string, string]> = [
   ["audience.history", "ANY_APPROVED_ORG"],
   ["audience.availability", "RELATIONSHIP"],
   ["audience.credentials", "NOBODY"],
+  ["audience.volunteer", "RELATIONSHIP"],
 ];
 
 describe("Who sees what form", () => {
@@ -22,7 +23,7 @@ describe("Who sees what form", () => {
     expect(validateSharing(raw)).toEqual({
       ok: true,
       value: {
-        audiences: { output: "RELATIONSHIP", quality: "NOBODY", reliability: "RELATIONSHIP", history: "ANY_APPROVED_ORG", availability: "RELATIONSHIP", credentials: "NOBODY" },
+        audiences: { output: "RELATIONSHIP", quality: "NOBODY", reliability: "RELATIONSHIP", history: "ANY_APPROVED_ORG", availability: "RELATIONSHIP", credentials: "NOBODY", volunteer: "RELATIONSHIP" },
         readReceipts: false,
         findable: true,
         workTypes: ["CANVASS"],

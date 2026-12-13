@@ -7,13 +7,13 @@ import { ALL_SHARED, shareScorecard } from "@/lib/shared-scorecard";
 import { employerFitView, SHARED_BASIS } from "@/lib/political-fit";
 import { profileScorecardSummary } from "@/lib/profile-summary";
 
-const none = { output: false, quality: false, reliability: false, history: false, availability: false, credentials: false };
+const none = { output: false, quality: false, reliability: false, history: false, availability: false, credentials: false, volunteer: false };
 function view(shared = false): OrgProfileView {
   const scorecard = shareScorecard(computeScorecard([]), shared ? ALL_SHARED : none);
   return {
     displayName: "Local fixture", scorecard: { lifetime: scorecard, "12m": scorecard, "90d": scorecard },
     availability: shared ? null : "withheld", credentials: shared ? [] : "withheld",
-    experience: shared ? [] : "withheld", today: "2026-11-08",
+    experience: shared ? [] : "withheld", today: "2026-11-08", volunteer: shared ? null : "withheld",
     fit: employerFitView(null, { orgHasRelationship: true }),
   };
 }
@@ -22,12 +22,21 @@ const render = (v: OrgProfileView) => renderToStaticMarkup(<OrgProfileSections v
 describe("compact consent-filtered profile", () => {
   it("shows each wholly withheld part once, without expandable empty metrics or fit fields", () => {
     const html = render(view());
-    expect(html.match(/status-not-shared/g)).toHaveLength(5);
+    expect(html.match(/status-not-shared/g)).toHaveLength(6);
     expect(html).not.toContain("<details");
     expect(html).not.toContain("Identity labels");
     expect(html).not.toContain("0 of 4 fields");
     expect(html).not.toContain("No verified shifts yet");
     expect(html).toContain("Political-fit answers are shared only when a worker chooses to.");
+  });
+  it("shows shared volunteer work as totals, unpaid and apart from the scorecard", () => {
+    const v = view(true);
+    v.volunteer = { verifiedShifts: 1, activeHours: 3.96, doorsAttempted: 40, contacts: 12, organizationsCount: 1 };
+    const html = render(v);
+    expect(html).toContain("1 verified volunteer shift");
+    expect(html).toContain("4 active hours, 40 doors");
+    expect(html).toContain("for 1 organization");
+    expect(render(view(true))).toContain("No verified volunteer work yet.");
   });
   it("retains all field detail and the shared basis when fit is partially shared", () => {
     const v = view();

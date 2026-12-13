@@ -62,7 +62,7 @@ export interface SharedScorecard {
 }
 
 export const ALL_SHARED: Record<SharePart, boolean> = {
-  output: true, quality: true, reliability: true, history: true, availability: true, credentials: true,
+  output: true, quality: true, reliability: true, history: true, availability: true, credentials: true, volunteer: true,
 };
 
 const groupsOf = (parts: Record<SharePart, boolean>): Record<ShareGroup, boolean> =>

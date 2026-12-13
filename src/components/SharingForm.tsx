@@ -102,6 +102,8 @@ export function SharingForm({ choices, unplacedArea = null }: { choices: Sharing
         </fieldset>
       ))}
       <p className="text-hint">{SHARING_COPY.approvedHint}</p>
+      {/* Page level: "signing up to volunteer counts as applying" changes every part's first audience, not only this one. */}
+      <p className="text-hint">{SHARING_COPY.volunteerHint}</p>
 
       <fieldset className="card space-y-4">
         <legend className="sr-only">Findability</legend>

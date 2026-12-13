@@ -13,8 +13,11 @@ import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/l
 import { validateDraft, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
 import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
-import { saveSharing } from "@/lib/sharing-data";
-import { DEFAULT_SHARING } from "@/lib/sharing";
+import { loadSharing, saveSharing } from "@/lib/sharing-data";
+import { loadOrgProfile } from "@/lib/org-profile-data";
+import { orgHasFitRelationship, orgHasRelationship, savePreferences } from "@/lib/political-fit-data";
+import { loadOrgScorecard } from "@/lib/shared-scorecard-data";
+import { DEFAULT_SHARING, SHARING_TEXT_VERSION } from "@/lib/sharing";
 import { acceptEngagement, applyToJob, claimJob, inviteWorker, moveEngagement } from "@/lib/engagements-data";
 import { cancellationOf } from "@/lib/scorecard";
 import { loadScorecardShifts, loadVolunteerRecord } from "@/lib/scorecard-data";
@@ -289,9 +292,44 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const { id: _id, createdAt: _at, ...copy } = row1;
   void _id; void _at;
   await p.workerSharing.create({ data: { ...copy, version: row1.version + 1, volunteerAudience: "RELATIONSHIP" } });
-  const next = await saveSharing(W1, W1, { ...DEFAULT_SHARING, readReceipts: !DEFAULT_SHARING.readReceipts });
+  // A caller that leaves the volunteer audience out entirely (from before slice 5b) keeps the saved choice.
+  const { volunteer: _v, ...withoutVolunteer } = DEFAULT_SHARING.audiences;
+  void _v;
+  const next = await saveSharing(W1, W1, { ...DEFAULT_SHARING, audiences: withoutVolunteer, readReceipts: !DEFAULT_SHARING.readReceipts });
   const row3 = await p.workerSharing.findFirstOrThrow({ where: { workerId: W1 }, orderBy: { version: "desc" } });
   check("a save that doesn't touch it carries the worker's choice to the new version", next.ok && row3.version === row1.version + 2 && row3.volunteerAudience === "RELATIONSHIP", { v: row3.version, a: row3.volunteerAudience, next });
+
+  // --- The sharing setting (slice 5b): the worker chooses, organizations see totals only ---
+  const loaded3 = await loadSharing(W1);
+  check("the saved choice is read back as the volunteer part", loaded3.choices.audiences.volunteer === "RELATIONSHIP", loaded3.choices.audiences);
+  const shownTo = await loadOrgProfile(W1, ORG);
+  const sharedVol = shownTo?.volunteer;
+  check("shared with organizations they work with: the organization sees totals of verified volunteer work", !!sharedVol && sharedVol !== "withheld" && sharedVol.verifiedShifts === 1 && sharedVol.doorsAttempted === 2 && sharedVol.organizationsCount === 1, sharedVol);
+  check("…and never which campaigns", !JSON.stringify(sharedVol).includes(vol.title) && !JSON.stringify(sharedVol).includes("campaign"), sharedVol);
+  const hide = await saveSharing(W1, W1, { ...DEFAULT_SHARING, audiences: { ...DEFAULT_SHARING.audiences, volunteer: "NOBODY" } }, { textVersion: SHARING_TEXT_VERSION });
+  check("the worker can take it back with a new version (nothing rewritten)", hide.ok && hide.changed && (await p.workerSharing.count({ where: { workerId: W1 } })) === row1.version + 3, hide);
+  check("…and the organization then sees it withheld", (await loadOrgProfile(W1, ORG))?.volunteer === "withheld");
+  const bad = await saveSharing(W1, W1, { ...DEFAULT_SHARING, audiences: { ...DEFAULT_SHARING.audiences, volunteer: "EVERYONE" } });
+  check("an unknown volunteer audience is refused, not defaulted", !bad.ok && "volunteer" in bad.errors, bad);
+  const oldPage = await saveSharing(W1, W1, DEFAULT_SHARING, { textVersion: "c3-2026-10-09" });
+  check("a save from a page drawn under the old wording is refused (everyone is asked again)", !oldPage.ok && "reworded" in oldPage.errors, oldPage);
+  // Political fit counts paid work only: its consent never mentions volunteering (working agreement 4).
+  const W7 = "00000000-0000-0000-0000-000000000107";
+  await p.profile.create({ data: { id: W7, role: "WORKER" } });
+  await p.worker.create({ data: { id: W7, profileId: W7, displayName: "Vol Seven" } });
+  await savePreferences(W7, W7, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [] }, null);
+  const appliedW7 = await applyToJob(W7, W7, volApply.id);
+  check("a volunteer sign-up is a relationship for the sharing audiences (signing up counts as applying)", appliedW7.ok && (await orgHasRelationship(W7, ORG)), appliedW7);
+  check("…but never for political-fit answers, which count paid work only", !(await orgHasFitRelationship(W7, ORG)));
+  const fitShared = (fit: unknown) => !!(fit as { fields?: { identity?: { shared?: boolean } } } | null)?.fields?.identity?.shared;
+  const volSnap = (await p.engagement.findFirstOrThrow({ where: { workerId: W7, jobId: volApply.id } })).applicationSnapshot as { fit?: unknown } | null;
+  check("…so the volunteer sign-up's hiring snapshot holds none of the shared fit answers", !!volSnap && !fitShared(volSnap.fit), volSnap?.fit);
+  check("…nor does the organization's view of the worker", !fitShared((await loadOrgProfile(W7, ORG))?.fit));
+  const paidW7 = await applyToJob(W7, W7, paidApply.id);
+  const paidSnap = (await p.engagement.findFirstOrThrow({ where: { workerId: W7, jobId: paidApply.id } })).applicationSnapshot as { fit?: unknown } | null;
+  check("a paid application still carries the fit answers the worker shared, in its snapshot and the organization's view", paidW7.ok && fitShared(paidSnap?.fit) && fitShared((await loadOrgProfile(W7, ORG))?.fit), { paidW7, fit: paidSnap?.fit });
+  const paidOnly = await loadOrgScorecard(W1, ORG);
+  check("the shared scorecard still has no volunteer work in it (the paid canvass shift had no doors; the volunteer one had 2)", paidOnly.segments.filter((sg) => sg.workType === "CANVASS").every((sg) => sg.history !== null && sg.history.doorsAttempted === 0), paidOnly.segments.map((sg) => [sg.workType, sg.history?.doorsAttempted]));
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} FAILED`); process.exit(1); }

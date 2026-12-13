@@ -106,3 +106,15 @@ export async function orgHasRelationship(workerId: string, orgId: string): Promi
   const n = await db().engagement.count({ where: { workerId, job: { orgId }, status: { in: RELATIONSHIP_STATUSES } } });
   return n > 0;
 }
+
+/**
+ * orgHasRelationship for political-fit answers: paid work only. The fit
+ * consent's words name applying, claiming and accepting, never volunteering,
+ * so a volunteer sign-up never shows an organization those answers
+ * (working agreement 4: when in doubt, leave it out). Widening this needs new
+ * fit consent wording (CONSENT_TEXT_VERSION) and Caden's word.
+ */
+export async function orgHasFitRelationship(workerId: string, orgId: string): Promise<boolean> {
+  const n = await db().engagement.count({ where: { workerId, job: { orgId, compensationMethod: { not: "VOLUNTEER" } }, status: { in: RELATIONSHIP_STATUSES } } });
+  return n > 0;
+}

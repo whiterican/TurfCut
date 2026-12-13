@@ -142,7 +142,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       {volunteer && (
         <section className="section" id="volunteer">
           <h2 className="section-title">Volunteer work</h2>
-          <VolunteerRecordPanel record={volunteer} seenBy={sharing.choices.audiences.volunteer === "NOBODY" ? "nobody but you" : AUDIENCE_SHORT[sharing.choices.audiences.volunteer]} />
+          <VolunteerRecordPanel record={volunteer} seenBy={sharing.choices.audiences.volunteer === "NOBODY" ? null : AUDIENCE_SHORT[sharing.choices.audiences.volunteer]} />
         </section>
       )}
 

@@ -45,7 +45,7 @@ describe(`Who sees what wording (version ${SHARING_TEXT_VERSION})`, () => {
       "“Any organization Turfcut has approved” matters when you let organizations find you (below): an approved organization you haven't applied to then sees those parts when you come up as a match for one of its jobs. Otherwise an organization sees your profile only after you apply, claim a spot or accept its invitation."
     );
     expect(SHARING_COPY.volunteerHint).toBe(
-      "Volunteer work is Nobody unless you choose otherwise, and it is never used to match or rank you, whoever sees it. An organization you volunteer for always sees the shifts it scheduled and reviewed. Signing up to volunteer counts as applying, for every setting on this page."
+      "Nobody sees your volunteer work unless you choose otherwise, and it is never used to match or rank you, whoever sees it. An organization you volunteer for always sees the shifts it scheduled and reviewed. Signing up to volunteer counts as applying, for every setting on this page."
     );
     expect(SHARING_COPY.findableLabel).toBe("Let organizations find me");
     expect(SHARING_COPY.workTypesLabel).toBe("Work I want to be found for");

@@ -15,6 +15,7 @@ import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
 import { loadSharing, saveSharing } from "@/lib/sharing-data";
 import { loadOrgProfile } from "@/lib/org-profile-data";
+import { orgHasFitRelationship, orgHasRelationship } from "@/lib/political-fit-data";
 import { loadOrgScorecard } from "@/lib/shared-scorecard-data";
 import { DEFAULT_SHARING, SHARING_TEXT_VERSION } from "@/lib/sharing";
 import { acceptEngagement, applyToJob, claimJob, inviteWorker, moveEngagement } from "@/lib/engagements-data";
@@ -312,6 +313,14 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   check("an unknown volunteer audience is refused, not defaulted", !bad.ok && "volunteer" in bad.errors, bad);
   const oldPage = await saveSharing(W1, W1, DEFAULT_SHARING, { textVersion: "c3-2026-10-09" });
   check("a save from a page drawn under the old wording is refused (everyone is asked again)", !oldPage.ok && "reworded" in oldPage.errors, oldPage);
+  // Political fit counts paid work only: its consent never mentions volunteering (working agreement 4).
+  const W7 = "00000000-0000-0000-0000-000000000107";
+  await p.profile.create({ data: { id: W7, role: "WORKER" } });
+  await p.worker.create({ data: { id: W7, profileId: W7, displayName: "Vol Seven" } });
+  const appliedW7 = await applyToJob(W7, W7, volApply.id);
+  check("a volunteer sign-up is a relationship for the sharing audiences (signing up counts as applying)", appliedW7.ok && (await orgHasRelationship(W7, ORG)), appliedW7);
+  check("…but never for political-fit answers, which count paid work only", !(await orgHasFitRelationship(W7, ORG)));
+  check("…while paid work still is", await orgHasFitRelationship(W2, ORG));
   const paidOnly = await loadOrgScorecard(W1, ORG);
   check("the shared scorecard still has no volunteer work in it (the paid canvass shift had no doors; the volunteer one had 2)", paidOnly.segments.filter((sg) => sg.workType === "CANVASS").every((sg) => sg.history !== null && sg.history.doorsAttempted === 0), paidOnly.segments.map((sg) => [sg.workType, sg.history?.doorsAttempted]));
 

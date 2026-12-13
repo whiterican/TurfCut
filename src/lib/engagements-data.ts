@@ -20,7 +20,7 @@ import {
 import { exclusionReasons, hiringPausedMessage, hiringPausedReasons, isVolunteer, readDisclosure, readHiringModes, UUID_RE } from "@/lib/jobs";
 import { HIRED_FOR_PAY_NOTE, HIRED_FOR_PAY_REASON, paidVolunteerMessage, VOLUNTEER_SHIFT_UNDER_WAY } from "@/lib/volunteer-engagements";
 import { effectivePreference, employerFitView } from "@/lib/political-fit";
-import { loadLatestPreference, orgHasRelationship } from "@/lib/political-fit-data";
+import { loadLatestPreference, orgHasFitRelationship, orgHasRelationship } from "@/lib/political-fit-data";
 import { loadScorecard } from "@/lib/scorecard-data";
 import { loadSharing } from "@/lib/sharing-data";
 import { visibleParts } from "@/lib/sharing";
@@ -116,13 +116,14 @@ async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, acto
 async function snapshotFor(
   kind: HiringSnapshot["kind"],
   workerId: string,
-  job: { orgId: string; campaignDisclosure: unknown },
+  job: { orgId: string; campaignDisclosure: unknown; compensationMethod: string },
   now: Date
 ): Promise<HiringSnapshot> {
-  const [scorecard, latest, related, sharing, org] = await Promise.all([
+  const [scorecard, latest, related, fitRelated, sharing, org] = await Promise.all([
     loadScorecard(workerId, { now }),
     loadLatestPreference(workerId),
     orgHasRelationship(workerId, job.orgId),
+    orgHasFitRelationship(workerId, job.orgId),
     loadSharing(workerId),
     db().organization.findUnique({ where: { id: job.orgId }, select: { approved: true } }),
   ]);
@@ -132,8 +133,10 @@ async function snapshotFor(
   const relationship = kind === "invitation" ? related : true;
   // An organization Turfcut hasn't approved (or no longer approves) sees none
   // of the worker's answers, as it sees none of the scorecard below.
+  // Political fit counts paid work only: signing up to volunteer never shows those answers (orgHasFitRelationship).
+  const fitRelationship = isVolunteer(job.compensationMethod) || kind === "invitation" ? fitRelated : true;
   const fit = employerFitView(effectivePreference(latest, now), {
-    orgHasRelationship: (org?.approved ?? false) && relationship,
+    orgHasRelationship: (org?.approved ?? false) && fitRelationship,
     campaign: readDisclosure(job.campaignDisclosure),
   });
   const parts = visibleParts(sharing.choices, { kind: "org", approved: org?.approved ?? false, relationship });

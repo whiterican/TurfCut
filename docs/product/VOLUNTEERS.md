@@ -167,8 +167,15 @@ place's profile on counsel's word, and nowhere else.
     campaigns someone volunteered for could say what they believe (working agreement 4). It is still never part of
     the scorecard, Matches, Applicants' columns or any ranking.
   - **Labels:** the Applicants page of a volunteer job and its Desk row say "Volunteer".
+  - **Political fit counts paid work only.** Its consent's words name applying, claiming and accepting, never
+    volunteering, so a volunteer sign-up never shows an organization the worker's political-fit answers (not on the
+    worker page, the applicant page or the hiring snapshot). The job page says so on a volunteer job.
   **For Caden:** organizations see volunteer totals, never campaign names, even when the worker shares. Showing names
   would need new consent wording; say if you want that.
+  **For Caden:** letting volunteer organizations see political-fit answers would need a new political-fit wording
+  version (everyone asked again); it is left out until you say.
+  **For Caden:** the new sharing wording asks every worker to confirm again, and a findable worker drops out of
+  Matches until they do. That happens with any wording change; it lands just before volunteering is switched on.
 
 ## Not in the first version
 

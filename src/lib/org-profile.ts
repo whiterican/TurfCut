@@ -61,7 +61,11 @@ export function shareVolunteer(record: VolunteerRecord | null, shared: boolean):
 
 export type OrgOrPublic = Exclude<Viewer, { kind: "self" }>;
 
-export function orgProfileView<E extends { referenceContact: string | null }>(src: ProfileSource<E>, viewer: OrgOrPublic, now = new Date()) {
+/**
+ * `fitRelationship`: whether this organization's relationship counts for political fit, which is paid work only
+ * (orgHasFitRelationship). Defaults to the viewer's relationship (the worker's own preview of a related organization).
+ */
+export function orgProfileView<E extends { referenceContact: string | null }>(src: ProfileSource<E>, viewer: OrgOrPublic, now = new Date(), fitRelationship?: boolean) {
   const parts = visibleParts(src.sharing, viewer);
   const approvedOrg = viewer.kind === "org" && viewer.approved;
   return {
@@ -79,6 +83,6 @@ export function orgProfileView<E extends { referenceContact: string | null }>(sr
     // Issue overlap is per campaign, so this job-independent view never shows
     // it; it appears on each applicant's hiring snapshot. The full
     // questionnaire is never shown.
-    fit: employerFitView(effectivePreference(src.preference, now), { orgHasRelationship: approvedOrg && viewer.relationship, campaign: null }),
+    fit: employerFitView(effectivePreference(src.preference, now), { orgHasRelationship: approvedOrg && viewer.relationship && (fitRelationship ?? true), campaign: null }),
   };
 }

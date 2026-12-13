@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { loadAvailability } from "@/lib/availability-data";
 import { loadCredentials } from "@/lib/credentials-data";
 import { orgProfileView, type OrgOrPublic, type ProfileSource } from "@/lib/org-profile";
-import { loadLatestPreference } from "@/lib/political-fit-data";
+import { loadLatestPreference, orgHasFitRelationship } from "@/lib/political-fit-data";
 import { loadScorecardPeriods, loadVolunteerRecord } from "@/lib/scorecard-data";
 import { loadSharing, orgViewer } from "@/lib/sharing-data";
 
@@ -35,9 +35,10 @@ export type OrgProfileView = ReturnType<typeof orgProfileView<ExperienceRecord>>
  * let this organization open the profile.
  */
 export async function loadOrgProfile(workerId: string, orgId: string, now = new Date(), opts: { fit?: boolean } = {}): Promise<OrgProfileView | null> {
-  const [src, viewer] = await Promise.all([loadProfileSource(workerId, opts.fit ?? true), orgViewer(workerId, orgId)]);
+  const fit = opts.fit ?? true;
+  const [src, viewer, fitRelationship] = await Promise.all([loadProfileSource(workerId, fit), orgViewer(workerId, orgId), fit ? orgHasFitRelationship(workerId, orgId) : false]);
   if (!src || viewer.kind !== "org") return null;
-  return orgProfileView(src, viewer, now);
+  return orgProfileView(src, viewer, now, fitRelationship);
 }
 
 /** The same view for a viewer the worker picks on the preview (C2.6). */

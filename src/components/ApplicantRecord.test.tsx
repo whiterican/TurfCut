@@ -11,7 +11,7 @@ vi.mock("@/app/messages/actions", () => ({ startDirect: async () => {} }));
 
 function fixture(): ApplicantPage {
   const scorecard = shareScorecard(computeScorecard([]), ALL_SHARED);
-  const job = { id: "job", title: "Fixture job", type: "CANVASS" as const, status: "PUBLISHED" as const,
+  const job = { id: "job", title: "Fixture job", type: "CANVASS" as const, compensationMethod: "HOURLY" as const, status: "PUBLISHED" as const,
     startsAt: null, endsAt: null, requirements: {}, campaignDisclosure: null,
     jurisdiction: { state: "CO", rules: {} }, org: { approved: true } };
   return {

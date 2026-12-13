@@ -90,7 +90,8 @@ export async function saveSharing(
   }
   // A save that doesn't mention the volunteer audience (a caller from before slice 5b) keeps its saved value, read
   // under the lock below; NOBODY only stands in for it while checking the rest.
-  const omitsVolunteer = volunteerOmitted(raw);
+  // A screen that claims a wording (textVersion) must send the volunteer choice it showed.
+  const omitsVolunteer = opts.textVersion === undefined && volunteerOmitted(raw);
   // Refuse a malformed save before taking the lock.
   const pre = validateSharing(omitsVolunteer ? withVolunteer(raw, "NOBODY") : raw);
   if (!pre.ok) return pre;

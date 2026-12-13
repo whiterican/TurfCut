@@ -99,14 +99,22 @@ Two locks. The first opened with slice 5c; the second is per place.
 
 1. **A switch in the code** (`VOLUNTEERING_LIVE` in `src/lib/jobs.ts`, `true` since slice 5c). Setting the
    environment variable `TURFCUT_VOLUNTEERS=0` stops it again, in any environment: an emergency stop that can only
-   restrict. While stopped, the form refuses a volunteer job, a stored one cannot publish, and staff cannot list
-   `VOLUNTEER` on a rule profile, whatever a request carries; volunteer jobs already published keep running.
+   restrict (any value but empty, `1`, `on` or `true` stops it, so a typo fails safe; docs/OPERATIONS.md has the
+   steps). While stopped, the form refuses a volunteer job, a stored one cannot publish, and staff cannot list
+   `VOLUNTEER` on a new rule profile version, whatever a request carries. Volunteer jobs already published keep
+   running and taking sign-ups, and move onto a newly approved version as usual (the stop is never part of the
+   rules check, so it can't freeze them); they can't be edited or republished until the stop is lifted.
 2. **The rule profile.** A volunteer job publishes only where the place's profile lists `VOLUNTEER`. The only way to
    list it is the "Volunteer (unpaid)" box on the staff rule-profile form, which asks for counsel's word first, and
    a new profile version goes through the usual staff approval.
 
 Volunteering is on in a place when Turfcut staff tick the box for that place's profile on counsel's word, and
 nowhere else. No profile lists it today.
+
+For Caden: the job builder's "Volunteer (unpaid)" pay option and the feed's volunteer filter show everywhere now,
+although no profile lists volunteer work yet. An organization that picks it is told at publishing that the place's
+rules don't cover volunteer work. If you'd rather hide both until some approved profile lists it, say so; it is a
+small change.
 
 ### Gaps the slices closed (why the switch stayed off until 5c)
 

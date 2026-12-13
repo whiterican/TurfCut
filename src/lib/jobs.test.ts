@@ -11,6 +11,7 @@ import {
   parseFeedFilters,
   canScheduleShift,
   compensationProblem,
+  jobFreezeReasons,
   COMPENSATION_METHODS,
   isVolunteer,
   PAID_METHODS,
@@ -177,7 +178,7 @@ describe("compensation engine (spec p.13)", () => {
 describe("volunteering's switch: on since its last slice, with an emergency stop (docs/product/VOLUNTEERS.md, Switching it on)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("is on in this build, in production too, and TURFCUT_VOLUNTEERS=0 switches it off anywhere", () => {
+  it("is on in this build, in production too, and a stop value switches it off anywhere", () => {
     expect(readFileSync("src/lib/jobs.ts", "utf8")).toContain("const VOLUNTEERING_LIVE = true;");
     vi.stubEnv("TURFCUT_VOLUNTEERS", "");
     expect(volunteeringLive()).toBe(true);
@@ -185,9 +186,15 @@ describe("volunteering's switch: on since its last slice, with an emergency stop
     expect(volunteeringLive()).toBe(true);
     vi.stubEnv("TURFCUT_VOLUNTEERS", "0");
     expect(volunteeringLive()).toBe(false);
-    // Only "0" stops it: nothing else an environment holds turns it off by accident.
-    vi.stubEnv("TURFCUT_VOLUNTEERS", "false");
-    expect(volunteeringLive()).toBe(true);
+    // It fails safe: only unset, empty, 1, on or true keeps it live; any other value (a typo too) stops it.
+    for (const live of ["1", "on", "TRUE", " true "]) {
+      vi.stubEnv("TURFCUT_VOLUNTEERS", live);
+      expect(volunteeringLive()).toBe(true);
+    }
+    for (const stop of ["false", "off", "no", "stop", "O", " 0 "]) {
+      vi.stubEnv("TURFCUT_VOLUNTEERS", stop);
+      expect(volunteeringLive()).toBe(false);
+    }
   });
 });
 
@@ -203,7 +210,9 @@ describe("while volunteering is stopped (TURFCUT_VOLUNTEERS=0)", () => {
     const draft = validateDraft(form);
     expect(draft.ok).toBe(true);
     expect(draft.ok && "compensationMethod" in draft.draft).toBe(false);
-    expect(compensationProblem("VOLUNTEER", listed)).toBe(VOLUNTEERING_NOT_YET);
+    // The rules check ignores the stop, so live volunteer jobs neither freeze nor stay behind on an old version.
+    expect(compensationProblem("VOLUNTEER", listed)).toBeNull();
+    expect(jobFreezeReasons({ compensationMethod: "VOLUNTEER", jurisdictionId: "filed" }, denver, { id: "newer", rules: listed }, now)).toEqual([]);
     const f = ready();
     expect(publishBlockers({ ...f, job: { ...f.job, compensationMethod: "VOLUNTEER", payRateCents: null, type: "CANVASS" }, jurisdiction: { ...denver, rules: listed } }, now)).toEqual([VOLUNTEERING_NOT_YET]);
     // Paid jobs are untouched by the switch.

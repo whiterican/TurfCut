@@ -11,7 +11,7 @@ import { closureFacts, exportAccount } from "@/lib/account-data";
 import { closureProblems } from "@/lib/account-closure";
 import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
 import { validateDraft, validateJob, volunteeringLive, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
-import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
+import { approveJurisdictionVersion, proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
 import { readRules } from "@/lib/jurisdiction-rules";
 import { loadSharing, saveSharing } from "@/lib/sharing-data";
 import { loadOrgProfile } from "@/lib/org-profile-data";
@@ -78,8 +78,7 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   check("…and staff cannot list it on a rule profile, whatever is posted", !offRules.ok && offRules.message.includes("can't be allowed on a rule profile right now"), offRules);
   check("…no version was written", (await p.jurisdictionProfile.count()) === versionsBefore);
 
-  // --- From here on: the rules once volunteering is on (the last slice switches it on; tests do it with this) ---
-  // Back on: with no stop set, as in production.
+  // --- From here on: the rules with volunteering on, as in production (no stop set) ---
   delete process.env.TURFCUT_VOLUNTEERS;
 
   // --- The app's rules: the form, the draft writer, the publish gate ---
@@ -333,6 +332,19 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   check("a paid application still carries the fit answers the worker shared, in its snapshot and the organization's view", paidW7.ok && fitShared(paidSnap?.fit) && fitShared((await loadOrgProfile(W7, ORG))?.fit), { paidW7, fit: paidSnap?.fit });
   const paidOnly = await loadOrgScorecard(W1, ORG);
   check("the shared scorecard still has no volunteer work in it (the paid canvass shift had no doors; the volunteer one had 2)", paidOnly.segments.filter((sg) => sg.workType === "CANVASS").every((sg) => sg.history !== null && sg.history.doorsAttempted === 0), paidOnly.segments.map((sg) => [sg.workType, sg.history?.doorsAttempted]));
+
+  // --- The stop leaves running volunteer jobs alone: it blocks new ones, never strands live ones ---
+  const proposed = await proposeJurisdictionVersion({ userId: OWNER, staff: true }, { state: "CO", locality: "Denver", rules: { ...readRules(rules), compensationAllowed: ["HOURLY", "VOLUNTEER"] }, effectiveFrom: null, reason: "Next version, still listing volunteer work" });
+  process.env.TURFCUT_VOLUNTEERS = "0";
+  const approved = proposed.ok ? await approveJurisdictionVersion({ userId: OWNER, staff: true }, proposed.id, { approvalExpiresAt: null, reason: "Approved while volunteering is stopped" }) : null;
+  const liveVol = await p.job.findUniqueOrThrow({ where: { id: vol.id } });
+  check("while stopped, approving a version that lists volunteer work moves the live volunteer job onto it, still published", proposed.ok && !!approved?.ok && liveVol.jurisdictionId === proposed.id && liveVol.status === "PUBLISHED", { proposed, approved, at: liveVol.jurisdictionId, status: liveVol.status });
+  const W8 = "00000000-0000-0000-0000-000000000108";
+  await p.profile.create({ data: { id: W8, role: "WORKER" } });
+  await p.worker.create({ data: { id: W8, profileId: W8, displayName: "Vol Eight" } });
+  const claimW8 = await claimJob(W8, W8, vol.id);
+  check("…and it keeps taking volunteers", claimW8.ok && claimW8.status === "CLAIMED", claimW8);
+  delete process.env.TURFCUT_VOLUNTEERS;
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} FAILED`); process.exit(1); }

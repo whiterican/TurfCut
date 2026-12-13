@@ -43,6 +43,13 @@ settings could not be read from here, so those rows say "check"). Re-check after
 The advisor's 48 "RLS enabled, no policy" notices are intended: every table is closed to the public API and the
 app reaches data only through the server (`prisma/m4-0-rls-lockdown.sql`).
 
+## Stopping volunteering in an emergency
+
+Vercel → Settings → Environment Variables → Production: set `TURFCUT_VOLUNTEERS=0`, then redeploy. New volunteer
+jobs can't be saved or published, and staff can't list volunteer work on a rule profile. Volunteer jobs already
+published keep running (sign-ups, shifts, reviews) but can't be edited or republished until it is removed. Remove
+the variable and redeploy to switch it back on. Any value other than empty, `1`, `on` or `true` counts as stopped.
+
 ## After every deploy
 
 1. `GET /api/health` answers 200.

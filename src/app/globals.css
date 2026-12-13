@@ -1355,10 +1355,12 @@ body {
   .link:hover {
     text-decoration-thickness: 3px;
   }
-  /* A link that opens a disclosure is a 44px target; padding keeps the disclosure marker where it is (display:flex on a summary hides it). */
-  summary.link {
-    padding-block: 0.75rem;
-    min-height: 2.75rem;
+  /* On a phone a link that opens a disclosure is a 44px target (a desktop keeps its dense rows); padding keeps the disclosure marker where it is (display:flex on a summary hides it). */
+  @media (width < 40rem) {
+    summary.link {
+      padding-block: 0.75rem;
+      min-height: 2.75rem;
+    }
   }
 
   /* ---- Forms ----------------------------------------------------------- */
@@ -1843,6 +1845,8 @@ body {
       /* The right edge fades, so a step cut off by the screen reads as "more this way", not as a word cut in half. */
       -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.75rem), transparent);
       mask-image: linear-gradient(to right, #000 calc(100% - 1.75rem), transparent);
+      /* Scrolled to the end, the last step sits wholly clear of the fade. */
+      padding-inline-end: max(var(--tpl-gutter, 1rem), 1.75rem);
     }
     .step-track::-webkit-scrollbar {
       display: none;

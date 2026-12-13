@@ -169,6 +169,8 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const volEngW2 = claimW2.ok ? claimW2.engagementId : "";
   const soon = new Date(Date.now() + 48 * H);
   const futureShift = await p.shift.create({ data: { engagementId: volEngW2, startsAt: soon, endsAt: new Date(soon.getTime() + 4 * H), status: "SCHEDULED" } });
+  const begunStart = new Date(Date.now() - H);
+  const begunShift = await p.shift.create({ data: { engagementId: volEngW2, startsAt: begunStart, endsAt: new Date(begunStart.getTime() + 4 * H), status: "SCHEDULED", createdAt: new Date(Date.now() - 72 * H) } });
   const pastStart = new Date(Date.now() - 30 * H);
   const missedShift = await p.shift.create({ data: { engagementId: volEngW2, startsAt: pastStart, endsAt: new Date(pastStart.getTime() + 4 * H), status: "SCHEDULED" } });
   const paidClaim = await job({ compensationMethod: "HOURLY", payRateCents: 2500, status: "PUBLISHED" });
@@ -183,6 +185,9 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const why = cancelled.events.find((e) => e.type === "SHIFT_CANCELLED");
   check("…its unstarted volunteer shift is cancelled, with the reason on the shift", cancelled.status === "CANCELLED" && !!why && (why.payload as { hiredForPay?: boolean }).hiredForPay === true, { status: cancelled.status, why });
   check("…and the scorecard excuses it: taking paid work is never a no-show", cancellationOf({ ...cancelled, scheduledAt: cancelled.createdAt, events: cancelled.events, validations: cancelled.validations } as never) === "excused");
+  const begun = await p.shift.findUniqueOrThrow({ where: { id: begunShift.id }, include: { events: true, validations: true } });
+  check("…one under way but not checked in is cancelled too, so it can't be started on an ended place", begun.status === "CANCELLED");
+  check("…but not excused: its start had passed, so the job's notice rule reads it as late", cancellationOf({ ...begun, scheduledAt: begun.createdAt, cancellationNoticeHours: 24, events: begun.events, validations: begun.validations } as never) === "late");
   check("…a shift whose time already passed is left as it stands (cancelling it now would read as a no-show)", (await p.shift.findUniqueOrThrow({ where: { id: missedShift.id } })).status === "SCHEDULED");
   const againW2 = await claimJob(W2, W2, (await job({ status: "PUBLISHED" })).id);
   check("…and from then on they can't volunteer for the organization", !againW2.ok && againW2.reason === paidVolunteerMessage("worker"), againW2);
@@ -230,7 +235,7 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   check("accepting a paid offer hires the volunteer", !!acceptPaidW5?.ok, acceptPaidW5);
   const w5Vol = await p.engagement.findMany({ where: { workerId: W5, job: { compensationMethod: "VOLUNTEER" } }, include: { events: { orderBy: { createdAt: "asc" } } } });
   const lastType = (jobId: string) => w5Vol.find((e) => e.jobId === jobId)?.events.at(-1)?.type;
-  check("…which ends the volunteer invitation and offer: both declined in their name, with the reason", w5Vol.length === 2 && w5Vol.every((e) => e.status === "WITHDRAWN" && e.events.at(-1)?.note === HIRED_FOR_PAY_NOTE) && lastType(volInvite.id) === "INVITE_DECLINED" && lastType(volApply.id) === "OFFER_DECLINED", w5Vol.map((e) => [e.status, e.events.at(-1)?.type]));
+  check("…which ends the volunteer invitation and offer: both declined in their name, with the reason", w5Vol.length === 2 && w5Vol.every((e) => e.status === "DECLINED" && e.events.at(-1)?.note === HIRED_FOR_PAY_NOTE) && lastType(volInvite.id) === "INVITE_DECLINED" && lastType(volApply.id) === "OFFER_DECLINED", w5Vol.map((e) => [e.status, e.events.at(-1)?.type]));
 
 
   // --- Who may see volunteer history: the worker's choice, nobody until they make one ---

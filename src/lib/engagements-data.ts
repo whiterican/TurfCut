@@ -78,14 +78,15 @@ async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, acto
   });
   if (!ended.length) return null;
   const ids = ended.map((e) => e.id);
-  const future = await tx.shift.findMany({ where: { engagementId: { in: ids }, status: "SCHEDULED", startsAt: { gt: at } }, select: { id: true }, orderBy: { id: "asc" } });
-  // Only shifts not yet begun are cancelled. One whose start has passed without a check-in is left as it stands: an
-  // excused cancellation now would wipe out a late one (or a no-show) by taking any paid job with the organization.
+  // Every shift not yet over and not checked in is cancelled, so none can be started on an ended volunteer place. Only
+  // one not yet begun is excused (hiredForPay): one whose start has passed falls under the job's notice rule, so taking
+  // a paid job can't wipe out a late cancellation. One already over is left as it stands (cancelling it would read late).
+  const future = await tx.shift.findMany({ where: { engagementId: { in: ids }, status: "SCHEDULED", endsAt: { gt: at } }, select: { id: true, startsAt: true }, orderBy: { id: "asc" } });
   // Worker → job → shift, the order field actions respect (a check-in holds only the shift's lock).
   for (const s of future) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shift:${s.id}`}))`;
   if (await tx.shift.count({ where: { engagementId: { in: ids }, status: "ACTIVE" } })) return VOLUNTEER_SHIFT_UNDER_WAY;
-  const payload = { by: "WORKER", reason: HIRED_FOR_PAY_REASON, hiredForPay: true };
   for (const s of future) {
+    const payload = { by: "WORKER", reason: HIRED_FOR_PAY_REASON, ...(s.startsAt > at ? { hiredForPay: true } : {}) };
     const { count } = await tx.shift.updateMany({ where: { id: s.id, status: "SCHEDULED" }, data: { status: "CANCELLED" } });
     // Can't happen under the shift's lock; thrown so the hire rolls back whole.
     if (!count) throw new Error("A volunteer shift changed while a paid hire ended it.");
@@ -95,9 +96,10 @@ async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, acto
   for (const e of ended) {
     // The volunteer job's own lock isn't held (closing it may have just ended this row): one that moved is skipped,
     // as closeJob and account closing skip theirs.
-    const { count } = await tx.engagement.updateMany({ where: { id: e.id, status: e.status }, data: { status: "WITHDRAWN" } });
+    // An unanswered invitation or offer is declined, as the worker's own decline records it; anything else is a withdrawal.
+    const declined = e.status === "INVITED" || e.status === "OFFERED";
+    const { count } = await tx.engagement.updateMany({ where: { id: e.id, status: e.status }, data: { status: declined ? "DECLINED" : "WITHDRAWN" } });
     if (!count) continue;
-    // An unanswered invitation or offer is declined, as account closing records it; anything else is a withdrawal.
     const type = e.status === "INVITED" ? "INVITE_DECLINED" : e.status === "OFFERED" ? "OFFER_DECLINED" : "WITHDRAWN";
     await tx.engagementEvent.create({ data: { engagementId: e.id, type, actorId, note: HIRED_FOR_PAY_NOTE, createdAt: at } });
     await notifyStep(tx, type, e, actorId, at);

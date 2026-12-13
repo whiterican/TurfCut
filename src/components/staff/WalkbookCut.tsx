@@ -99,6 +99,8 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
     for (const o of picker.current?.options ?? []) o.defaultSelected = o.value === chosenId;
   }, [chosenId, open.length]);
   const setArea = (id: string | null) => {
+    // A different map is made, which may load where the last one didn't.
+    setMapDown(null);
     const q = new URLSearchParams(search.toString());
     if (id) q.set("area", id);
     else q.delete("area");
@@ -190,7 +192,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
     (document.querySelector<HTMLElement>("dialog[open] [data-cut-line]") ?? resultRef.current)?.focus();
   }, [state]);
   const result = (
-    <p ref={resultRef} tabIndex={-1} role="status" className={state.message ? (state.ok ? "text-success-msg" : "text-danger-msg") : "sr-only"}>
+    <p ref={resultRef} tabIndex={-1} role="status" className={state.message ? (state.ok ? "text-success-msg" : state.changed ? "text-hint" : "text-danger-msg") : "sr-only"}>
       {state.message}
     </p>
   );
@@ -285,6 +287,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
                 value={chosen?.id ?? ""}
                 onChange={(e) => {
                   setImportId(e.target.value);
+                  setMapDown(null);
                   // With an area on, the map follows the file: its dots are that file's doors, or it goes to the whole file where there are none.
                   if (inArea) setArea(imports.find((i) => i.id === e.target.value)?.hasPoints ? e.target.value : null);
                 }}
@@ -490,7 +493,7 @@ function CutPanel(p: {
             Hand them out to hired workers
           </button>
           <div ref={actions} className="cut-actions flex flex-wrap items-center gap-2">
-            <PendingButton pendingLabel="Creating…" doneLabel="Created" result={p.state.message ? p.state : null}>
+            <PendingButton pendingLabel="Creating…" doneLabel="Created" result={p.state.message ? p.state : null} unavailable={p.previewing}>
               Create {plural(current!.sizes.length, "walkbook", "walkbooks")}
             </PendingButton>
             <button type="button" className="btn-ghost min-h-11" onClick={preview} aria-disabled={p.previewing || p.cutting || undefined}>

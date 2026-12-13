@@ -1,0 +1,141 @@
+{
+  "commit": "771e498052abf1054cf9b1ab41b248dd8ea6a051",
+  "before": "b0ad91fb (master before this change); the before-*.png files were captured there with the same measurements",
+  "browser": "Playwright Chromium",
+  "route": "/hiring, local OWNER",
+  "note": "Local database (the demo seed) and the local auth fixture only. busy = a seeded organization with 6 open jobs; empty = one with none. Screenshots are the table or the empty state only.",
+  "results": [
+    {
+      "state": "busy",
+      "width": 430,
+      "theme": "dark",
+      "rows": 6,
+      "radius": "24px",
+      "overflow": 0,
+      "headerLines": 1,
+      "chipHeights": [
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44
+      ],
+      "headerCaps": "none",
+      "rowHeight": 167,
+      "cardRadius": "24px",
+      "zeroCells": 30,
+      "errors": []
+    },
+    {
+      "state": "busy",
+      "width": 430,
+      "theme": "light",
+      "rows": 6,
+      "radius": "24px",
+      "overflow": 0,
+      "headerLines": 1,
+      "chipHeights": [
+        44,
+        44,
+        44,
+        44,
+        44,
+        44,
+        44
+      ],
+      "headerCaps": "none",
+      "rowHeight": 167,
+      "cardRadius": "24px",
+      "zeroCells": 30,
+      "errors": []
+    },
+    {
+      "state": "busy",
+      "width": 1440,
+      "theme": "dark",
+      "rows": 6,
+      "radius": "24px",
+      "overflow": 0,
+      "headerLines": 1,
+      "chipHeights": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "headerCaps": "none",
+      "rowHeight": 41,
+      "cardRadius": "24px",
+      "zeroCells": 30,
+      "errors": []
+    },
+    {
+      "state": "busy",
+      "width": 1440,
+      "theme": "light",
+      "rows": 6,
+      "radius": "24px",
+      "overflow": 0,
+      "headerLines": 1,
+      "chipHeights": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "headerCaps": "none",
+      "rowHeight": 41,
+      "cardRadius": "24px",
+      "zeroCells": 30,
+      "errors": []
+    },
+    {
+      "state": "empty",
+      "width": 430,
+      "theme": "dark",
+      "height": 258,
+      "title": "No open jobs",
+      "art": "jobs",
+      "overflow": 0,
+      "errors": []
+    },
+    {
+      "state": "empty",
+      "width": 430,
+      "theme": "light",
+      "height": 258,
+      "title": "No open jobs",
+      "art": "jobs",
+      "overflow": 0,
+      "errors": []
+    },
+    {
+      "state": "empty",
+      "width": 1440,
+      "theme": "dark",
+      "height": 258,
+      "title": "No open jobs",
+      "art": "jobs",
+      "overflow": 0,
+      "errors": []
+    },
+    {
+      "state": "empty",
+      "width": 1440,
+      "theme": "light",
+      "height": 258,
+      "title": "No open jobs",
+      "art": "jobs",
+      "overflow": 0,
+      "errors": []
+    }
+  ]
+}

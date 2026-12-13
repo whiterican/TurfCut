@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { requireArea } from "@/lib/employer-session";
+import { canUse } from "@/lib/access";
 import { db } from "@/lib/db";
 import { hiringPausedReasons, openJobsEndAfter } from "@/lib/jobs";
 import { pipeline } from "@/lib/hiring";
@@ -40,9 +42,14 @@ export default async function HiringPage() {
         </dl>
       </section>
       <DataTable
-        stack
+        figures
         caption="Open jobs and their hiring pipeline"
-        empty="No open jobs. Publish a job to start hiring."
+        empty={{
+          art: "jobs",
+          title: "No open jobs",
+          body: "Publish a job to start hiring.",
+          actions: canUse(session, "jobsEdit") ? <Link href="/jobs/new" className="btn-primary">New job</Link> : undefined,
+        }}
         columns={[
           { key: "job", label: "Job", sortable: true },
           { key: "applied", label: "Applied", numeric: true, sortable: true },

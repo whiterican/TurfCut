@@ -6,7 +6,7 @@ import { validateJob } from "@/lib/jobs";
 import { claimJob } from "@/lib/engagements-data";
 import { randomUUID } from "node:crypto";
 import { handOutPlan } from "@/lib/walkbooks";
-import { assignWalkbook, countDoorsInArea, cutWalkbooks, geocodeImport, handOutRest, importAddresses, joinWalkbooks, loadJobWalkbooks, loadWalkbookForStaff, moveStop, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
+import { assignWalkbook, countDoorsInArea, cutWalkbooks, previewCut, geocodeImport, handOutRest, importAddresses, joinWalkbooks, loadJobWalkbooks, loadWalkbookForStaff, moveStop, purgeDueImports, purgeExpiredForOrg, purgeImport, purgeOwnImport, splitWalkbook, takeBackFromLeft } from "@/lib/walkbooks-data";
 import { loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
 import { recordStopOutcome } from "@/lib/stop-outcomes-data";
 import { loadConsole, loadExportRows, loadStopHistory } from "@/lib/stop-console-data";
@@ -618,6 +618,41 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const afterDate = (await loadJobWalkbooks(ORG, job.id, { bookPoints: true }))!;
   check("a file past its date gives the map none of its doors, deleted yet or not", areaBooks.every((n) => !afterDate.bookPoints.some((c) => c.number === n)), afterDate.bookPoints.filter((c) => areaBooks.includes(c.number)).length);
   await p.addressImport.update({ where: { id: areaFile.importId }, data: areaDate, select: { id: true } });
+
+  // --- Preview, then create: the preview is the cut stopped short of writing, and the cut takes exactly what it showed ---
+  const elmA = await importAddresses(owner, META, "address,city,state,zip,lat,lng\n10 Elm St,Denver,CO,80203,39.7600,-104.9800\n");
+  if (!elmA.ok) throw new Error(`elm A didn't import: ${JSON.stringify(elmA)}`);
+  const elmACut = await cutWalkbooks(owner, job.id, elmA.importId, "50");
+  if (!elmACut.ok) throw new Error(`elm A didn't cut: ${JSON.stringify(elmACut)}`);
+  // The same door as one already booked (from another file), two units at one address, a door inside, one outside, one with no map point.
+  const elmB = await importAddresses(owner, META, "address,unit,city,state,zip,lat,lng\n10 ELM ST,,Denver,CO,80203,39.7600,-104.9800\n20 Elm St,Apt A,Denver,CO,80203,39.7601,-104.9801\n20 Elm St,Apt B,Denver,CO,80203,39.7601,-104.9801\n30 Elm St,,Denver,CO,80203,39.7602,-104.9802\n99 Far St,,Denver,CO,80203,39.9000,-104.5000\n40 Nowhere St,,Denver,CO,80203,,\n");
+  if (!elmB.ok) throw new Error(`elm B didn't import: ${JSON.stringify(elmB)}`);
+  const elmBox = box(-104.985, 39.755, -104.975, 39.765);
+  const booksBefore = await p.walkbook.count({ where: { jobId: job.id } });
+  const pv = await previewCut(owner, job.id, elmB.importId, "2", new Date(), elmBox);
+  check("a preview counts the doors inside: two units at one address are two doors, the booked door and the ones outside or unplaced are not", pv.ok && pv.doors === 3 && pv.booked === 1 && pv.outside === 1 && pv.noPoint === 1 && pv.sizes.join() === "2,1" && pv.problem === null, pv);
+  check("…and makes nothing", (await p.walkbook.count({ where: { jobId: job.id } })) === booksBefore);
+  check("…and its map is a point and a book number per door, nothing else", pv.ok && pv.points.length === 3 && pv.points.every((pt) => Object.keys(pt).sort().join() === "book,lat,lng"), pv.ok && pv.points);
+  check("…numbered where the cut will start", pv.ok && pv.firstNumber === elmACut.firstNumber + elmACut.books && pv.points.every((pt) => pt.book === pv.firstNumber || pt.book === pv.firstNumber + 1));
+  const pvAgain = await previewCut(owner, job.id, elmB.importId, "10", new Date(), elmBox);
+  check("the same doors give the same key, whatever the sizing", pv.ok && pvAgain.ok && pvAgain.key === pv.key && pvAgain.sizes.join() === "3");
+  const fromPv = await cutWalkbooks(owner, job.id, elmB.importId, "2", new Date(), JSON.stringify(JSON.parse(elmBox)), {}, { expectKey: pv.ok ? pv.key : "" });
+  const madeStops = await p.walkbookStop.count({ where: { walkbook: { importId: elmB.importId } } });
+  check("creating from the preview makes exactly what it showed", pv.ok && fromPv.ok && fromPv.stops === pv.doors && fromPv.books === pv.sizes.length && fromPv.firstNumber === pv.firstNumber && madeStops === pv.doors, fromPv);
+  const twice = await cutWalkbooks(owner, job.id, elmB.importId, "2", new Date(), elmBox, {}, { expectKey: pv.ok ? pv.key : "" });
+  check("pressing create twice books nothing twice: the second is refused as changed", !twice.ok && "changed" in twice && twice.changed === true && (await p.walkbookStop.count({ where: { walkbook: { importId: elmB.importId } } })) === madeStops, twice);
+  const pvEmpty = await previewCut(owner, job.id, elmB.importId, "2", new Date(), elmBox);
+  check("a preview of an area with nothing left says so, with why", pvEmpty.ok && pvEmpty.doors === 0 && pvEmpty.sizes.length === 0 && pvEmpty.booked === 4, pvEmpty);
+  const pvNowhere = await previewCut(owner, job.id, elmB.importId, "2", new Date(), box(-100, 30, -99, 31));
+  check("a preview of an area with none of the file's doors in it is empty, not an error", pvNowhere.ok && pvNowhere.doors === 0 && pvNowhere.outside === 1 && pvNowhere.noPoint === 1, pvNowhere);
+  const pvWhole = await previewCut(owner, job.id, elmB.importId, "50");
+  check("with no area the preview counts the whole file, unplaced doors included (the cut takes them)", pvWhole.ok && pvWhole.doors === 2 && pvWhole.points.length === 1, pvWhole);
+  const pvOther = await previewCut({ profileId: OWNER, orgId: OTHER_ORG }, job.id, elmB.importId, "2", new Date(), elmBox);
+  check("another organization can't preview this job", !pvOther.ok && pvOther.reason === "Job not found.", pvOther);
+  const staleKey = pvWhole.ok ? pvWhole.key : "";
+  const elmRest = await cutWalkbooks(owner, job.id, elmB.importId, "50");
+  const elmStale = await cutWalkbooks(owner, job.id, elmB.importId, "50", new Date(), null, {}, { expectKey: staleKey });
+  check("a preview made stale by another cut is refused, not cut as something else", elmRest.ok && !elmStale.ok && "changed" in elmStale && elmStale.changed === true, elmStale);
 
   // --- Take back from people who left ---
   const tb = (await loadJobWalkbooks(ORG, job.id))!;

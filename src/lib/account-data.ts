@@ -13,6 +13,10 @@ import { CLOSED_NAME, closureProblems, type ClosureFacts } from "@/lib/account-c
 import { lineState } from "@/lib/pay";
 import { csvTable } from "@/lib/zip";
 import { ACCOUNT_CLOSED_NOTE } from "@/lib/engagements";
+import { isVolunteer } from "@/lib/jobs";
+
+/** Paid or volunteer work, in the export (VOLUNTEERS.md slice 5). */
+const payWord = (method: string) => (isVolunteer(method) ? "volunteer" : "paid");
 
 type Client = Prisma.TransactionClient | ReturnType<typeof db>;
 const lock = (tx: Prisma.TransactionClient, key: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
@@ -142,13 +146,13 @@ export async function exportAccount(
     p.experienceRecord.findMany({ where: { workerId: w }, omit: { verifiedById: true }, orderBy: { startDate: "desc" } }),
     p.politicalPreference.findMany({ where: { workerId: w }, orderBy: { consentVersion: "asc" } }),
     p.profileMetric.findMany({ where: { workerId: w }, orderBy: { version: "asc" } }),
-    p.engagement.findMany({ where: { workerId: w }, include: { job: { select: { id: true, title: true, org: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } }),
+    p.engagement.findMany({ where: { workerId: w }, include: { job: { select: { id: true, title: true, compensationMethod: true, org: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } }),
     p.engagementEvent.findMany({ where: { engagement: { workerId: w } }, select: { id: true, engagementId: true, type: true, reasonCode: true, note: true, createdAt: true, actorId: true }, orderBy: { createdAt: "asc" } }),
     p.orgMute.findMany({ where: { workerId: w }, select: { createdAt: true, org: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
     p.notification.findMany({ where: { recipientId: actor.userId }, select: { id: true, kind: true, engagementId: true, postId: true, createdAt: true, readAt: true }, orderBy: { createdAt: "asc" } }),
     p.shift.findMany({
       where: { engagement: { workerId: w } },
-      include: { engagement: { select: { job: { select: { title: true, org: { select: { name: true } } } } } }, events: { orderBy: { createdAt: "asc" } }, validations: { orderBy: { createdAt: "asc" } } },
+      include: { engagement: { select: { job: { select: { title: true, compensationMethod: true, org: { select: { name: true } } } } } }, events: { orderBy: { createdAt: "asc" } }, validations: { orderBy: { createdAt: "asc" } } },
       orderBy: { startsAt: "asc" },
     }),
     p.payout.findMany({ where: { workerId: w }, include: { events: { orderBy: { createdAt: "asc" } }, org: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
@@ -219,7 +223,7 @@ export async function exportAccount(
   files.push({ name: "credentials.csv", text: csvTable(credentials.map((c) => ({ ...c, verifiedByOrg: verifiers.get(c.id)?.org ?? "" }))) });
   files.push({ name: "notifications.csv", text: csvTable(notices.map((n) => ({ id: n.id, kind: n.kind, engagementId: n.engagementId ?? "", postId: n.postId ?? "", at: n.createdAt, readAt: n.readAt ?? "" })), ["id", "kind", "engagementId", "postId", "at", "readAt"]) });
   files.push({ name: "mutes.json", text: json(mutes.map((m) => ({ organization: m.org.name, since: m.createdAt }))) });
-  files.push({ name: "engagements.csv", text: csvTable(engagements.map((e) => ({ id: e.id, jobId: e.job.id, job: e.job.title, organization: e.job.org.name, status: e.status, createdAt: e.createdAt, updatedAt: e.updatedAt, inviteNote: e.inviteNote ?? "", inviteExpiresAt: e.inviteExpiresAt ?? "", applicationSnapshot: e.applicationSnapshot }))) });
+  files.push({ name: "engagements.csv", text: csvTable(engagements.map((e) => ({ id: e.id, jobId: e.job.id, job: e.job.title, organization: e.job.org.name, pay: payWord(e.job.compensationMethod), status: e.status, createdAt: e.createdAt, updatedAt: e.updatedAt, inviteNote: e.inviteNote ?? "", inviteExpiresAt: e.inviteExpiresAt ?? "", applicationSnapshot: e.applicationSnapshot }))) });
   files.push({
     name: "engagement-history.csv",
     text: csvTable(
@@ -232,9 +236,9 @@ export async function exportAccount(
     text: csvTable(
       shifts.map((s) => {
         const review = [...s.validations].reverse().find((v) => v.workEventId === null);
-        return { id: s.id, job: s.engagement.job.title, organization: s.engagement.job.org.name, startsAt: s.startsAt, endsAt: s.endsAt, status: s.status, checkInAt: s.checkInAt, checkOutAt: s.checkOutAt, stagingLocation: s.stagingLocation, review: review?.status ?? "", reviewReason: review?.reason ?? "", reviewedAt: review?.createdAt ?? "" };
+        return { id: s.id, job: s.engagement.job.title, organization: s.engagement.job.org.name, pay: payWord(s.engagement.job.compensationMethod), startsAt: s.startsAt, endsAt: s.endsAt, status: s.status, checkInAt: s.checkInAt, checkOutAt: s.checkOutAt, stagingLocation: s.stagingLocation, review: review?.status ?? "", reviewReason: review?.reason ?? "", reviewedAt: review?.createdAt ?? "" };
       }),
-      ["id", "job", "organization", "startsAt", "endsAt", "status", "checkInAt", "checkOutAt", "stagingLocation", "review", "reviewReason", "reviewedAt"]
+      ["id", "job", "organization", "pay", "startsAt", "endsAt", "status", "checkInAt", "checkOutAt", "stagingLocation", "review", "reviewReason", "reviewedAt"]
     ),
   });
   files.push({ name: "work-events.csv", text: csvTable(shifts.flatMap((s) => s.events.map((e) => ({ id: e.id, shiftId: s.id, type: e.type, at: e.createdAt, byMe: e.actorId === actor.userId, payload: e.payload }))), ["id", "shiftId", "type", "at", "byMe", "payload"]) });

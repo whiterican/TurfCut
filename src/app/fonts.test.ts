@@ -19,15 +19,17 @@ describe("the typeface is served from the repository", () => {
   });
 
   it("every subset names a file that is there, with the licence beside it", () => {
-    expect(paths).toHaveLength(7);
+    expect(paths).toHaveLength(10);
     for (const p of paths) expect(existsSync(join(__dirname, p)), p).toBe(true);
+    expect(readFileSync(join(__dirname, "fonts/PUBLIC-SANS-OFL.txt"), "utf8")).toMatch(/SIL OPEN FONT LICENSE Version 1\.1/i);
     expect(readFileSync(join(__dirname, "fonts/OFL.txt"), "utf8")).toMatch(/SIL Open Font License, Version 1\.1/);
   });
 
-  it("every subset is one family with its own range, at the weights the type scale uses", () => {
+  it("both faces have script ranges and cover the UI weight scale", () => {
     expect(fonts.match(/\{ prop: "font-family", value: "inter" \}/g)).toHaveLength(7);
-    expect(fonts.match(/\{ prop: "unicode-range", value: "U\+[^"]+" \}/g)).toHaveLength(7);
+    expect(fonts.match(/\{ prop: "unicode-range", value: "U\+[^"]+" \}/g)).toHaveLength(10);
     expect(fonts.match(/weight: "500 800"/g)).toHaveLength(7);
+    expect(fonts.match(/weight: "100 900"/g)).toHaveLength(3);
   });
 
   it("each file is paired with its own script's range, and Latin is declared last", () => {
@@ -48,6 +50,13 @@ describe("the typeface is served from the repository", () => {
   it("only Latin is preloaded and carries the CSS variable", () => {
     expect(fonts.match(/variable: "--font-inter"/g)).toHaveLength(1);
     expect(fonts).toMatch(/export const inter = localFont\(\{\s*src: "\.\/fonts\/inter-latin\.woff2",\s*weight: "500 800",\s*display: "swap",\s*variable: "--font-inter",\s*declarations/);
-    expect(fonts.match(/preload: false/g)).toHaveLength(6);
+    expect(fonts.match(/preload: false/g)).toHaveLength(8);
+    // Each face's CSS family declarations and the semantic roles are covered separately.
+    expect(fonts.match(/\{ prop: "font-family", value: "publicSans" \}/g)).toHaveLength(3);
+    expect(fonts.match(/variable: "--font-public-sans"/g)).toHaveLength(1);
+    expect(fonts).toMatch(/public-sans-latin-wght-normal\.woff2",\s*weight: "100 900",\s*display: "swap",\s*variable: "--font-public-sans",\s*adjustFontFallback: false/);
+    expect([...fonts.matchAll(/src: "\.\/fonts\/public-sans-([a-z-]+)-wght-normal\.woff2",[\s\S]*?unicode-range", value: "(U\+[0-9A-F]{4})/g)].map((m) => [m[1], m[2]])).toEqual([
+      ["vietnamese", "U+0102"], ["latin-ext", "U+0100"], ["latin", "U+0000"],
+    ]);
   });
 });

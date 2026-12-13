@@ -1,6 +1,6 @@
 import { NoAccessNotice } from "@/components/NoAccessNotice";
 import type { Metadata, Viewport } from "next";
-import { inter } from "./fonts";
+import { inter, publicSans } from "./fonts";
 import { MenuButton, OrgRail, OrgTabBar } from "@/components/AppNav";
 import { SignOutButton } from "@/components/SignOutButton";
 import { signOut } from "@/app/settings/actions";
@@ -85,7 +85,7 @@ export default async function RootLayout({
       lang="en"
       // Server renders dark (the primary theme); the inline script corrects
       // it before first paint, so React must accept the DOM's class.
-      className={`dark ${inter.variable} h-full antialiased`}
+      className={`dark ${inter.variable} ${publicSans.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

@@ -1,0 +1,21 @@
+import { Clock, MapPin } from "lucide-react";
+import { Masthead } from "@/components/Masthead";
+import { ListPage } from "@/components/layout/Page";
+import { OrgTabBar } from "@/components/AppNav";
+import { navTabs, workerMore } from "@/lib/nav";
+export default function Fixture() {
+  const tabs = navTabs("WORKER", false).map((t) => t.href === "/dashboard" ? {...t, href: "/zz-preview/typography"} : t);
+  return <><style>{".site-header {display:none!important}"}</style>
+    <ListPage head={<Masthead title="Today" meta="Saturday, December 12" />}>
+      <section className="work-card space-y-4" aria-label="Next shift">
+        <div className="flex items-center justify-between gap-3"><h2 className="t-headline text-fg">Next shift</h2><p className="text-sm font-medium text-muted">Tomorrow · Dec 13</p></div>
+        <div className="space-y-1"><p className="t-section text-fg">West Colfax outreach</p><p className="flex items-center gap-2 text-sm text-muted"><Clock aria-hidden className="size-4 shrink-0" />9:00 AM – 1:00 PM</p><p className="flex items-center gap-2 text-sm text-muted"><MapPin aria-hidden className="size-4 shrink-0" />101 Oak St, Unit 2B</p></div>
+        <dl className="work-facts"><div><dt className="work-fact-label order-2">Starts</dt><dd className="work-fact-figure">9:00 AM</dd></div><div><dt className="work-fact-label order-2">Ends</dt><dd className="work-fact-figure">1:00 PM</dd></div><div><dt className="work-fact-label order-2">Gross rate</dt><dd className="work-fact-figure">$24/hr</dd></div></dl>
+        <a href="#next" className="btn-primary btn-lg w-full">View shift brief</a>
+        <p className="text-xs text-subtle">Front Range Field</p>
+      </section>
+      <section className="work-card space-y-2" id="next"><h2 className="t-headline">Later this week</h2><p className="t-section">Sloan’s Lake petition drive</p><p className="text-sm text-muted">Tuesday · 10:00 AM</p></section>
+      <section hidden id="font-probe"><p id="latin">María Peña</p><p id="viet">Nguyễn An</p><p id="cyr">Елена</p><p id="greek">Γεωργία</p><p id="digits" className="tabular-nums">{[..."0123456789"].map(d=><span key={d} style={{display:"inline-block"}}>{d}</span>)}</p><label>Books <select aria-label="Books"><option>17 doors per walkbook</option></select></label></section>
+    </ListPage><OrgTabBar tabs={tabs} more={workerMore("WORKER")} />
+  </>;
+}

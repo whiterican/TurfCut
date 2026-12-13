@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ProgressStep } from "@/lib/field-day";
 import { LocalTime } from "@/components/LocalTime";
 
-/** The mockup's five-step field-day timeline. */
+/** The mockup's payout-ending (four steps for a volunteer shift) field-day timeline. */
 export function ShiftProgress({ steps }: { steps: ProgressStep[] }) {
   const done = steps.filter((s) => s.state === "done").length;
   return (

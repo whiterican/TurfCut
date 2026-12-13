@@ -7,6 +7,8 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { loadFieldWindow, supervisorShiftAction } from "@/lib/field-day-data";
 import { loadWorkerEarnings, openDispute } from "@/lib/pay-data";
+import { closureFacts } from "@/lib/account-data";
+import { closureProblems } from "@/lib/account-closure";
 import { loadFeed, publishJob, saveDraftProgress, updatePublishedJob } from "@/lib/jobs-data";
 import { validateDraft, validateJob, VOLUNTEERING_NOT_YET } from "@/lib/jobs";
 import { proposeJurisdictionVersion } from "@/lib/admin-jurisdictions-data";
@@ -249,6 +251,20 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const lastType = (jobId: string) => w5Vol.find((e) => e.jobId === jobId)?.events.at(-1)?.type;
   check("…which ends the volunteer invitation and offer: both declined in their name, with the reason", w5Vol.length === 2 && w5Vol.every((e) => e.status === "DECLINED" && e.events.at(-1)?.note === HIRED_FOR_PAY_NOTE) && lastType(volInvite.id) === "INVITE_DECLINED" && lastType(volApply.id) === "OFFER_DECLINED", w5Vol.map((e) => [e.status, e.events.at(-1)?.type]));
 
+
+  // A volunteer shift owes nothing, so its review never holds an account open (slice 4 review).
+  const W6 = "00000000-0000-0000-0000-000000000106";
+  await p.profile.create({ data: { id: W6, role: "WORKER" } });
+  await p.worker.create({ data: { id: W6, profileId: W6, displayName: "Vol Six" } });
+  const eng6 = await p.engagement.create({ data: { jobId: vol.id, workerId: W6, status: "ACTIVE" } });
+  const s6Start = new Date(Date.now() - 8 * H);
+  const shift6 = await p.shift.create({ data: { engagementId: eng6.id, startsAt: s6Start, endsAt: new Date(s6Start.getTime() + 4 * H), status: "COMPLETED", checkInAt: s6Start, checkOutAt: new Date(s6Start.getTime() + 4 * H) } });
+  await p.workEvent.createMany({ data: [{ type: "CHECK_IN", at: 0 }, { type: "DOOR_KNOCK", at: 1 }, { type: "CHECK_OUT", at: 4 }].map((e) => ({ shiftId: shift6.id, type: e.type as never, payload: {}, createdAt: new Date(s6Start.getTime() + e.at * H) })) });
+  const unreviewed = await closureFacts(W6);
+  check("an unreviewed volunteer shift doesn't hold an account open", unreviewed.pendingReviews === 0 && closureProblems(unreviewed).length === 0, unreviewed);
+  const approved6 = await supervisorShiftAction(actor, shift6.id, { kind: "closeout", status: "APPROVED", reason: null });
+  const after6 = await closureFacts(W6);
+  check("…nor an approved one, which never gets a pay line", approved6.ok && after6.pendingReviews === 0 && closureProblems(after6).every((x) => !/pay/i.test(x)), { approved6, after6 });
 
   // --- Who may see volunteer history: the worker's choice, nobody until they make one ---
   const first = await saveSharing(W1, W1, DEFAULT_SHARING);

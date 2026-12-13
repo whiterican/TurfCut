@@ -25,8 +25,9 @@ export async function closureFacts(workerId: string, c: Client = db()): Promise<
     c.shift.count({ where: { engagement: { workerId }, status: "ACTIVE" } }),
     // Worked shifts whose pay isn't settled yet: no closeout, or approved
     // but every SHIFT line withdrawn (a recount or correction awaits re-approval).
+    // Volunteer shifts are left out: no pay is ever owed on one, so its review never holds an account open.
     c.shift.findMany({
-      where: { engagement: { workerId }, status: "COMPLETED" },
+      where: { engagement: { workerId, job: { compensationMethod: { not: "VOLUNTEER" } } }, status: "COMPLETED" },
       select: {
         validations: { where: { workEventId: null }, orderBy: { createdAt: "desc" }, take: 1, select: { status: true } },
         payouts: { where: { kind: "SHIFT" }, select: { events: { where: { type: "VOIDED" }, select: { id: true } } } },

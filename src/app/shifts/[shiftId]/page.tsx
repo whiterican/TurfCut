@@ -273,7 +273,13 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             </>
           )
         }
-        chips={<StatusBadge status={state} />}
+        chips={
+          <>
+            <StatusBadge status={state} />
+            {/* Unpaid work is always labelled, so neither side reads it as a paid shift (VOLUNTEERS.md). */}
+            {volunteerShift && <span className="badge-neutral">Volunteer</span>}
+          </>
+        }
       >
         {/* Outdoors in glare: the Sunlight theme, one tap away on the field-day screen (P1.5). */}
         {isWorker && <SunlightToggle />}
@@ -459,10 +465,13 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             )}
             {st.checkedOutAt && payLocked && (
               <p className="text-muted-sm">
-                {pay ? <>Pay for this shift ({money(pay.amountCents)}) is approved for payment, so the review and counts are final.</> : <>This shift&apos;s review is final.</>} Your owner or finance team can make a pay adjustment if something changed.
+                {pay ? <>Pay for this shift ({money(pay.amountCents)}) is approved for payment, so the review and counts are final.</> : <>This shift&apos;s review is final.</>}{volunteerShift ? "" : " Your owner or finance team can make a pay adjustment if something changed."}
               </p>
             )}
             {st.checkedOutAt && !payLocked && offlineNote && <p className="text-sm font-semibold text-danger-msg" role="note">{offlineNote}</p>}
+            {st.checkedOutAt && !payLocked && volunteerShift && (
+              <p className="text-muted-sm" role="note">Volunteer shift: approving verifies the work and records no pay.</p>
+            )}
             {st.checkedOutAt && !payLocked && approvePreview && (
               <p className="text-muted-sm" role="note">
                 {approvePreview.ok ? (
@@ -501,7 +510,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
               </ActionButton>
             )}
             {live && !petition && <p className="text-muted-sm">The worker is on shift. Review opens when they check out.</p>}
-            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} workType={f.workType} packetsOut={st.packetsOut} />}
+            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} workType={f.workType} packetsOut={st.packetsOut} volunteer={volunteerShift} />}
             <p className="text-hint">Every entry is permanent and records who made it. A later review, recount or correction supersedes an earlier one.</p>
           </div>
         </section>

@@ -122,7 +122,8 @@ place's profile on counsel's word, and nowhere else.
   lock, to someone with any engagement on one of the organization's paid jobs, in any state; each side is told why
   in its own words, and the job page shows the reason in place of the sign-up buttons. A paid hire (an instant
   claim, or an accepted invitation or offer) ends the worker's volunteer sign-ups with that organization: each gets a
-  WITHDRAWN line saying why, and its unstarted shifts are cancelled and excused on the scorecard. A shift under way
+  new history line saying why (withdrawn, or declined for an unanswered invitation or offer), and its shifts not
+  checked in and not yet over are cancelled: excused on the scorecard if not yet begun, late if begun. A shift under way
   makes the hire wait for the check-out; a shift whose time passed without a check-in is left as it stands. A
   volunteer job's buttons read "Sign up to volunteer" and "Volunteer for a spot". On a paid job the worker is told,
   before joining or accepting, how many volunteer sign-ups with the organization it would end. An unanswered

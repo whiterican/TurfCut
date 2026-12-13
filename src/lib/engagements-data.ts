@@ -66,8 +66,9 @@ const ENDED_BY_PAID_HIRE = ["APPLIED", "INVITED", "OFFERED", "CLAIMED", "ACTIVE"
 
 /**
  * Hired for pay by an organization: the worker's volunteer sign-ups with it end (decision 5), each with a new
- * new history line (withdrawn, or declined for an unanswered invitation or offer) and its unstarted shifts cancelled, excused (nothing is rewritten: statuses move as any withdrawal
- * moves them). Returns a reason instead when one of those shifts is under way, so the hire waits for the check-out.
+ * history line (withdrawn, or declined for an unanswered invitation or offer). Its shifts not checked in and not yet
+ * over are cancelled: excused if not yet begun, by the job's notice rule if begun. Nothing is rewritten: statuses move
+ * as any withdrawal or decline moves them. Returns a reason instead when one of those shifts is under way, so the hire waits for the check-out.
  * Runs inside the hiring transaction, after the worker's and the paid job's locks.
  */
 async function endVolunteerSignUps(tx: Tx, workerId: string, orgId: string, actorId: string, at: Date): Promise<string | null> {

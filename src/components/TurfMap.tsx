@@ -2,8 +2,8 @@
 
 import { OPEN_PIN_EVENT } from "@/lib/map-events";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ComponentType } from "react";
-import { Crosshair, Hand, Maximize, LocateFixed, MapPinOff, Pentagon, Redo2, Scan, Square, Trash2, Undo2 } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, Crosshair, Hand, Maximize, LocateFixed, MapPinOff, Pentagon, Redo2, Scan, Square, Trash2, Undo2 } from "lucide-react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
 import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
@@ -90,6 +90,12 @@ export function TurfMap({
   locate = false,
   label,
   noun = "turf",
+  onTurfChange,
+  workspace,
+  openSignal = 0,
+  onExpandedChange,
+  onUnavailable,
+  unavailableText = "The map needs signal. The staging point and turf details are on this page.",
 }: {
   turf?: TurfPolygon | null;
   staging?: Point | null;
@@ -123,6 +129,21 @@ export function TurfMap({
   label?: string;
   /** What is being drawn, in the controls' words: "turf" unless the map draws something else ("area"). */
   noun?: string;
+  /** With `editable`: told the outline each time it changes (null until it has three corners). */
+  onTurfChange?: (turf: TurfPolygon | null) => void;
+  /**
+   * With `editable`: the full-screen map becomes a workspace with this panel beside it (a column on wide screens, a
+   * bottom sheet on phones that folds away while drawing). `summary` is the sheet's folded line.
+   */
+  workspace?: { title: string; panel: ReactNode; summary: ReactNode };
+  /** With `editable`: each new value opens the full-screen map (a page's own "Draw" button). */
+  openSignal?: number;
+  /** Told when the full-screen map opens and closes. */
+  onExpandedChange?: (open: boolean) => void;
+  /** Told once if the map can't load (no signal), so a page that relies on drawing can offer another way. */
+  onUnavailable?: () => void;
+  /** What stands in for the map when it can't load. */
+  unavailableText?: string;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const inlineDock = useRef<HTMLDivElement>(null);
@@ -141,7 +162,8 @@ export function TurfMap({
   useLayoutEffect(() => { latestPoints.current = points; }, [points]);
   const [stage, setStage] = useState<Point | null>(staging);
   // With a point already given, the first tap draws the turf rather than moving it.
-  const [mode, setMode] = useState<DrawMode>(turf || staging || !editable || !allowStaging ? "turf" : "staging");
+  // A workspace is drawn in full screen: the map on the page only shows the outline (a tap there adds nothing).
+  const [mode, setMode] = useState<DrawMode>(workspace ? "pan" : turf || staging || !editable || !allowStaging ? "turf" : "staging");
   const [expanded, setExpanded] = useState(false);
   const [rectangleStart, setRectangleStart] = useState<Point | null>(null);
   const [drawError, setDrawError] = useState("");
@@ -237,6 +259,13 @@ export function TurfMap({
   }, [focusLat, focusLng]);
   // The map's code or tiles can't load (no signal on a page saved offline).
   const [failed, setFailed] = useState(false);
+  const onUnavailableRef = useRef(onUnavailable);
+  useEffect(() => {
+    onUnavailableRef.current = onUnavailable;
+  });
+  useEffect(() => {
+    if (failed) onUnavailableRef.current?.();
+  }, [failed]);
   // Create the map once.
   useEffect(() => {
     let cancelled = false;
@@ -492,7 +521,29 @@ export function TurfMap({
   });
 
   const turfJson = toTurf(points);
-  const inlineMode = useRef<DrawMode>("turf");
+  const turfText = turfJson ? JSON.stringify(turfJson) : "";
+  const onTurf = useRef(onTurfChange);
+  const onOpen = useRef(onExpandedChange);
+  useEffect(() => {
+    onTurf.current = onTurfChange;
+    onOpen.current = onExpandedChange;
+  });
+  // Told by its text, so a redraw of the same outline is no change.
+  useEffect(() => {
+    onTurf.current?.(turfText ? (JSON.parse(turfText) as TurfPolygon) : null);
+  }, [turfText]);
+  useEffect(() => {
+    onOpen.current?.(expanded);
+  }, [expanded]);
+  // The sheet is out of the way while a tool that draws is picked, and back when panning.
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const drawing = mode === "turf" || mode === "rectangle";
+  const [sheetFor, setSheetFor] = useState(drawing);
+  if (sheetFor !== drawing) {
+    setSheetFor(drawing);
+    setSheetOpen(!drawing);
+  }
+  const inlineMode = useRef<DrawMode>(workspace ? "pan" : "turf");
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const titleNoun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const help = mode === "pan" ? "Move around without changing the outline." : mode === "staging" ? "Choose where workers check in." : mode === "rectangle"
@@ -543,6 +594,15 @@ export function TurfMap({
     launcher.current?.focus({ preventScroll: true });
   }
 
+  // A page's own "Draw" button opens the full-screen map (only a new value does, never the first).
+  const lastSignal = useRef(openSignal);
+  useEffect(() => {
+    // Kept until the map is ready, so a press made while it loads still opens it.
+    if (openSignal === lastSignal.current || !ready) return;
+    lastSignal.current = openSignal;
+    expandMap();
+  });
+
   useEffect(() => {
     if (!expanded) return;
     const previous = document.body.style.overflow;
@@ -586,7 +646,7 @@ export function TurfMap({
     <div className="space-y-2">
       {failed ? (
         <p className={`turf-map flex w-full items-center justify-center rounded-[var(--radius-card)] border border-border p-4 text-center text-muted-sm ${className}`}>
-          The map needs signal. The staging point and turf details are on this page.
+          {unavailableText}
         </p>
       ) : (
         <div className="relative">
@@ -624,6 +684,8 @@ export function TurfMap({
               <input type="hidden" name="stagingLng" value={stage ? stage.lng.toFixed(6) : ""} />
             </>
           )}
+          {!workspace && (
+            <>
           <div className="flex flex-wrap items-center gap-2">
             {allowStaging && (
               <>
@@ -662,7 +724,9 @@ export function TurfMap({
             {drawError && <span role="status">{drawError} </span>}
             {allowStaging && (stage ? "Staging point set." : "No staging point — check-in won't compare locations.")}
           </p>
-          <dialog ref={dialog} id={dialogId} aria-labelledby={`${dialogId}-name`} className={editor.editor} onClose={restoreMap} onCancel={(ev) => {
+            </>
+          )}
+          <dialog ref={dialog} id={dialogId} aria-labelledby={`${dialogId}-name`} className={`${editor.editor} ${workspace ? editor.withPanel : ""}`} onClose={restoreMap} onCancel={(ev) => {
             if (!rectStartRef.current) return;
             ev.preventDefault();
             selectMode("rectangle");
@@ -670,7 +734,7 @@ export function TurfMap({
             <header className={editor.header}>
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wide text-subtle">Map workspace</p>
-                <h2 ref={editorHeading} tabIndex={-1} id={`${dialogId}-name`} className="text-lg leading-tight font-bold">{titleNoun} editor</h2>
+                <h2 ref={editorHeading} tabIndex={-1} id={`${dialogId}-name`} className="text-lg leading-tight font-bold">{workspace?.title ?? `${titleNoun} editor`}</h2>
               </div>
               <button type="button" className="btn-primary shrink-0" onClick={() => dialog.current?.close()}>Done</button>
             </header>
@@ -681,6 +745,15 @@ export function TurfMap({
               </button>
               {mode !== "pan" && <div className={editor.centerMark} aria-hidden><Crosshair size={17} /></div>}
             </div>
+            {workspace && expanded && (
+              <aside className={editor.panel} data-open={sheetOpen || undefined} aria-label={workspace.title}>
+                <button type="button" className={editor.sheetHandle} aria-expanded={sheetOpen} aria-controls={`${dialogId}-panel`} onClick={() => setSheetOpen(!sheetOpen)}>
+                  <span className="min-w-0 flex-1 text-left">{workspace.summary}</span>
+                  {sheetOpen ? <ChevronDown aria-hidden size={18} /> : <ChevronUp aria-hidden size={18} />}
+                </button>
+                <div id={`${dialogId}-panel`} className={editor.panelBody}>{workspace.panel}</div>
+              </aside>
+            )}
             <footer className={editor.footer}>
               <div className={editor.tools}>
                 <div className={editor.toolset} role="group" aria-label="Drawing mode">

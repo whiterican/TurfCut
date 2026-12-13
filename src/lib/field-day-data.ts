@@ -131,6 +131,9 @@ export async function scheduleShift(
     // Closure takes the same lock first, so this can't race it.
     const w = await tx.worker.findUniqueOrThrow({ where: { id: e.workerId }, select: { closedAt: true } });
     if (w.closedAt) return { ok: false as const, reason: "This worker has closed their account." };
+    // Hired still, under the worker's lock: a release or a paid hire that ended a volunteer place may have just moved it.
+    const current = await tx.engagement.findUniqueOrThrow({ where: { id: e.id }, select: { status: true } });
+    if (current.status !== "ACTIVE" && current.status !== "CLAIMED") return { ok: false as const, reason: "Only hired workers can be scheduled." };
     const theirs = await tx.shift.findMany({
       where: { engagement: { workerId: e.workerId }, endsAt: { gt: v.value.startsAt }, startsAt: { lt: v.value.endsAt } },
       select: { startsAt: true, endsAt: true, status: true },

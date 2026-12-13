@@ -101,16 +101,15 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
         )}
         {data.bookPoints.length > 0 && (
           <div className="space-y-1">
-            {/* Each dot is a door, in its walkbook's colour and carrying its walkbook's number. */}
             <TurfMap
               pins={data.bookPoints.map((p, i) => ({ id: `b${i}`, lat: p.lat, lng: p.lng, color: bookColor(p.number), mark: String(p.number), markInk: BOOK_INK, label: `Book ${p.number}` }))}
               className="h-72 sm:h-96"
-              label="Map of this job's walkbooks: each door carries its walkbook's number"
+              label="Map of this job's walkbooks: each dot is a door, in its walkbook's colour"
             />
-            {data.bookPointsMore && <p className="text-hint">The first {data.bookPoints.length.toLocaleString("en-US")} doors are drawn.</p>}
+            {/* Said in words: these colours are walkbooks, not outcomes (those are the bars in the list below). */}
+            <p className="text-hint">A dot is a door, coloured and numbered by walkbook.{data.bookPointsThinned && " Large walkbooks show some of their doors."}</p>
           </div>
         )}
-        {books.length > 0 && <OutcomeLegend />}
         {stuck.length > 0 && (
           <ActionButton
             action={takeBackLeftAction}
@@ -143,6 +142,9 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
             <p className="empty-state-body">{canEdit ? "Import an address file below, then cut it into numbered walkbooks." : "Someone who runs the field can import an address file and cut walkbooks."}</p>
           </div>
         ) : (
+          <>
+          {/* The key to the bars on each walkbook below. */}
+          <OutcomeLegend />
           <ul className="space-y-3">
             {shown.map((b) => {
               const others = hired.filter((h) => h.engagementId !== b.holder?.engagementId);
@@ -214,6 +216,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               );
             })}
           </ul>
+          </>
         )}
         {pages > 1 && (
           <nav aria-label="Walkbook pages" className="flex items-center justify-between gap-3">

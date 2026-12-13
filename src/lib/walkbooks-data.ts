@@ -657,14 +657,24 @@ export async function loadJobWalkbooks(
     : [];
   const cutPointsBy = new Map<string, Array<{ lat: number; lng: number }>>();
   for (const r of cutPointRows) cutPointsBy.set(r.importId, [...(cutPointsBy.get(r.importId) ?? []), { lat: r.lat, lng: r.lng }]);
-  // Dots for the map of the walkbooks: each stop's book number and point, in book then walking order, capped.
+  // Dots for the map of the walkbooks: a book number and a point (to about a metre), nothing else. Every book gets
+  // its share of the cap, its doors taken evenly along the walk, so a large job shows all its books thinly and not
+  // its first few in full. Never a file past its date, deleted yet or not: the 30 days are a promise, not a schedule.
+  const perBook = Math.max(1, Math.floor(BOOK_POINTS_SHOWN / Math.max(1, books.length)));
   const bookPointRows = opts.bookPoints && books.length
     ? await db().$queryRaw<Array<{ number: number; lat: number; lng: number }>>(addressSql`
-        SELECT w."number", a."lat", a."lng" FROM "public"."WalkbookStop" s
-        JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
-        JOIN "public"."ImportedAddress" a ON a."id" = s."addressId"
-        WHERE w."jobId" = ${job.id}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL
-        ORDER BY w."number", s."stopNumber" LIMIT ${BOOK_POINTS_SHOWN + 1}`)
+        SELECT x."number", x."lat", x."lng" FROM (
+          SELECT w."number", round(a."lat"::numeric, 5)::float8 AS "lat", round(a."lng"::numeric, 5)::float8 AS "lng",
+                 row_number() OVER (PARTITION BY w."id" ORDER BY s."stopNumber") AS rn,
+                 count(*) OVER (PARTITION BY w."id") AS n
+          FROM "public"."WalkbookStop" s
+          JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
+          JOIN "public"."ImportedAddress" a ON a."id" = s."addressId"
+          JOIN "public"."AddressImport" i ON i."id" = a."importId" AND i."purgedAt" IS NULL AND i."deleteAfter" > now()
+          WHERE w."jobId" = ${job.id}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL
+        ) x
+        WHERE (x.rn - 1) % GREATEST(1, ceil(x.n::numeric / ${perBook})::int) = 0
+        ORDER BY x."number", x.rn LIMIT ${BOOK_POINTS_SHOWN}`)
     : [];
   const withoutBy = new Map<string, typeof firstWithout>();
   for (const r of firstWithout) withoutBy.set(r.importId, [...(withoutBy.get(r.importId) ?? []), r]);
@@ -680,8 +690,9 @@ export async function loadJobWalkbooks(
     hired: hired.map((e) => ({ engagementId: e.id, name: e.worker.displayName })),
     // overdue: more than a day and a half past its date and still here (the deletion runs once a day), which means it did not run.
     states: stateRows.map((r) => r.state),
-    bookPoints: bookPointRows.slice(0, BOOK_POINTS_SHOWN).map((r) => ({ number: r.number, lat: r.lat, lng: r.lng })),
-    bookPointsMore: bookPointRows.length > BOOK_POINTS_SHOWN,
+    bookPoints: bookPointRows.map((r) => ({ number: r.number, lat: r.lat, lng: r.lng })),
+    // Some book has more doors than its share of the map: its doors are drawn thinned.
+    bookPointsThinned: !!opts.bookPoints && books.some((b) => b._count.stops > perBook),
     // How many of each file's addresses have no map point yet (Arizona's are never sent for one, so they don't count).
     // A file past its date offers nothing to place or cut (both would be refused): its counts read as none.
     imports: imports.map((i) => ({ ...i, withoutPoint: live.has(i.id) ? (noPoint.get(i.id) ?? 0) : 0, firstWithoutPoint: (withoutBy.get(i.id) ?? []).map((r) => ({ rowNumber: r.rowNumber, line1: r.line1, unit: r.unit, city: r.city, state: r.state, zip: r.zip })), unassigned: live.has(i.id) ? (leftBy.get(i.id) ?? 0) : 0, expired: !i.purgedAt && !live.has(i.id), hasPoints: live.has(i.id) && placed.has(i.id), cutPoints: (cutPointsBy.get(i.id) ?? []).slice(0, CUT_POINTS_SHOWN), cutPointsMore: (cutPointsBy.get(i.id)?.length ?? 0) > CUT_POINTS_SHOWN, overdue: !i.purgedAt && i.deleteAfter.getTime() < Date.now() - 36 * 3_600_000 })),

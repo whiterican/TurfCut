@@ -608,6 +608,17 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("a cut with no area takes the rest, point or no point", restCut.ok && restCut.stops === 2 && restCut.left === 0, restCut);
   check("the audit says the cut was by area", ((await p.auditEvent.findFirst({ where: { action: "walkbook.cut", entityId: job.id, metadata: { path: ["importId"], equals: areaFile.importId } }, orderBy: { createdAt: "asc" } }))?.metadata as { insideDrawnArea?: boolean; leftForLater?: number })?.insideDrawnArea === true);
 
+  // --- The map of the job's walkbooks: a book number and a point per door, and never a file past its date ---
+  const areaBooks = (await p.walkbook.findMany({ where: { importId: areaFile.importId }, select: { number: true } })).map((b) => b.number);
+  const drawn = (await loadJobWalkbooks(ORG, job.id, { bookPoints: true }))!;
+  check("the map of walkbooks is given a book number and a point per door, and nothing else", drawn.bookPoints.length > 0 && drawn.bookPoints.every((c) => Object.keys(c).sort().join() === "lat,lng,number") && areaBooks.length > 0 && areaBooks.every((n) => drawn.bookPoints.some((c) => c.number === n)), { areaBooks, n: drawn.bookPoints.length });
+  check("…and only when the page asks for it", (await loadJobWalkbooks(ORG, job.id))!.bookPoints.length === 0);
+  const areaDate = (await p.addressImport.findUniqueOrThrow({ where: { id: areaFile.importId }, select: { deleteAfter: true, createdAt: true } }));
+  await p.addressImport.update({ where: { id: areaFile.importId }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000), deleteAfter: new Date(Date.now() - 86_400_000) }, select: { id: true } });
+  const afterDate = (await loadJobWalkbooks(ORG, job.id, { bookPoints: true }))!;
+  check("a file past its date gives the map none of its doors, deleted yet or not", areaBooks.every((n) => !afterDate.bookPoints.some((c) => c.number === n)), afterDate.bookPoints.filter((c) => areaBooks.includes(c.number)).length);
+  await p.addressImport.update({ where: { id: areaFile.importId }, data: areaDate, select: { id: true } });
+
   // --- Take back from people who left ---
   const tb = (await loadJobWalkbooks(ORG, job.id))!;
   const e0Books = tb.books.filter((bk) => bk.holder?.engagementId === e0).map((bk) => bk.id);

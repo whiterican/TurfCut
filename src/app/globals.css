@@ -1355,6 +1355,11 @@ body {
   .link:hover {
     text-decoration-thickness: 3px;
   }
+  /* A link that opens a disclosure is a 44px target; padding keeps the disclosure marker where it is (display:flex on a summary hides it). */
+  summary.link {
+    padding-block: 0.75rem;
+    min-height: 2.75rem;
+  }
 
   /* ---- Forms ----------------------------------------------------------- */
   .label {
@@ -1835,6 +1840,9 @@ body {
   @media (width < 40rem) {
     .step-track {
       scrollbar-width: none;
+      /* The right edge fades, so a step cut off by the screen reads as "more this way", not as a word cut in half. */
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.75rem), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - 1.75rem), transparent);
     }
     .step-track::-webkit-scrollbar {
       display: none;
@@ -2458,6 +2466,12 @@ body {
   /* The organizer overview (#111, screen 10): three white tiles, then the map beside its key and the needs counts. */
   .stat-tiles {
     @apply grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))];
+  }
+  /* An odd last tile takes the whole phone row instead of sitting beside an empty half. */
+  @media (width < 40rem) {
+    .stat-tiles > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
   }
   /* One tile grammar for the Overview's tiles and every SummaryBar (figure, name, hint). */
   .stat-tile,

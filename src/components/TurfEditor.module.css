@@ -140,3 +140,81 @@
 }
 
 .editor :global(.maplibregl-ctrl-compass:disabled) { display: none; }
+
+/* A workspace: the map with a panel. Phones: the panel is a sheet over the map's foot, folded to one line while
+   drawing. Wide screens: a column beside the map, always open. Every child is placed, so none is auto-placed
+   into a cell the panel holds. */
+.withPanel > header { grid-row: 1; grid-column: 1 / -1; }
+.withPanel > div { grid-row: 2; grid-column: 1; }
+.withPanel > footer { grid-row: 3; grid-column: 1; }
+
+.panel {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: end;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(48%, 26rem);
+  margin: 0 0.5rem 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 -2px 18px rgb(0 0 0 / 0.16);
+}
+
+.sheetHandle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.375rem 0.875rem;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+}
+.sheetHandle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.panelBody {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 0.875rem 0.875rem;
+}
+.panel:not([data-open]) .panelBody { display: none; }
+/* The step's one action stays in reach at the foot of the sheet however far its content scrolls. */
+.panelBody :global(.cut-actions) {
+  position: sticky;
+  bottom: -0.875rem;
+  z-index: 1;
+  margin-inline: -0.875rem;
+  padding: 0.625rem 0.875rem 0.875rem;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+@media (min-width: 64rem) {
+  .editor.withPanel[open] { grid-template-columns: minmax(0, 1fr) 24rem; }
+  .panel {
+    grid-row: 2 / 4;
+    grid-column: 2;
+    align-self: stretch;
+    max-height: none;
+    margin: 0;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .sheetHandle { display: none; }
+  .panel:not([data-open]) .panelBody { display: block; }
+  .panelBody { padding: 1rem 1.25rem 1.25rem; }
+  .panelBody :global(.cut-actions) { position: static; margin: 0; padding: 0; border: 0; }
+}
+
+@media (forced-colors: active) {
+  .panel { border: 1px solid CanvasText; }
+}

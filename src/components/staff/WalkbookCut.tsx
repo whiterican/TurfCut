@@ -83,7 +83,8 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   // A new map (and a cleared draft) after a cut is made, so the next area starts empty.
   const [mapRound, setMapRound] = useState(0);
   // The map couldn't load (no signal): no area can be drawn, so the whole file is the way on.
-  const [mapDown, setMapDown] = useState(false);
+  // Which map that was (a new file or a new round makes a new map, which may load).
+  const [mapDown, setMapDown] = useState<string | null>(null);
   // After a cut empties the chosen file, fall back to the next one with addresses left.
   const chosen = open.find((i) => i.id === importId) ?? open[0];
   // Off: the whole file. On: only the doors inside an area drawn on the map. One value decides the panel, the map and
@@ -124,11 +125,18 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   const ready = !!chosen && valid && (!inArea || !!turf) && !loadingMap;
   // Only the newest preview asked for is shown: an older answer arriving late is dropped.
   const asking = useRef(0);
+  // A refused cut is said in the panel until the next preview is asked for; the newest state is read through a ref.
+  const stateNow = useRef(state);
+  useEffect(() => {
+    stateNow.current = state;
+  });
+  const [quiet, setQuiet] = useState<WalkbookFormState | null>(null);
   const runPreview = () => {
     if (!ready || !chosen) return;
     const want = sig;
     const n = ++asking.current;
     setProblem("");
+    setQuiet(stateNow.current);
     startPreview(async () => {
       const r = await previewCutAction({ jobId, importId: chosen.id, cutBy: by, stopsPerBook: per, bookCount: count, turfArea: inArea ? turfText : null });
       if (n !== asking.current) return;
@@ -173,7 +181,13 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   // cut, focus comes here: the button that was pressed (and the full-screen map, if it was open) is gone.
   const resultRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (state.ok && state.message) resultRef.current?.focus();
+    if (!state.message) return;
+    if (state.ok) return void resultRef.current?.focus();
+    // Refused: the pressed button was disabled while the cut ran, which leaves focus nowhere. It goes to the message,
+    // in the full-screen map the panel's own line (the page behind the dialog can't be reached).
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    (document.querySelector<HTMLElement>("dialog[open] [data-cut-line]") ?? resultRef.current)?.focus();
   }, [state]);
   const result = (
     <p ref={resultRef} tabIndex={-1} role="status" className={state.message ? (state.ok ? "text-success-msg" : "text-danger-msg") : "sr-only"}>
@@ -190,6 +204,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
     );
 
   const books = current?.sizes.length ?? 0;
+  const mapKey = `${chosenId}:${mapRound}`;
   const summary = previewing
     ? "Counting doors…"
     : current
@@ -222,11 +237,13 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
       stale={!!asked && !current}
       problem={problem}
       onPreview={runPreview}
-      onOpenMap={inArea && !expanded && !mapDown ? () => setOpenMap((n) => n + 1) : null}
-      mapDown={inArea && mapDown}
+      onOpenMap={inArea && !expanded && mapDown !== mapKey ? () => setOpenMap((n) => n + 1) : null}
+      mapDown={inArea && mapDown === mapKey}
       state={state}
+      cutting={cutting}
       // In the full-screen map the page's own message is behind the dialog: a refusal is said in the panel too.
-      refusal={expanded && !state.ok ? state.message : ""}
+      refusal={expanded && !state.ok && state !== quiet ? state.message : ""}
+      refusalIsNews={!!state.changed}
     />
   );
 
@@ -241,7 +258,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
           if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
         }}
         onSubmit={(e) => {
-          if (cutting || loadingMap || !current || !current.doors || current.problem) e.preventDefault();
+          if (cutting || previewing || loadingMap || !current || !current.doors || current.problem) e.preventDefault();
         }}
       >
         <input type="hidden" name="jobId" value={jobId} />
@@ -300,14 +317,14 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
             <div className="cut-studio-map">
               {mounted ? (
                 <AreaMap
-                  key={`${chosen.id}:${mapRound}`}
+                  key={mapKey}
                   storeKey={draftKey(jobId, chosen.id)}
                   points={chosen.points ?? NO_POINTS}
                   preview={current}
                   onTurf={setTurf}
                   openSignal={openMap}
                   onExpanded={setExpanded}
-                  onUnavailable={() => setMapDown(true)}
+                  onUnavailable={() => setMapDown(mapKey)}
                   workspace={{ title: "Cut walkbooks", panel, summary }}
                 />
               ) : (
@@ -362,7 +379,7 @@ function AreaMap({ storeKey, points, preview, onTurf, openSignal, onExpanded, on
       openSignal={openSignal}
       onExpandedChange={onExpanded}
       onUnavailable={onUnavailable}
-      unavailableText="The map didn't load (no signal?), so no area can be drawn. Take the whole file, or reload."
+      unavailableText="The map didn't load."
       workspace={workspace}
     />
   );
@@ -391,25 +408,32 @@ function CutPanel(p: {
   onOpenMap: (() => void) | null;
   mapDown: boolean;
   state: WalkbookFormState;
+  cutting: boolean;
   refusal: string;
+  refusalIsNews: boolean;
 }) {
   const { current } = p;
-  const canCreate = !!current && current.doors > 0 && !current.problem && !p.previewing;
-  // The button pressed is swapped for the next step's (Preview for Create): where focus was left on nothing, it
-  // goes to the action now on offer.
+  // Kept on screen while a new preview counts ("Preview again" stays where it was pressed); the form won't send then.
+  const canCreate = !!current && current.doors > 0 && !current.problem;
+  // Preview pressed here is swapped for the next step's action (Create) when the answer comes: focus goes to it.
+  // Only after a press here, so an automatic re-preview never moves anyone's focus.
   const actions = useRef<HTMLDivElement>(null);
-  const key = current?.key ?? "";
+  const pressed = useRef(false);
   useEffect(() => {
+    if (p.previewing || !pressed.current) return;
+    pressed.current = false;
     const at = document.activeElement;
-    if (key && (!at || at === document.body)) actions.current?.querySelector("button")?.focus();
-  }, [key]);
+    if (!at || at === document.body) actions.current?.querySelector("button")?.focus();
+  }, [p.previewing]);
   const preview = () => {
-    if (p.ready && !p.previewing) p.onPreview();
+    if (!p.ready || p.previewing || p.cutting) return;
+    pressed.current = true;
+    p.onPreview();
   };
   const line = p.problem || (p.previewing ? "Counting the doors…" : p.refusal || (p.stale ? "Something changed. Preview again." : ""));
   return (
     <div className="cut-panel space-y-4">
-      {p.mapDown && !p.hasTurf && <p className="field-error">The map didn&apos;t load, so no area can be drawn. Take the whole file, or reload.</p>}
+      {p.mapDown && !p.hasTurf && <p className="field-error">No area can be drawn without the map. Take the whole file, or reload the page.</p>}
       {p.inArea && !p.hasTurf && !p.mapDown && (
         <div className="cut-step">
           <Pentagon aria-hidden className="size-5 shrink-0 text-[var(--link)]" />
@@ -426,7 +450,7 @@ function CutPanel(p: {
       )}
       {current && !p.stale && <PreviewResult preview={current} inArea={p.inArea} />}
       {/* One line that is always on the page, so a screen reader hears the preview arrive or go stale. */}
-      <p aria-live="polite" className={!line ? "sr-only" : p.problem || (!p.previewing && p.refusal) ? "field-error" : "text-hint"}>
+      <p data-cut-line tabIndex={-1} aria-live="polite" className={!line ? "sr-only" : p.problem || (!p.previewing && p.refusal && !p.refusalIsNews) ? "field-error" : "text-hint"}>
         {line}
       </p>
 
@@ -469,7 +493,7 @@ function CutPanel(p: {
             <PendingButton pendingLabel="Creating…" doneLabel="Created" result={p.state.message ? p.state : null}>
               Create {plural(current!.sizes.length, "walkbook", "walkbooks")}
             </PendingButton>
-            <button type="button" className="btn-ghost min-h-11" onClick={preview} aria-disabled={p.previewing || undefined}>
+            <button type="button" className="btn-ghost min-h-11" onClick={preview} aria-disabled={p.previewing || p.cutting || undefined}>
               <RotateCcw aria-hidden className="size-4" /> Preview again
             </button>
           </div>

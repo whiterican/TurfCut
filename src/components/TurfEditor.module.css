@@ -155,7 +155,6 @@
   z-index: 2;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  /* Tall enough that the preview, the size and the action all show at once; it folds away while drawing. */
   /* As tall as it can be while the map's zoom buttons, top left, stay clear of it. */
   max-height: calc(100% - 6.5rem);
   margin: 0 0.5rem 0.5rem;
@@ -187,7 +186,7 @@
   overscroll-behavior: contain;
   padding: 0 0.875rem;
   /* Whatever is brought into view (a focused field, the size stepper) stops above the pinned footer, never under it. */
-  scroll-padding-bottom: 8.5rem;
+  scroll-padding-bottom: 7.5rem;
 }
 .panel:not([data-open]) .panelBody { display: none; }
 /* Open, the handle has an edge, so content scrolled under it reads as scrolled, not cut off. */

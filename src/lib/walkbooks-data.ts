@@ -35,6 +35,8 @@ type Fail = { ok: false; reason: string; errors?: Record<string, string> };
 export type Staff = { profileId: string; orgId: string };
 
 const lock = (tx: Tx, key: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+/** The same lock, shared: waits for a cut, deletion or edit holding it, but not for another reader (a cut's preview). */
+const lockShared = (tx: Tx, key: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext(${key}))`;
 /** Confirmed workers: hired on the job (accepted offer or instant claim). */
 /** Walkbook.number's ceiling in the database (Walkbook_number). */
 const MAX_BOOK_NUMBER = 100_000;
@@ -146,7 +148,7 @@ type Picked = {
   free: Door[];
   /** Doors of the file left out because the same door is already on one of the job's walkbooks (inside the area, with one). */
   booked: number;
-  /** Doors of the file not yet on a walkbook that have no map point, so can't be said to be inside an area. With no area they are cut. */
+  /** Doors of the file not yet on a walkbook that have no map point: with an area they can't be said to be inside it and stay; with none they are cut, but not drawn. */
   noPoint: number;
   /** Doors of the file not yet on a walkbook whose map point is outside the area. */
   outside: number;
@@ -156,8 +158,12 @@ type Picked = {
   left: number;
 };
 
-/** The exact doors a preview showed: changes when any door joins or leaves the cut, so a stale preview is never cut. */
-const doorsKey = (doors: readonly { id: string }[]) => createHash("sha256").update(doors.map((d) => d.id).sort().join(",")).digest("hex").slice(0, 32);
+/**
+ * Exactly what a preview showed: which doors, the first book's number, and each book's size. Any change (a door
+ * joins or leaves, another cut takes the numbers, the sizing changed) gives another key, so a stale preview is never cut.
+ */
+const cutKey = (doors: readonly { id: string }[], firstNumber: number, sizes: readonly number[] | null) =>
+  createHash("sha256").update(`${doors.map((d) => d.id).sort().join(",")}|${firstNumber}|${(sizes ?? []).join(",")}`).digest("hex").slice(0, 32);
 
 /** The inputs a preview and a cut share, checked the same way. */
 function readCutInput(jobId: string, importId: string, perBookRaw: unknown, areaRaw: unknown, sizing: { by?: unknown; count?: unknown }) {
@@ -249,21 +255,26 @@ export async function cutWalkbooks(
   // already, by id or as the same door from another file), then, with an area, only doors with a map point inside it.
   // It lives here, in the cut, so the preview (the cut stopped short of writing) can't use another.
   const pickDoors = async (tx: Tx, jobId: string, importId: string, area: TurfPolygon | null): Promise<Picked> => {
+    // In the file's own order, so doors that tie in walking order fall in the same book in the preview and the cut.
     const all = await tx.$queryRaw<Door[]>(addressSql`
       SELECT a."id", a."line1", a."unit", a."zip", a."lat", a."lng" FROM "public"."ImportedAddress" a
-      WHERE a."importId" = ${importId}::uuid AND ${notOnJob(jobId)}`);
+      WHERE a."importId" = ${importId}::uuid AND ${notOnJob(jobId)} ORDER BY a."rowNumber"`);
     const unused = await tx.importedAddress.count({ where: { importId, stops: { none: { walkbook: { jobId } } } } });
     const repeats = unused - all.length;
     const ring = area?.coordinates[0];
-    if (!ring) {
-      const total = await tx.importedAddress.count({ where: { importId } });
-      return { free: all, booked: total - all.length, noPoint: 0, outside: 0, repeats, left: 0 };
-    }
-    // Doors of the file already on the job (by id, or the same door from another file), only their points: to say how many inside the area were left out.
-    const onJob = await tx.$queryRaw<Array<{ lat: number; lng: number }>>(addressSql`
-      SELECT a."lat", a."lng" FROM "public"."ImportedAddress" a
-      WHERE a."importId" = ${importId}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL AND NOT (${notOnJob(jobId)})`);
     const placed = all.filter((a) => a.lat !== null && a.lng !== null);
+    // With no area every door is cut, placed or not (an unplaced one is in its book, not on the map).
+    if (!ring) {
+      const total = preview ? await tx.importedAddress.count({ where: { importId } }) : all.length;
+      return { free: all, booked: total - all.length, noPoint: all.length - placed.length, outside: 0, repeats, left: 0 };
+    }
+    // Doors of the file already on the job (by id, or the same door from another file), only their points: for the
+    // preview to say how many inside the area were left out. The cut itself doesn't need it.
+    const onJob = preview
+      ? await tx.$queryRaw<Array<{ lat: number; lng: number }>>(addressSql`
+          SELECT a."lat", a."lng" FROM "public"."ImportedAddress" a
+          WHERE a."importId" = ${importId}::uuid AND a."lat" IS NOT NULL AND a."lng" IS NOT NULL AND NOT (${notOnJob(jobId)})`)
+      : [];
     const free = placed.filter((a) => insideRing(a.lng!, a.lat!, ring));
     return {
       free,
@@ -281,43 +292,46 @@ export async function cutWalkbooks(
       const imp = await tx.addressImport.findFirst({ where: { id: importId, orgId: actor.orgId }, select: { id: true } });
       if (!imp) return { ok: false as const, reason: "Pick a file to cut from." };
       // Cutting and deleting a file's addresses take the same lock, in this order: the file's, then the job's.
-      await lock(tx, `import:${imp.id}`);
+      // A preview takes the same locks shared: it waits for a cut or deletion under way, so its counts are whole, but not for another preview.
+      await (preview ? lockShared : lock)(tx, `import:${imp.id}`);
       const problem = fileProblem(await tx.addressImport.findUnique({ where: { id: imp.id }, select: { purgedAt: true, deleteAfter: true } }), now);
       if (problem) return { ok: false as const, reason: problem };
       // The lock is keyed on job.id as read back from the database, not on jobId as it arrived.
-      await lock(tx, `walkbooks:${job.id}`);
+      await (preview ? lockShared : lock)(tx, `walkbooks:${job.id}`);
       const picked = await pickDoors(tx, job.id, imp.id, area);
       const { free, repeats, left } = picked;
+      const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
+      const firstNumber = (last._max.number ?? 0) + 1;
+      const sizes = free.length ? bookSizes(free.length, plan) : null;
+      const books = sizes ? cutBooks(walkOrderByMap(free), sizes, firstNumber) : [];
+      const tooMany = books.length > 0 && books[books.length - 1].number > MAX_BOOK_NUMBER;
       if (preview) {
-        const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
-        const firstNumber = (last._max.number ?? 0) + 1;
-        const base = { doors: free.length, booked: picked.booked, noPoint: picked.noPoint, outside: picked.outside, firstNumber, key: doorsKey(free) };
+        const base = { doors: free.length, booked: picked.booked, noPoint: picked.noPoint, outside: picked.outside, firstNumber, key: cutKey(free, firstNumber, sizes) };
         if (!free.length) return { ok: true as const, ...base, sizes: [], points: [], problem: null };
-        const sizes = bookSizes(free.length, plan);
         if (!sizes) return { ok: true as const, ...base, sizes: [], points: [], problem: `That would put more than ${MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.` };
-        const books = cutBooks(walkOrderByMap(free), sizes, firstNumber);
-        if (books[books.length - 1].number > MAX_BOOK_NUMBER) return { ok: true as const, ...base, sizes, points: [], problem: "That's more walkbooks than one job can hold." };
-        // Every book drawn, each thinned evenly along its walk when the cut is large. Coordinates and a book number only.
+        if (tooMany) return { ok: true as const, ...base, sizes, points: [], problem: "That's more walkbooks than one job can hold." };
+        // Up to PREVIEW_POINTS_SHOWN dots, each book thinned evenly along its walk, then (past one dot a book) every
+        // k-th of those, so every part of the cut shows. Only doors with a map point: an unplaced door is in its book,
+        // not on the map. Coordinates and a book number only.
         const share = Math.max(1, Math.floor(PREVIEW_POINTS_SHOWN / books.length));
-        const points = books.flatMap((bk) => {
-          const step = Math.max(1, Math.ceil(bk.stops.length / share));
-          // A whole-file cut can hold doors without a map point: they are in the books, not on the map.
-          return bk.stops.filter((d, i) => i % step === 0).flatMap((d) => (d.lat === null || d.lng === null ? [] : [{ lat: Math.round(d.lat * 1e5) / 1e5, lng: Math.round(d.lng * 1e5) / 1e5, book: bk.number }]));
+        const each = books.flatMap((bk) => {
+          const placed = bk.stops.filter((d) => d.lat !== null && d.lng !== null);
+          const step = Math.max(1, Math.ceil(placed.length / share));
+          return placed.filter((_, i) => i % step === 0).map((d) => ({ lat: Math.round(d.lat! * 1e5) / 1e5, lng: Math.round(d.lng! * 1e5) / 1e5, book: bk.number }));
         });
-        return { ok: true as const, ...base, sizes, points: points.slice(0, PREVIEW_POINTS_SHOWN), problem: null };
+        const every = Math.max(1, Math.ceil(each.length / PREVIEW_POINTS_SHOWN));
+        return { ok: true as const, ...base, sizes, points: each.filter((_, i) => i % every === 0), problem: null };
       }
-      // A preview that no longer holds (another cut, a second press, a file deleted) is refused, never cut as something else.
-      if (expectKey !== null && doorsKey(free) !== expectKey)
-        return { ok: false as const, changed: true as const, reason: free.length ? `The doors here changed since your preview: ${free.length.toLocaleString("en-US")} now. Check the new preview, then create.` : "Those doors are already on walkbooks: nothing was made twice." };
+      // A preview that no longer holds (another cut took doors or numbers, a second press, the sizing changed since) is
+      // refused, never cut as something else.
+      if (expectKey !== null && cutKey(free, firstNumber, sizes) !== expectKey)
+        return { ok: false as const, changed: true as const, reason: free.length ? "Things changed since your preview, so nothing was made. Here is the new one: check it, then create." : "Nothing is left to cut here: those doors are on walkbooks now. Nothing was made twice." };
       if (!free.length) {
         if (free.length + left > 0) return { ok: false as const, reason: "No door of this file with a map point is inside that area." };
         return { ok: false as const, reason: "Every address in this file is already on one of this job's walkbooks." };
       }
-      const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
-      const sizes = bookSizes(free.length, plan);
       if (!sizes) return { ok: false as const, reason: `That would put more than ${MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.`, errors: { bookCount: "Ask for more walkbooks." } };
-      const books = cutBooks(walkOrderByMap(free), sizes, (last._max.number ?? 0) + 1);
-      if (books[books.length - 1].number > MAX_BOOK_NUMBER) return { ok: false as const, reason: plan.by === "books" ? "That's more walkbooks than one job can hold. Ask for fewer." : "That's more walkbooks than one job can hold. Use more doors per walkbook." };
+      if (tooMany) return { ok: false as const, reason: plan.by === "books" ? "That's more walkbooks than one job can hold. Ask for fewer." : "That's more walkbooks than one job can hold. Use more doors per walkbook." };
       // Two statements however many books: ids are made here so the stops can name their book.
       const made = books.map((b) => ({ ...b, id: randomUUID() }));
       await tx.walkbook.createMany({ data: made.map((b) => ({ id: b.id, jobId: job.id, importId: imp.id, number: b.number, name: b.name, createdById: actor.profileId, createdAt: now })) });

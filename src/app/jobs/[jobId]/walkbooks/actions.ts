@@ -23,8 +23,12 @@ export type CutPreviewState = { ok: true; preview: CutPreview } | { ok: false; m
  * What "Create walkbooks" would make from these inputs, made by nothing: the cut itself, stopped before writing.
  * Sent when the organizer asks (never while drawing), with the same fields the cut form sends.
  */
-export async function previewCutAction(input: { jobId?: unknown; importId?: unknown; cutBy?: unknown; stopsPerBook?: unknown; bookCount?: unknown; turfArea?: unknown }): Promise<CutPreviewState> {
+export async function previewCutAction(raw: { jobId?: unknown; importId?: unknown; cutBy?: unknown; stopsPerBook?: unknown; bookCount?: unknown; turfArea?: unknown }): Promise<CutPreviewState> {
   const actor = await staff();
+  const input = raw && typeof raw === "object" ? raw : {};
+  const verdict = await check("walkbook-preview", actor.profileId);
+  if (verdict === "unavailable") return { ok: false, message: "Previews are unavailable right now. Try again in a moment.", errors: {} };
+  if (verdict === "limited") return { ok: false, message: "That's a lot of previews in a minute. Wait a moment, then preview again.", errors: {} };
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const area = input.turfArea === null || input.turfArea === undefined ? null : text(input.turfArea);
   if (area === "") return { ok: false, message: "Draw the area first: three or more corners.", errors: {} };

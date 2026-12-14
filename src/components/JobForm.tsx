@@ -754,7 +754,7 @@ function PhoneFields({ d, mode, err, describe }: { d: (k: string, fallback?: str
       </label>
       <p className="text-hint sm:col-span-2">{CALLING_HOURS_RULE}</p>
       <label className="space-y-1.5 sm:col-span-2">
-        <span className="label">What a caller needs{mode === "REMOTE" ? "" : " (optional)"}</span>
+        <span className="label">What a caller needs{mode === "ONSITE" ? " (optional)" : ""}</span>
         <input name="callEquipment" className="field" maxLength={300} placeholder="A phone, a computer with Chrome, a headset, steady internet" defaultValue={d("callEquipment")} required={mode === "REMOTE"} {...describe("callEquipment")} />
         {err("callEquipment")}
       </label>

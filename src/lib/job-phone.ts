@@ -35,7 +35,11 @@ export const CALL_TIME_ZONES: readonly { value: string; label: string }[] = [
   { value: "Pacific/Honolulu", label: "Hawaii" },
 ];
 
-/** The federal window for telephone solicitation, in the called person's local time (47 C.F.R. § 64.1200(c)(1)). */
+/**
+ * The federal window for telephone solicitation, in the called person's local time (47 C.F.R. § 64.1200(c)(1)).
+ * Political calls are generally outside that rule; Turfcut holds every phone job to it as its own policy, a
+ * conservative floor, not a statement that the law requires it for this work.
+ */
 export const EARLIEST_CALL = "08:00";
 export const LATEST_CALL = "21:00";
 export const CALLING_HOURS_RULE = "Calls can only be made between 8 a.m. and 9 p.m., in the time zone of the person called.";

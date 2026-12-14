@@ -682,6 +682,8 @@ export interface PublishFacts {
     hiringMethod: unknown;
     geography: unknown;
     launch?: unknown;
+    /** A phone job's place of work column, which must agree with its stored setup. */
+    workMode?: string;
   };
   jurisdiction: JurisdictionFacts | null;
   org: { approved: boolean; contractorTermsSignedAt: Date | null; classificationReviewedAt: Date | null };
@@ -747,7 +749,13 @@ export function publishBlockerList(f: PublishFacts, now: Date = new Date()): Pub
   if (f.job.type === "PHONE") {
     // Refused by the database too until phone banking's last slice ("Job_activity_live", prisma/p3-sectors.sql).
     if (!phoneBankingLive()) job(PHONE_BANKING_NOT_YET, "type");
-    else if (!readPhone(f.job.launch)) job("Say where the calls are made and the calling hours.", "workMode");
+    else {
+      const p = readPhone(f.job.launch);
+      // The hours are in step 2; the place of work is chosen with the type in step 1.
+      if (!p) job("Say where the calls are made and the calling hours.", f.job.workMode === "REMOTE" || f.job.workMode === "ONSITE" ? "callFrom" : "workMode");
+      // A place of work changed without its setup (an office with no address yet) would show workers two places.
+      else if (f.job.workMode !== undefined && p.mode !== f.job.workMode) job(f.job.workMode === "ONSITE" ? "Finish the office details: the address and calling hours." : "Finish the remote details: what a caller needs and the calling hours.", "callFrom");
+    }
   }
   if (isVolunteer(f.job.compensationMethod)) {
     if (!volunteeringLive()) job(VOLUNTEERING_NOT_YET, "compensationMethod");
@@ -1098,8 +1106,12 @@ export function parseFeedFilters(p: URLSearchParams, now = new Date()): FeedFilt
   const f: FeedFilters = {};
   const type = p.get("type");
   if (type && values(offeredJobTypes(phoneBankingLive())).includes(type)) f.type = type as JobType;
+  // The place of work narrows phone banking only; chosen on its own, it means phone banking there.
   const mode = p.get("mode");
-  if (f.type === "PHONE" && (mode === "REMOTE" || mode === "ONSITE")) f.mode = mode;
+  if ((mode === "REMOTE" || mode === "ONSITE") && phoneBankingLive() && (!f.type || f.type === "PHONE")) {
+    f.type = "PHONE";
+    f.mode = mode;
+  }
   const campaign = p.get("campaign");
   if (campaign && values(FIT_CAMPAIGN_TYPES).includes(campaign)) f.campaign = campaign as CampaignType;
   const rate = p.get("minRate");

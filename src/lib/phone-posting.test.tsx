@@ -4,8 +4,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callingHoursText, phoneToForm, readPhone, validatePhone } from "@/lib/job-phone";
-import { discoveryLabelFor, jobToForm, offeredJobTypes, parseFeedFilters, phoneBankingLive, PHONE_BANKING_NOT_YET, publishBlockers, validateDraft, validateJob, JOB_TYPES, type PublishFacts } from "@/lib/jobs";
+import { discoveryLabelFor, jobToForm, offeredJobTypes, parseFeedFilters, phoneBankingLive, PHONE_BANKING_NOT_YET, publishBlockerList, publishBlockers, validateDraft, validateJob, JOB_TYPES, type PublishFacts } from "@/lib/jobs";
 import { readFileSync } from "node:fs";
+import { jobDiff, materialLabels } from "@/lib/job-changes";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { JobFacts } from "@/components/JobFacts";
 
 const remote = { workMode: "REMOTE", callTimeZone: "America/Denver", callFrom: "10:00", callUntil: "20:00", callEquipment: "A phone and a headset" };
 const onsite = { workMode: "ONSITE", callTimeZone: "America/Denver", callFrom: "09:30", callUntil: "17:00", officeAddress: "1600 Broadway, Denver", officeCheckIn: "Ask for Sam at the front desk" };
@@ -179,12 +183,41 @@ describe("posting a phone job (switched on)", () => {
     expect(publishBlockers(phoneFacts({ mode: "SELF", points: [] }), now)).toEqual(["Say where the calls are made and the calling hours."]);
   });
 
+  it("won't publish while the place of work and the stored setup disagree (an office chosen, its address not yet given)", () => {
+    const f = phoneFacts();
+    expect(publishBlockers({ ...f, job: { ...f.job, workMode: "REMOTE" } }, now)).toEqual([]);
+    expect(publishBlockers({ ...f, job: { ...f.job, workMode: "ONSITE" } }, now)).toEqual(["Finish the office details: the address and calling hours."]);
+    // The missing hours point at step 2 once the place is chosen; at step 1 before.
+    const blank = phoneFacts({ mode: "SELF", points: [] });
+    expect(publishBlockerList({ ...blank, job: { ...blank.job, workMode: "REMOTE" } }, now)[0].field).toBe("callFrom");
+    expect(publishBlockerList(blank, now)[0].field).toBe("workMode");
+  });
+
+  it("a change of place alone is a change, and a material one (workers agreed to where they'd work)", () => {
+    const d = jobDiff({ workMode: "REMOTE" }, { workMode: "ONSITE" });
+    expect(materialLabels(d)).toEqual(["where the calls are made"]);
+    // A field job's place is the column's default: saving one never reports a change of place.
+    expect(jobDiff({}, { workMode: "FIELD" })).toEqual({});
+  });
+
+  it("the job page's facts say where the calls are made, not a field day", () => {
+    const setup = (validatePhone(onsite) as { value: unknown }).value;
+    const job = { type: "PHONE" as const, status: "PUBLISHED" as const, hiringMethod: { modes: ["application"] }, compensationMethod: "HOURLY" as const, payRateCents: 2000, requirements: {}, supportContacts: {}, startsAt: null, endsAt: null, headcount: 4, geography: { city: "Denver", state: "CO" }, launch: { mode: "SELF", points: [], phone: setup }, org: { name: "Org" }, jurisdiction: { state: "CO", locality: "Denver", version: 1, approved: true, isCurrent: true, effectiveFrom: null, approvalExpiresAt: null, rules: {} } };
+    for (const compact of [true, false]) {
+      const t = renderToStaticMarkup(createElement(JobFacts, { job: job as never, acceptedCount: 0, compact })).replace(/<[^>]+>/g, " ");
+      expect(t).toContain("Office: 1600 Broadway, Denver");
+      expect(t).toContain("9:30 a.m.–5 p.m. Mountain");
+      expect(t).not.toMatch(/self-launch|Self-launch|staged|Staged/);
+    }
+  });
+
   it("names remote and office phone banking apart, and the feed can tell them apart", () => {
     expect(discoveryLabelFor("PHONE", "ballot_measure", "REMOTE")).toBe("Phone banking · Work from home");
     expect(discoveryLabelFor("PHONE", null, "ONSITE")).toBe("Phone banking · Office");
     expect(offeredJobTypes(true).map((t) => t.value)).toContain("PHONE");
     expect(parseFeedFilters(new URLSearchParams("type=PHONE&mode=ONSITE"))).toEqual({ type: "PHONE", mode: "ONSITE" });
-    // The place of work narrows phone banking only.
+    // The place of work narrows phone banking only; on its own it means phone banking there.
     expect(parseFeedFilters(new URLSearchParams("type=CANVASS&mode=ONSITE"))).toEqual({ type: "CANVASS" });
+    expect(parseFeedFilters(new URLSearchParams("mode=REMOTE"))).toEqual({ type: "PHONE", mode: "REMOTE" });
   });
 });

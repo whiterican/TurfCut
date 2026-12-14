@@ -33,7 +33,8 @@ Stored in the job's existing `launch` field under `phone` (no new column):
 | How to check in at the office | none | optional |
 
 - Calling hours must fall between 8:00 a.m. and 9:00 p.m. That is the federal limit for telephone solicitation, in
-  the time zone of the person called. The job states its own time zone; callers still follow the called person's
+  the time zone of the person called. Political calls are generally outside that rule; Turfcut applies it to every
+  phone job as its own policy. The job states its own time zone; callers still follow the called person's
   local time.
 - A phone job has no staging points and never asks for a worker's location. Remote work never needs GPS.
 - Phone jobs are political for now, like every live job (the sector question is its own slice).
@@ -41,6 +42,12 @@ Stored in the job's existing `launch` field under `phone` (no new column):
 - No dialer, no contact lists, no call recording: out of scope (roadmap item 6).
 
 ## For Caden
+
+- **Where the setup is stored (needs your OK: working agreement 8).** No new column: the calling hours, time zone,
+  equipment and office live in the job's existing `launch` JSON under `phone`, and the place of work in the existing
+  `workMode` column. That is a new stored shape the publish gate reads, so it is a data-model choice for you. The
+  alternative is a dedicated column (`phoneSetup`) via a SQL file. A change to a phone job's hours or office is
+  announced to workers as "how each day starts" for now.
 
 - **Jurisdiction of a remote job.** A remote phone job still picks a rule profile and its city and state, like any
   job, so the jurisdiction hard stop (working agreement 6) holds unchanged. For remote work that place is the one

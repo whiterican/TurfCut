@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CutPreviewStatus } from "./WalkbookCut";
+import { CutPreviewStatus, cutStatusLine } from "./WalkbookCut";
 import type { CutPreview } from "@/lib/walkbooks-data";
 
 vi.mock("@/app/jobs/[jobId]/walkbooks/actions", () => ({}));
@@ -41,5 +41,17 @@ describe("walkbook preview announcements", () => {
       expect(status).toContain(line);
       expect(status).not.toContain("3 doors");
     }
+  });
+
+  it("the refusal news is said once: with the new totals, then 'preview again' once that preview goes stale", () => {
+    const refusal = "Things changed since your preview, so nothing was made.";
+    const base = { problem: "", previewing: false, refusal, refusalIsNews: true, stale: false, current: false };
+    expect(cutStatusLine({ ...base, previewing: true })).toEqual({ news: "", line: "Counting the doors…" });
+    expect(cutStatusLine({ ...base, current: true })).toEqual({ news: refusal, line: "" });
+    expect(cutStatusLine({ ...base, stale: true })).toEqual({ news: "", line: "Something changed. Preview again." });
+    expect(cutStatusLine({ ...base, current: true, problem: "The preview failed." })).toEqual({ news: "", line: "The preview failed." });
+    // A refusal that is not news (no new preview came with it) stays on the line until something changes.
+    expect(cutStatusLine({ ...base, refusalIsNews: false, stale: true }).line).toBe(refusal);
+    expect(cutStatusLine({ ...base, refusal: "", refusalIsNews: false, stale: true }).line).toBe("Something changed. Preview again.");
   });
 });

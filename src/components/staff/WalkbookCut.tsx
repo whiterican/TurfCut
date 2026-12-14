@@ -433,10 +433,7 @@ function CutPanel(p: {
     pressed.current = true;
     p.onPreview();
   };
-  // A cut refused because the doors changed comes with its new preview: that news is said together with the new
-  // totals, so the totals are announced too (not the refusal alone, again).
-  const news = p.refusalIsNews && current && !p.previewing && !p.problem ? p.refusal : "";
-  const line = p.problem || (p.previewing ? "Counting the doors…" : (news ? "" : p.refusal) || (p.stale ? "Something changed. Preview again." : ""));
+  const { news, line } = cutStatusLine({ ...p, current: !!current });
   return (
     <div className="cut-panel space-y-4">
       {p.mapDown && !p.hasTurf && <p className="field-error">No area can be drawn without the map. Take the whole file, or reload the page.</p>}
@@ -522,6 +519,18 @@ function CutPanel(p: {
 const unplacedText = (inArea: boolean) => inArea ? "excluded: no map point" : "included without a map point";
 
 /** Stay mounted while counting. Announce the result even if focus moved straight to Create or stayed in sizing. */
+/**
+ * What the preview's status line says. A cut refused because the doors changed comes with its new preview: that news
+ * is said together with the new totals (not the refusal alone, again). Once that new preview has gone stale too, the
+ * refusal is old news: the line says to preview again, never the refusal once more (read out as a second refusal).
+ */
+export function cutStatusLine(s: { problem: string; previewing: boolean; refusal: string; refusalIsNews: boolean; stale: boolean; current: boolean }): { news: string; line: string } {
+  const news = s.refusalIsNews && s.current && !s.previewing && !s.problem ? s.refusal : "";
+  const again = "Something changed. Preview again.";
+  const line = s.problem || (s.previewing ? "Counting the doors…" : news ? "" : s.refusalIsNews && s.stale ? again : s.refusal || (s.stale ? again : ""));
+  return { news, line };
+}
+
 export function CutPreviewStatus({ line, error, current, inArea, news = "" }: {
   line: string;
   error: boolean;

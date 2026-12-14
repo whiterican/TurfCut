@@ -1,0 +1,192 @@
+{
+  "sourceCommit": "ebad708e2d2bbf7eaa1792f336cb3c645093643c",
+  "sourceTree": "7e2e27ad0a7da0cc9e50826541527ce0942e9124",
+  "baseCommit": "fb2d3ccacbe3331d3cac8fad17b742a1adf1f1bd",
+  "environment": "Local Next.js via /login in Chromium, synthetic auth + isolated PostgreSQL. Five 12-stop books; two assigned. MapLibre uses synthetic local streets, buildings and park data without glyphs. No map providers, real addresses, worker data or production login. Existing master theme and font; not #272 or #283.",
+  "routes": {
+    "staff": "/jobs/[jobId]/walkbooks",
+    "worker": "/walkbooks"
+  },
+  "metrics": "CSS pixels at scroll top. targetY is the top of the first staff book link or the worker Next door button. Overflow is document scrollWidth minus viewport width. Map counts canvases. Sun = Sunlight.",
+  "interactions": [
+    "Staff: expand/collapse outcome key, open bulk distribution and take-back confirmations without submitting, inspect hand-on worker selector at 320/390, navigate to import section.",
+    "Worker at 390: Full map and Escape return focus; one Next door opens stop 9, Cancel leaves 9 pending; save Done with Chromium offline advances to 10, shows waiting and updates progress to 9 of 12. No retry sent."
+  ],
+  "limitations": "Not physical iOS, VoiceOver, live map services, production authentication, nor a real offline reconnect. No assignment mutations.",
+  "files": [
+    "staff-390-light.webp",
+    "staff-1440-dark.webp",
+    "staff-390-dark.webp",
+    "staff-1440-light.webp",
+    "worker-390-light.webp",
+    "worker-1440-dark.webp",
+    "worker-390-dark.webp",
+    "worker-1440-light.webp"
+  ],
+  "before": [
+    {
+      "role": "staff",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "targetY": 920,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 1440,
+      "height": 1000,
+      "theme": "dark",
+      "targetY": 886,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "targetY": 777,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 1440,
+      "height": 1000,
+      "theme": "dark",
+      "targetY": 315,
+      "overflow": 0,
+      "map": 1
+    }
+  ],
+  "after": [
+    {
+      "role": "staff",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "targetY": 712,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 1440,
+      "height": 1000,
+      "theme": "dark",
+      "targetY": 420,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 320,
+      "height": 700,
+      "theme": "dark",
+      "targetY": 818,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "targetY": 712,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 1440,
+      "height": 1000,
+      "theme": "light",
+      "targetY": 420,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 320,
+      "height": 700,
+      "theme": "light",
+      "targetY": 818,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "staff",
+      "width": 390,
+      "height": 844,
+      "theme": "sun",
+      "targetY": 722,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "targetY": 254,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 1440,
+      "height": 1000,
+      "theme": "dark",
+      "targetY": 295,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 320,
+      "height": 700,
+      "theme": "dark",
+      "targetY": 254,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "targetY": 254,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 1440,
+      "height": 1000,
+      "theme": "light",
+      "targetY": 295,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 320,
+      "height": 700,
+      "theme": "light",
+      "targetY": 254,
+      "overflow": 0,
+      "map": 1
+    },
+    {
+      "role": "worker",
+      "width": 390,
+      "height": 844,
+      "theme": "sun",
+      "targetY": 254,
+      "overflow": 0,
+      "map": 1
+    }
+  ]
+}

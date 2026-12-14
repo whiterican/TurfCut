@@ -3,6 +3,20 @@
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+// Explicit window/download destinations stay native, just like modified clicks.
+function browserOwnsLink(link: Element): boolean {
+  const target = link.getAttribute("target");
+  return link.hasAttribute("download") || (!!target && target.toLowerCase() !== "_self");
+}
+
+function rowLinks(rowHref: string) {
+  return document.querySelectorAll<HTMLAnchorElement>(`[data-inspector-source] a[href^="${CSS.escape(rowHref)}/"]`);
+}
+
+function rowId(href: string, rowHref: string) {
+  return href.slice(rowHref.length + 1).split(/[/?#]/)[0];
+}
+
 /**
  * Opens a row in the inspector instead of its own page, on screens wide
  * enough to show one (redesign §4.3: from 1280 beside the organization
@@ -19,6 +33,7 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
   const params = useSearchParams();
   const selected = params.get("selected");
 
+  // Capture before Next Link handles plain clicks; modified clicks remain browser-owned.
   // Rows → inspector, on wide screens only.
   useEffect(() => {
     const onClick = (ev: MouseEvent) => {
@@ -27,15 +42,16 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       const a = (ev.target as Element | null)?.closest?.("a[href]");
       const href = a?.getAttribute("href") ?? "";
       if (!a?.closest("[data-inspector-source]") || !href.startsWith(`${rowHref}/`)) return;
-      const id = href.slice(rowHref.length + 1).split(/[/?#]/)[0];
+      if (browserOwnsLink(a)) return;
+      const id = rowId(href, rowHref);
       if (!id) return;
       ev.preventDefault();
       const next = new URLSearchParams(params.toString());
       next.set("selected", id);
       router.replace(`${pathname}?${next}`, { scroll: false });
     };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
   }, [rowHref, minWidth, params, pathname, router]);
 
   // A newly selected row: focus the inspector's heading, and mark the row that is open (again
@@ -43,8 +59,8 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
   useEffect(() => {
     if (selected) document.getElementById("inspector-heading")?.focus();
     const mark = () =>
-      document.querySelectorAll<HTMLElement>(`[data-inspector-source] a[href^="${CSS.escape(rowHref)}/"]`).forEach((a) => {
-        const open = !!selected && a.getAttribute("href")?.startsWith(`${rowHref}/${selected}`);
+      rowLinks(rowHref).forEach((a) => {
+        const open = !!selected && rowId(a.getAttribute("href")!, rowHref) === selected;
         if (open && a.getAttribute("aria-current") !== "true") a.setAttribute("aria-current", "true");
         else if (!open && a.hasAttribute("aria-current")) a.removeAttribute("aria-current");
       });
@@ -62,7 +78,10 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       const next = new URLSearchParams(params.toString());
       next.delete("selected");
       router.replace(next.size ? `${pathname}?${next}` : pathname, { scroll: false });
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-inspector-source] a[href^="${CSS.escape(rowHref)}/${CSS.escape(selected)}"]`)?.focus());
+      requestAnimationFrame(() => {
+        const row = Array.from(rowLinks(rowHref)).find((a) => rowId(a.getAttribute("href")!, rowHref) === selected);
+        row?.focus();
+      });
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || ev.defaultPrevented) return;
@@ -73,16 +92,17 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       back();
     };
     const onClose = (ev: MouseEvent) => {
-      if ((ev.target as Element | null)?.closest?.("[data-inspector-close]")) {
-        ev.preventDefault();
-        back();
-      }
+      if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      const close = (ev.target as Element | null)?.closest?.("[data-inspector-close]");
+      if (!close || (close.matches("a[href]") && browserOwnsLink(close))) return;
+      ev.preventDefault();
+      back();
     };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("click", onClose);
+    document.addEventListener("click", onClose, true);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("click", onClose);
+      document.removeEventListener("click", onClose, true);
     };
   }, [selected, params, pathname, router, rowHref]);
 

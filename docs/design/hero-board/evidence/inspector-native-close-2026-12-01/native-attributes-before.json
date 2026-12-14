@@ -1,0 +1,7 @@
+{
+  "url": "http://localhost:3020/zz-preview/inspector?selected=example",
+  "newPages": 0,
+  "downloads": 0,
+  "commit": "1924237",
+  "scope": "Expanded synthetic Next Link fixture on pending230: explicit target/download attributes were intercepted. These attributes are not currently set on production table links."
+}

@@ -29,6 +29,12 @@ describe("walkbook preview announcements", () => {
     expect(render({ ...preview, doors: 1, sizes: [1], noPoint: 0 }, true)).toContain("1 door in 1 walkbook.</p>");
   });
 
+  it("a cut refused because the doors changed is said with the new preview's totals, and only the news is shown", () => {
+    const news = "Things changed since your preview, so nothing was made.";
+    const status = renderToStaticMarkup(<CutPreviewStatus current={preview} inArea line="" error={false} news={news} />);
+    expect(status).toContain(`class="text-hint">${news} <span class="sr-only">Drawn area: 3 doors in 2 walkbooks.`);
+  });
+
   it("never announces an old preview over a pending, stale or refused cut", () => {
     for (const line of ["Counting the doors…", "Something changed. Preview again.", "Nothing was made."]) {
       const status = render(preview, true, line);

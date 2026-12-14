@@ -433,7 +433,10 @@ function CutPanel(p: {
     pressed.current = true;
     p.onPreview();
   };
-  const line = p.problem || (p.previewing ? "Counting the doors…" : p.refusal || (p.stale ? "Something changed. Preview again." : ""));
+  // A cut refused because the doors changed comes with its new preview: that news is said together with the new
+  // totals, so the totals are announced too (not the refusal alone, again).
+  const news = p.refusalIsNews && current && !p.previewing && !p.problem ? p.refusal : "";
+  const line = p.problem || (p.previewing ? "Counting the doors…" : (news ? "" : p.refusal) || (p.stale ? "Something changed. Preview again." : ""));
   return (
     <div className="cut-panel space-y-4">
       {p.mapDown && !p.hasTurf && <p className="field-error">No area can be drawn without the map. Take the whole file, or reload the page.</p>}
@@ -457,6 +460,7 @@ function CutPanel(p: {
         error={!!p.problem || (!p.previewing && !!p.refusal && !p.refusalIsNews)}
         current={current}
         inArea={p.inArea}
+        news={news}
       />
 
       <div className="space-y-2 border-t border-border pt-3">
@@ -518,24 +522,28 @@ function CutPanel(p: {
 const unplacedText = (inArea: boolean) => inArea ? "excluded: no map point" : "included without a map point";
 
 /** Stay mounted while counting. Announce the result even if focus moved straight to Create or stayed in sizing. */
-export function CutPreviewStatus({ line, error, current, inArea }: {
+export function CutPreviewStatus({ line, error, current, inArea, news = "" }: {
   line: string;
   error: boolean;
   current: CutPreview | null;
   inArea: boolean;
+  /** Shown and said ahead of the totals: why this preview replaced the one the cut was sent with. */
+  news?: string;
 }) {
-  let message = line;
-  if (!message && current) {
+  let summary = "";
+  if (!line && current) {
     const scope = inArea ? "Drawn area" : "Whole file";
     const totals = current.doors
       ? `${plural(current.doors, "door", "doors")} in ${plural(current.sizes.length, "walkbook", "walkbooks")}.`
       : "No doors to cut.";
     const unplaced = current.noPoint ? ` ${plural(current.noPoint, "door", "doors")} ${unplacedText(inArea)}.` : "";
-    message = `${scope}: ${current.problem || totals + unplaced}`;
+    summary = `${scope}: ${current.problem || totals + unplaced}`;
   }
+  const shown = line || news;
   return (
-    <p data-cut-line tabIndex={-1} aria-live="polite" aria-atomic="true" className={!line ? "sr-only" : error ? "field-error" : "text-hint"}>
-      {message}
+    <p data-cut-line tabIndex={-1} aria-live="polite" aria-atomic="true" className={!shown ? "sr-only" : error ? "field-error" : "text-hint"}>
+      {/* With news, the totals are on screen above already: here they are only said. */}
+      {line || (news ? <>{news} <span className="sr-only">{summary}</span></> : summary)}
     </p>
   );
 }

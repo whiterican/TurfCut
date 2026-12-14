@@ -96,7 +96,10 @@ export function changeLabels(changes: JobChanges): string[] {
 export const listText = (xs: string[], word: "and" | "or" = "and") => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1)}`);
 
 /** The material parts in words, for the copy that warns about the release: one list, drawn from MATERIAL_FIELDS. */
-export const materialText = (word: "and" | "or" = "or") => listText(materialLabels(Object.fromEntries(MATERIAL_FIELDS.map((f) => [f, { from: null, to: null }]))), word);
+// The place of work only changes on a phone job, and phone banking is switched off (docs/product/PHONE_BANKING.md):
+// the warning every organization reads leaves it out until phone banking's last slice words it for phone jobs.
+export const materialText = (word: "and" | "or" = "or") =>
+  listText(materialLabels(Object.fromEntries(MATERIAL_FIELDS.filter((f) => f !== "workMode").map((f) => [f, { from: null, to: null }]))), word);
 
 export const releaseDeadline = (changedAt: Date) => new Date(changedAt.getTime() + RELEASE_HOURS * 3_600_000);
 

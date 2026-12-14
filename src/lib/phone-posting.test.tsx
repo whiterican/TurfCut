@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callingHoursText, phoneToForm, readPhone, validatePhone } from "@/lib/job-phone";
 import { discoveryLabelFor, jobToForm, offeredJobTypes, parseFeedFilters, phoneBankingLive, PHONE_BANKING_NOT_YET, publishBlockerList, publishBlockers, validateDraft, validateJob, JOB_TYPES, type PublishFacts } from "@/lib/jobs";
 import { readFileSync } from "node:fs";
-import { jobDiff, materialLabels } from "@/lib/job-changes";
+import { jobDiff, materialLabels, materialText } from "@/lib/job-changes";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { JobFacts } from "@/components/JobFacts";
@@ -198,6 +198,8 @@ describe("posting a phone job (switched on)", () => {
     expect(materialLabels(d)).toEqual(["where the calls are made"]);
     // A field job's place is the column's default: saving one never reports a change of place.
     expect(jobDiff({}, { workMode: "FIELD" })).toEqual({});
+    // The release warning every organization reads doesn't name phone work while it is switched off.
+    expect(materialText()).not.toMatch(/call/);
   });
 
   it("the job page's facts say where the calls are made, not a field day", () => {

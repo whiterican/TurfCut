@@ -124,15 +124,19 @@ async function savePage(path, res) {
   }
 }
 
-async function saveAssets(html) {
-  const cache = await caches.open(STATIC);
+function briefAssets(html) {
   const urls = new Set();
   for (const m of html.match(/\/_next\/static\/[^"'\s)<>\\]+/g) ?? []) {
     const u = new URL(m, self.location.origin);
     // Only the app's own build files, however the text was written.
     if (u.origin === self.location.origin && u.pathname.startsWith("/_next/static/") && !u.pathname.includes("..")) urls.add(u.pathname + u.search);
   }
-  for (const u of urls) {
+  return urls;
+}
+
+async function saveAssets(html) {
+  const cache = await caches.open(STATIC);
+  for (const u of briefAssets(html)) {
     if (await cache.match(u)) continue;
     try {
       const r = await fetch(u);
@@ -160,6 +164,20 @@ async function savedCopy(path) {
   const at = Number(hit.headers.get("x-turfcut-saved-at"));
   if (!Number.isFinite(at) || Date.now() - at > MAX_AGE_MS) return null;
   return hit;
+}
+
+/** Read-only: verify a fresh brief and its embedded build assets for this worker. */
+async function briefIsSaved(user, path) {
+  const gen = generation;
+  const s = await getState();
+  if (s.user !== user || !s.allowed.includes(path)) return false;
+  const copy = await savedCopy(path);
+  if (!copy) return false;
+  const assets = briefAssets(await copy.text());
+  if (!assets.size) return false;
+  const hits = await Promise.all([...assets].map((url) => caches.match(url, { cacheName: STATIC })));
+  const current = await getState();
+  return gen === generation && current.user === user && current.allowed.includes(path) && hits.every((hit) => hit?.ok);
 }
 
 /*
@@ -288,6 +306,12 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("message", (e) => {
   const d = e.data;
   if (!d || typeof d !== "object") return;
+  if (d.type === "shift-brief-status") {
+    const port = e.ports[0];
+    if (!port || typeof d.user !== "string" || typeof d.path !== "string" || !/^\/shifts\/[0-9a-f-]{36}$/i.test(d.path)) return;
+    e.waitUntil(briefIsSaved(d.user, d.path).catch(() => false).then((saved) => port.postMessage({ saved })));
+    return;
+  }
   if (d.type === "forget") {
     e.waitUntil(forget());
     return;

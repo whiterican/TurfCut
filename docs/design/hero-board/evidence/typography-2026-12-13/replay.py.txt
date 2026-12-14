@@ -1,0 +1,45 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+base = "http://127.0.0.1:3145/zz-preview"
+out = Path(__file__).parent
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path="/tmp/chromium", args=["--no-sandbox","--disable-dev-shm-usage"])
+    for slug, width, ht, name in [("typography",390,844,"worker-today"),("hiring-desk",1440,960,"hiring-desk"),("hiring-desk",320,840,"hiring-small")]:
+        for theme in (["light","dark"] if width==320 else ["light"]):
+            ctx = browser.new_context(viewport={"width":width,"height":ht},color_scheme=theme)
+            pg = ctx.new_page()
+            response = pg.goto(f"{base}/{slug}",wait_until="networkidle",timeout=120000)
+            assert response.status==200, (slug,response.status,pg.locator("body").inner_text()[:800])
+            pg.locator("h1").first.wait_for()
+            pg.evaluate("""dark => { document.documentElement.classList.toggle('dark',dark) }""", theme=="dark")
+            summary=pg.get_by_text("Compare all open jobs",exact=False).first
+            if slug=="hiring-desk" and summary.count(): summary.click()
+            ses=ctx.new_cdp_session(pg)
+            ses.send("DOM.enable")
+            ses.send("CSS.enable")
+            def faces(sel):
+                top=ses.send("DOM.getDocument")["root"]["nodeId"]
+                node=ses.send("DOM.querySelector",{"nodeId":top,"selector":sel})["nodeId"]
+                return ses.send("CSS.getPlatformFontsForNode",{"nodeId":node})["fonts"]
+            for label in ("public-sans","inter"):
+                if label=="inter": pg.evaluate("document.documentElement.style.setProperty('--font-ui','var(--font-brand)')")
+                pg.evaluate("document.fonts.ready.then(() => true)")
+                family = faces("h1")
+                print(name,theme,label,family, flush=True)
+                assert any(("Public Sans" if label=="public-sans" else "Inter") in f["familyName"] and f["isCustomFont"] for f in family),family
+                if width!=320:
+                    pg.screenshot(path=out/f"{name}-{label}.png",animations="disabled")
+                assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), (name,theme,label)
+                if slug=="typography" and label=="public-sans":
+                    pg.evaluate("document.querySelector('#font-probe').hidden=false")
+                    pg.evaluate("document.fonts.ready.then(() => true)")
+                    for sel, primary in [("#latin","Public Sans"),("#viet","Public Sans"),("#cyr","Inter"),("#greek","Inter")]:
+                        data=faces(sel)
+                        print(sel,data,flush=True)
+                        assert data and all(primary in f["familyName"] and f["isCustomFont"] for f in data), data
+                    widths=pg.locator("#digits span").evaluate_all("(ds)=>ds.map(d=>d.getBoundingClientRect().width)")
+                    assert max(widths)-min(widths)<0.1,widths
+                    assert "publicSans" in pg.locator("select").evaluate("(s)=>getComputedStyle(s).fontFamily")
+                    pg.evaluate("document.querySelector('#font-probe').hidden=true")
+            ctx.close()
+    browser.close()

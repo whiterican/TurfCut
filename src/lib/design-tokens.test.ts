@@ -472,12 +472,12 @@ describe("mockup surfaces", () => {
     expect(css).toMatch(/\.dark \.btn-primary \{\s*box-shadow: inset 0 0 0 1px var\(--accent-edge\);/);
     expect(css).toMatch(/\.badge-live \{[^}]*?border-color: var\(--accent-edge\);/);
   });
-  it("the primary action is the locked Forest with white type in light and dark; every type role is Inter (#111)", () => {
+  it("the primary action is the locked Forest with white type in light and dark; type roles share the UI family", () => {
     expect(light.primary).toBe("#157a46");
     expect(dark.primary).toBe("#157a46");
     expect(light["on-primary"]).toBe("#ffffff");
     for (const u of ["t-display", "t-title", "t-headline", "t-section", "t-label", "t-figure"]) {
-      expect(css).toMatch(new RegExp(`@utility ${u} \\{[^}]*?font-family: var\\(--font-inter\\)`));
+      expect(css).toMatch(new RegExp(`@utility ${u} \\{[^}]*?font-family: var\\(--font-ui\\)`));
     }
     // No second face anywhere in the sheet (comments aside; "sans-serif" is the system fallback).
     expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(?<![-\w])serif|Georgia|Fraunces|Barlow|DM Mono/i);
@@ -490,8 +490,11 @@ describe("mockup surfaces", () => {
     expect(css).toMatch(/\nbody \{[^}]*?letter-spacing: -0\.018em;/);
     expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/font-weight: 800/);
     expect(css).toMatch(/\nbody \{[^}]*?font-weight: 500;/);
-    // The font files cover exactly those weights (app/fonts.ts: one variable file per subset, 500 to 800).
-    expect(readFileSync(join(__dirname, "../app/fonts.ts"), "utf8").match(/weight: "500 800"/g)).toHaveLength(7);
+    for (const role of ["sans", "mono", "condensed", "display"]) {
+      expect(css).toContain(`--font-${role}: var(--font-ui);`);
+    }
+    expect(css).toMatch(/--font-ui: var\(--font-public-sans\), var\(--font-brand\);/);
+    expect(css).toMatch(/\.site-brand \{\s*font-family: var\(--font-brand\);/);
     expect(css).toMatch(/@utility t-title \{[^}]*?font-size: 1\.75rem;\s*line-height: 2\.25rem;\s*font-weight: var\(--w-bold\);/);
     expect(css).toMatch(/@utility t-headline \{[^}]*?font-size: 1\.25rem;\s*line-height: 1\.75rem;\s*font-weight: var\(--w-semibold\);/);
     expect(css).toMatch(/@utility t-section \{[^}]*?font-size: 1rem;\s*line-height: 1\.5rem;\s*font-weight: var\(--w-semibold\);/);
@@ -543,7 +546,7 @@ describe("token plumbing", () => {
     // A var() of an undefined property makes its whole declaration invalid, silently: a removed token
     // must not leave a reference behind (it took the priority rings' shadow with it once).
     const defined = new Set([...css.matchAll(/--([\w-]+)\s*:/g)].map((m) => m[1]));
-    const fromFonts = new Set(["font-inter"]);
+    const fromFonts = new Set(["font-inter", "font-public-sans"]);
     const dangling = [...new Set([...css.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1]))].filter((n) => !defined.has(n) && !fromFonts.has(n));
     expect(dangling).toEqual([]);
   });

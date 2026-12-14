@@ -13,6 +13,7 @@ try{
   const p=await c.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
   const open=async()=>{await p.goto(`${base}${route}?selected=example`);await p.waitForFunction(()=>document.activeElement?.id==='inspector-heading');};
   await open();
+  assert.equal(await p.getByText("Longer ID").getAttribute("aria-current"),null);
   for(const modifier of ['Control','Shift']){
    const popupPromise=c.waitForEvent('page');
    await p.getByRole('link',{name:'Close inspector',exact:true}).click({modifiers:[modifier]});
@@ -45,7 +46,7 @@ try{
   await p.waitForFunction(()=>document.activeElement?.textContent==='Example row');
   await p.getByRole('link',{name:'Example row',exact:true}).click();await p.waitForURL('**selected=example');await p.waitForFunction(()=>document.activeElement?.id==='inspector-heading');
   await p.keyboard.press('Escape');await p.waitForURL(`${base}${route}`);await p.waitForFunction(()=>document.activeElement?.textContent==='Example row');
-  assert.deepEqual(errors,[]);results.push({width,theme,checks:['explicit target and download attributes remain browser-owned','Ctrl-click opens native tab without closing parent','Shift-click opens native window without closing parent','Cmd/Alt/non-primary events not intercepted (synthetic)','already-canceled click preserved','Escape in note preserves selection','plain Close returns focus to row','Escape on heading returns focus to row'],errors});await c.close();
+  assert.deepEqual(errors,[]);results.push({width,theme,checks:['longer ID stays unselected and never takes focus','explicit target and download attributes remain browser-owned','Ctrl-click opens native tab without closing parent','Shift-click opens native window without closing parent','Cmd/Alt/non-primary events not intercepted (synthetic)','already-canceled click preserved','Escape in note preserves selection','plain Close returns focus to row','Escape on heading returns focus to row'],errors});await c.close();
  }
  for(const width of [320,390,768,1024])for(const theme of ['light','dark']){
   const c=await browser.newContext({viewport:{width,height:900},colorScheme:theme});const p=await c.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));

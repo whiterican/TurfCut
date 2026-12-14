@@ -1,11 +1,12 @@
 {
-  "commit": "6b3bea6c59ea11371d3186cb0e1a857ad1c7231b",
+  "commit": "715fe367bf19342af2e18ae127f5fffcb711de0d",
   "scope": "Real InspectorSelect and Next router in a temporary local fixture under signed-out shell. No database or authorization coverage. Chromium/Linux native Ctrl/Shift; Cmd/Alt tested as synthetic event handling only.",
   "results": [
     {
       "width": 1280,
       "theme": "light",
       "checks": [
+        "longer ID stays unselected and never takes focus",
         "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
@@ -21,6 +22,7 @@
       "width": 1280,
       "theme": "dark",
       "checks": [
+        "longer ID stays unselected and never takes focus",
         "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
@@ -36,6 +38,7 @@
       "width": 1440,
       "theme": "light",
       "checks": [
+        "longer ID stays unselected and never takes focus",
         "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",
@@ -51,6 +54,7 @@
       "width": 1440,
       "theme": "dark",
       "checks": [
+        "longer ID stays unselected and never takes focus",
         "explicit target and download attributes remain browser-owned",
         "Ctrl-click opens native tab without closing parent",
         "Shift-click opens native window without closing parent",

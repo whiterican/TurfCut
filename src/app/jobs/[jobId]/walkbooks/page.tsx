@@ -184,7 +184,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                             {b.holder ? (
                               <>
                                 With {b.holder.name}
-                                {!b.holder.stillHired && " · no longer hired: take it back or hand it on"}
+                                {!b.holder.stillHired && (b.addressesGone ? " · no longer hired: take it back" : " · no longer hired: take it back or hand it on")}
                               </>
                             ) : (
                               "Not handed out"

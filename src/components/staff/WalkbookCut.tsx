@@ -433,7 +433,7 @@ function CutPanel(p: {
     pressed.current = true;
     p.onPreview();
   };
-  const line = p.problem || (p.previewing ? "Counting the doors…" : p.refusal || (p.stale ? "Something changed. Preview again." : ""));
+  const { news, line } = cutStatusLine({ ...p, current: !!current });
   return (
     <div className="cut-panel space-y-4">
       {p.mapDown && !p.hasTurf && <p className="field-error">No area can be drawn without the map. Take the whole file, or reload the page.</p>}
@@ -452,10 +452,13 @@ function CutPanel(p: {
         </div>
       )}
       {current && !p.stale && <PreviewResult preview={current} inArea={p.inArea} />}
-      {/* One line that is always on the page, so a screen reader hears the preview arrive or go stale. */}
-      <p data-cut-line tabIndex={-1} aria-live="polite" className={!line ? "sr-only" : p.problem || (!p.previewing && p.refusal && !p.refusalIsNews) ? "field-error" : "text-hint"}>
-        {line}
-      </p>
+      <CutPreviewStatus
+        line={line}
+        error={!!p.problem || (!p.previewing && !!p.refusal && !p.refusalIsNews)}
+        current={current}
+        inArea={p.inArea}
+        news={news}
+      />
 
       <div className="space-y-2 border-t border-border pt-3">
         <p className="cut-size-label label">Walkbook size</p>
@@ -513,12 +516,53 @@ function CutPanel(p: {
   );
 }
 
+const unplacedText = (inArea: boolean) => inArea ? "excluded: no map point" : "included without a map point";
+
+/**
+ * What the preview's status line says. A cut refused because the doors changed comes with its new preview: that news
+ * is said together with the new totals (not the refusal alone, again). Once that new preview has gone stale too, the
+ * refusal is old news: the line says to preview again, never the refusal once more (read out as a second refusal).
+ */
+export function cutStatusLine(s: { problem: string; previewing: boolean; refusal: string; refusalIsNews: boolean; stale: boolean; current: boolean }): { news: string; line: string } {
+  const news = s.refusalIsNews && s.current && !s.previewing && !s.problem ? s.refusal : "";
+  const again = "Something changed. Preview again.";
+  const line = s.problem || (s.previewing ? "Counting the doors…" : news ? "" : s.refusalIsNews && s.stale ? again : s.refusal || (s.stale ? again : ""));
+  return { news, line };
+}
+
+/** Stay mounted while counting. Announce the result even if focus moved straight to Create or stayed in sizing. */
+export function CutPreviewStatus({ line, error, current, inArea, news = "" }: {
+  line: string;
+  error: boolean;
+  current: CutPreview | null;
+  inArea: boolean;
+  /** Shown and said ahead of the totals: why this preview replaced the one the cut was sent with. */
+  news?: string;
+}) {
+  let summary = "";
+  if (!line && current) {
+    const scope = inArea ? "Drawn area" : "Whole file";
+    const totals = current.doors
+      ? `${plural(current.doors, "door", "doors")} in ${plural(current.sizes.length, "walkbook", "walkbooks")}.`
+      : "No doors to cut.";
+    const unplaced = current.noPoint ? ` ${plural(current.noPoint, "door", "doors")} ${unplacedText(inArea)}.` : "";
+    summary = `${scope}: ${current.problem || totals + unplaced}`;
+  }
+  const shown = line || news;
+  return (
+    <p data-cut-line tabIndex={-1} aria-live="polite" aria-atomic="true" className={!shown ? "sr-only" : error ? "field-error" : "text-hint"}>
+      {/* With news, the totals are on screen above already: here they are only said. */}
+      {line || (news ? <>{news} <span className="sr-only">{summary}</span></> : summary)}
+    </p>
+  );
+}
+
 /** The preview: the one number that matters, why the rest is left out, and the books as they would be made. */
 function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boolean }) {
   const rows = [
     { show: preview.booked > 0, icon: BookMarked, text: "already on a walkbook", n: preview.booked },
     { show: inArea && preview.outside > 0, icon: SquareDashed, text: `outside the area`, n: preview.outside },
-    { show: preview.noPoint > 0, icon: MapPinOff, text: inArea ? "with no map point" : "with no map point: in the books, not on the map", n: preview.noPoint },
+    { show: preview.noPoint > 0, icon: MapPinOff, text: unplacedText(inArea), n: preview.noPoint },
   ].filter((r) => r.show);
   const last = preview.firstNumber + preview.sizes.length - 1;
   return (

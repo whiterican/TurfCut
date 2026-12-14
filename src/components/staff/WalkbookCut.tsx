@@ -518,7 +518,6 @@ function CutPanel(p: {
 
 const unplacedText = (inArea: boolean) => inArea ? "excluded: no map point" : "included without a map point";
 
-/** Stay mounted while counting. Announce the result even if focus moved straight to Create or stayed in sizing. */
 /**
  * What the preview's status line says. A cut refused because the doors changed comes with its new preview: that news
  * is said together with the new totals (not the refusal alone, again). Once that new preview has gone stale too, the
@@ -531,6 +530,7 @@ export function cutStatusLine(s: { problem: string; previewing: boolean; refusal
   return { news, line };
 }
 
+/** Stay mounted while counting. Announce the result even if focus moved straight to Create or stayed in sizing. */
 export function CutPreviewStatus({ line, error, current, inArea, news = "" }: {
   line: string;
   error: boolean;

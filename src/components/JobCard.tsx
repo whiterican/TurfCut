@@ -1,5 +1,6 @@
 import { affiliationLabel, cardAffiliation, isVolunteer, jobCardAnswers, readDisclosure, type CompensationMethod, type JobType } from "@/lib/jobs";
 import { readLaunch } from "@/lib/job-launch";
+import { CALLING_HOURS_RULE, callingHoursText, phoneModeLabel, readPhone } from "@/lib/job-phone";
 import { readTools, toolsText } from "@/lib/job-tools";
 import { CAMPAIGN_TYPES, issueLabel } from "@/lib/political-fit";
 import { plural } from "@/lib/format";
@@ -35,6 +36,8 @@ export function JobCard({
 }) {
   const a = jobCardAnswers(job);
   const launch = readLaunch(job.launch);
+  // A phone job says where the calls are made and when, in place of how a field day starts (PHONE_BANKING.md).
+  const phone = job.type === "PHONE" ? readPhone(job.launch) : null;
   const d = readDisclosure(job.campaignDisclosure);
   const aff = cardAffiliation(job.campaignDisclosure);
   const issues = Object.entries(d?.issues ?? {});
@@ -63,6 +66,16 @@ export function JobCard({
         </Row>
         <Row label="Dates">{day(job.startsAt)} – {day(job.endsAt)} · {job.headcount ? plural(job.headcount, "worker") : "—"}</Row>
         {toolsText(readTools(job.tools)) && <Row label="Canvassing app">{toolsText(readTools(job.tools))}; workers enter its returned totals at the end of each shift</Row>}
+        {phone ? (
+          <>
+            <Row label="Where you call from">
+              {phone.mode === "REMOTE" ? `${phoneModeLabel(phone.mode)}: no location check, ever` : `${phoneModeLabel(phone.mode)}: ${phone.officeAddress}`}
+            </Row>
+            <Row label="Calling hours">{callingHoursText(phone)}. {CALLING_HOURS_RULE}</Row>
+            {phone.equipment && <Row label="What you need">{phone.equipment}</Row>}
+            {phone.checkIn && <Row label="Checking in">{phone.checkIn}</Row>}
+          </>
+        ) : (
         <Row label="How each day starts">
           {launch.mode === "SELF"
             ? "Self-launch: you start from wherever you are; check-in records the time only"
@@ -70,6 +83,7 @@ export function JobCard({
               ? `Staged: you report to ${launch.points.length === 1 ? "a staging point" : `one of ${launch.points.length} staging points`}; when a shift has one, check-in compares your phone's position with it once`
               : "Staged: you report to a staging point set per shift; when a shift has one, check-in compares your phone's position with it once"}
         </Row>
+        )}
         <Row label="Cancellation notice">{job.cancellationNoticeHours} hours; later cancellations count as no-shows</Row>
       </dl>
 

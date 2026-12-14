@@ -12,6 +12,8 @@ export interface FeedJob {
   id: string;
   title: string;
   type: JobType;
+  /** Where the work happens: the field, or (phone banking) from home or at an office. */
+  workMode?: string;
   startsAt: Date | null;
   endsAt: Date | null;
   compensationMethod: CompensationMethod;
@@ -32,7 +34,7 @@ export interface FeedJob {
 export function JobFeedCard({ j }: { j: FeedJob }) {
   const geo = (j.geography ?? {}) as { city?: string; state?: string };
   const place = [geo.city, geo.state].filter(Boolean).join(", ");
-  const type = jobDiscoveryLabel(j.type, j.campaignDisclosure);
+  const type = jobDiscoveryLabel(j.type, j.campaignDisclosure, j.workMode);
   const campaign = readDisclosure(j.campaignDisclosure);
   const aff = cardAffiliation(j.campaignDisclosure);
   return (

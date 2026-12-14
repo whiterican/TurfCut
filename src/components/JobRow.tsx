@@ -19,7 +19,7 @@ export function JobRow({ j, status }: { j: FeedJob; /** A status chip for the vi
   const geo = (j.geography ?? {}) as { city?: string; state?: string };
   const place = [geo.city, geo.state].filter(Boolean).join(", ");
   const aff = cardAffiliation(j.campaignDisclosure);
-  const type = jobDiscoveryLabel(j.type, j.campaignDisclosure);
+  const type = jobDiscoveryLabel(j.type, j.campaignDisclosure, j.workMode);
   const dates = j.startsAt || j.endsAt ? `${day(j.startsAt)} – ${day(j.endsAt)}` : "Dates to be set";
   const campaign = readDisclosure(j.campaignDisclosure);
   const candidate = j.type === "CANVASS" && campaign?.campaignType === "candidate" ? campaign.campaignName : null;

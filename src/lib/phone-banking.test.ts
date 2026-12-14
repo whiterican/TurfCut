@@ -10,7 +10,7 @@ import { verifiedWork } from "@/lib/scorecard";
 import { shiftState, timelineProblem, workerAction, ENTERABLE, correctionAction, CONVERSATIONS_OVER_CALLS, type FieldEvent, type ShiftFacts } from "@/lib/field-day";
 import { availableColumns, defaultColumns } from "@/lib/applicants";
 import { sharingFromRow, DEFAULT_SHARING } from "@/lib/sharing";
-import { JOB_TYPES, payParts, validateJob } from "@/lib/jobs";
+import { JOB_TYPES, PHONE_BANKING_NOT_YET, payParts, validateJob } from "@/lib/jobs";
 import { readQueued } from "@/lib/offline-sync";
 
 const T0 = new Date("2026-10-05T15:00:00Z");
@@ -111,7 +111,7 @@ describe("phone banking stays off", () => {
   it("no form or filter offers it, and a job can't be posted as one", () => {
     expect(JOB_TYPES.map((t) => t.value)).not.toContain("PHONE");
     const v = validateJob({ type: "PHONE" });
-    expect(!v.ok && v.errors.type).toBe("Pick petition or canvass.");
+    expect(!v.ok && v.errors.type).toBe(PHONE_BANKING_NOT_YET);
   });
 
   it("a recruiter's applicant table shows no door or signature columns for it", () => {

@@ -18,6 +18,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Validated } from "@/lib/experience";
 import { hasLaunchFields, launchBlocker, launchToForm, readLaunch, validateLaunch, type JobLaunch } from "@/lib/job-launch";
+import { PHONE_FIELDS, phoneToForm, readPhone, validatePhone, type PhoneSetup } from "@/lib/job-phone";
 import { hasToolsFields, readTools, toolsToForm, validateTools, type JobTools } from "@/lib/job-tools";
 import {
   boundaryText,
@@ -84,6 +85,17 @@ export function volunteeringLive(): boolean {
   return v === "" || v === "1" || v === "on" || v === "true";
 }
 export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available right now.";
+/**
+ * Whether phone banking is switched on (docs/product/PHONE_BANKING.md). Off until its last slice: while off, the
+ * server refuses to save a phone job and to publish one, whatever is posted, no form or filter offers it, and the
+ * database refuses one too ("Job_activity_live"). Tests and a local dev server switch it on with
+ * TURFCUT_PHONE_BANKING=1, which a production build ignores.
+ */
+const PHONE_BANKING_LIVE = false;
+export const phoneBankingLive = (): boolean => PHONE_BANKING_LIVE || (process.env.NODE_ENV !== "production" && process.env.TURFCUT_PHONE_BANKING === "1");
+export const PHONE_BANKING_NOT_YET = "Phone banking isn't available yet.";
+/** The job types the builder and the feed offer: phone banking only once it is switched on. */
+export const offeredJobTypes = (phoneBanking: boolean): readonly { value: JobType; label: string }[] => (phoneBanking ? [...JOB_TYPES, { value: "PHONE", label: "Phone banking" }] : JOB_TYPES);
 /** A volunteer job: unpaid by its nature, so no rate, no pay line, no earnings (docs/product/VOLUNTEERS.md). */
 export const isVolunteer = (method: string | null | undefined): method is "VOLUNTEER" => method === "VOLUNTEER";
 export type HiringMode = (typeof HIRING_MODES)[number]["value"];
@@ -139,6 +151,8 @@ export interface JobInput {
   tools: JobTools | null;
   /** The organization provides training and badges on this job (PR #187). */
   providesTraining: boolean;
+  /** A phone job's place of work and calling hours (lib/job-phone); null on any other job. */
+  phone: PhoneSetup | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -193,8 +207,8 @@ export function validateJob(raw: Record<string, unknown>): Validated<JobInput> {
  * The builder's own check in the browser, which can't read the server's volunteer switch (volunteeringLive): the page
  * hands it over. For the browser only; the server always calls validateJob, so no request can turn the switch on.
  */
-export function validateJobInBrowser(raw: Record<string, unknown>, volunteeringSwitch: boolean): Validated<JobInput> {
-  const { errors, value } = parseJob(raw, { volunteering: volunteeringSwitch });
+export function validateJobInBrowser(raw: Record<string, unknown>, volunteeringSwitch: boolean, phoneBankingSwitch = false): Validated<JobInput> {
+  const { errors, value } = parseJob(raw, { volunteering: volunteeringSwitch, phoneBanking: phoneBankingSwitch });
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 }
 
@@ -205,14 +219,20 @@ export function validateJobInBrowser(raw: Record<string, unknown>, volunteeringS
  * is never saved as a draft), and the builder says so. Nothing here
  * publishes: the publish gate judges the stored draft as before.
  */
-export type DraftInput = Pick<JobInput, "type" | "title" | "jurisdictionId"> & Partial<Omit<JobInput, "type" | "title" | "jurisdictionId">>;
+export type DraftInput = Pick<JobInput, "type" | "title" | "jurisdictionId"> &
+  Partial<Omit<JobInput, "type" | "title" | "jurisdictionId">> & {
+    /** A phone draft's place of work, chosen with its type (the database needs one on every phone job). */
+    workMode?: PhoneSetup["mode"];
+  };
 
 export function validateDraft(raw: Record<string, unknown>): { ok: true; draft: DraftInput; dropped: string[] } | { ok: false; errors: Record<string, string> } {
   const { errors, value } = parseJob(raw);
-  const must = ["title", "type", "jurisdictionId"].filter((k) => errors[k]);
+  // A phone job's place of work is chosen with its type, in the same step: the row can't be stored without one.
+  const must = ["title", "type", "jurisdictionId", ...(text(raw, "type") === "PHONE" ? ["workMode"] : [])].filter((k) => errors[k]);
   if (must.length) return { ok: false, errors: Object.fromEntries(must.map((k) => [k, errors[k]])) };
   const clean = (...keys: string[]) => keys.every((k) => !errors[k]);
   const draft: DraftInput = { type: value.type, title: value.title, jurisdictionId: value.jurisdictionId };
+  if (value.type === "PHONE") draft.workMode = text(raw, "workMode") as PhoneSetup["mode"];
   if (clean("description")) draft.description = value.description;
   // Pairs are kept together: a start moved past the stored end would otherwise be saved on its own.
   if (clean("startsAt", "endsAt")) {
@@ -245,7 +265,15 @@ export function validateDraft(raw: Record<string, unknown>): { ok: true; draft: 
   if (clean("measureIds")) draft.measureIds = value.measureIds;
   if (clean("cancellationNoticeHours")) draft.cancellationNoticeHours = value.cancellationNoticeHours;
   const launchKeys = Object.keys(errors).filter((k) => k === "launchMode" || k === "points" || k.startsWith("point_"));
-  if (launchKeys.length === 0) draft.launch = value.launch;
+  if (value.type !== "PHONE") {
+    if (launchKeys.length === 0) draft.launch = value.launch;
+    draft.phone = null;
+  } else if (clean(...PHONE_FIELDS)) {
+    // Kept whole or not at all (calling hours without their time zone say nothing), and the launch with it: the
+    // phone setup lives in the launch, so writing one without the other would drop the stored setup.
+    draft.launch = value.launch;
+    draft.phone = value.phone;
+  }
   if (clean("canvassApp", "toolList", "toolNotes")) draft.tools = value.tools;
   return { ok: true, draft, dropped: Object.keys(errors) };
 }
@@ -256,7 +284,7 @@ export function validateDraft(raw: Record<string, unknown>): { ok: true; draft: 
  * is only ever used through validateJob (all or nothing) or validateDraft
  * (which leaves such fields out).
  */
-function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean } = {}): { errors: Record<string, string>; value: JobInput } {
+function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean; phoneBanking?: boolean } = {}): { errors: Record<string, string>; value: JobInput } {
   const errors: Record<string, string> = {};
   const need = (k: string, label: string, max: number) => {
     const v = text(raw, k);
@@ -266,7 +294,9 @@ function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean }
   };
 
   const type = text(raw, "type");
-  if (!values(JOB_TYPES).includes(type)) errors.type = "Pick petition or canvass.";
+  const phoneBanking = opts.phoneBanking ?? phoneBankingLive();
+  if (type === "PHONE" && !phoneBanking) errors.type = PHONE_BANKING_NOT_YET;
+  else if (!values(offeredJobTypes(phoneBanking)).includes(type)) errors.type = phoneBanking ? "Pick petition, canvass or phone banking." : "Pick petition or canvass.";
   const title = need("title", "Title", 120);
   const description = text(raw, "description") || null;
   if (description && description.length > 2000) errors.description = "Keep the description under 2,000 characters.";
@@ -368,8 +398,12 @@ function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean }
   if (!/^\d+$/.test(noticeStr) || cancellationNoticeHours > 168) errors.cancellationNoticeHours = "Enter 0–168 hours.";
 
   // How the day starts (C4.2) and the canvassing app (C4.4); their errors keep their own keys.
-  const launch = validateLaunch(raw);
+  // A phone job starts itself (no staging points, never a location check); its place and hours are its own fields.
+  const isPhone = type === "PHONE";
+  const launch: ReturnType<typeof validateLaunch> = isPhone ? { ok: true, value: { mode: "SELF", points: [] } } : validateLaunch(raw);
   if (!launch.ok) Object.assign(errors, launch.errors);
+  const phone = isPhone ? validatePhone(raw) : null;
+  if (phone && !phone.ok) Object.assign(errors, phone.errors);
   const tools = validateTools(raw);
   if (!tools.ok) Object.assign(errors, tools.errors);
 
@@ -407,9 +441,10 @@ function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean }
       supportContacts,
       measureIds,
       cancellationNoticeHours,
-      launch: hasLaunchFields(raw) && launch.ok ? launch.value : null,
+      launch: launch.ok && (isPhone || hasLaunchFields(raw)) ? launch.value : null,
       tools: hasToolsFields(raw) && tools.ok ? tools.value : null,
       providesTraining: checked(raw.providesTraining),
+      phone: phone?.ok ? phone.value : null,
     },
   };
 }
@@ -709,6 +744,11 @@ export function publishBlockerList(f: PublishFacts, now: Date = new Date()): Pub
       if (l) job(l, city ? "jurisdictionId" : "city");
     }
   }
+  if (f.job.type === "PHONE") {
+    // Refused by the database too until phone banking's last slice ("Job_activity_live", prisma/p3-sectors.sql).
+    if (!phoneBankingLive()) job(PHONE_BANKING_NOT_YET, "type");
+    else if (!readPhone(f.job.launch)) job("Say where the calls are made and the calling hours.", "workMode");
+  }
   if (isVolunteer(f.job.compensationMethod)) {
     if (!volunteeringLive()) job(VOLUNTEERING_NOT_YET, "compensationMethod");
     // Unpaid by its nature, and door canvassing only (the database refuses both too: prisma/v1-volunteers.sql).
@@ -931,8 +971,8 @@ export function exclusionReasons(
 // ---------------------------------------------------------------------------
 
 /** Display field activity and campaign category using only disclosed information. */
-export function jobDiscoveryLabel(type: JobType, disclosure: unknown): string {
-  return discoveryLabelFor(type, readDisclosure(disclosure)?.campaignType);
+export function jobDiscoveryLabel(type: JobType, disclosure: unknown, workMode?: string | null): string {
+  return discoveryLabelFor(type, readDisclosure(disclosure)?.campaignType, workMode);
 }
 
 /**
@@ -942,8 +982,10 @@ export function jobDiscoveryLabel(type: JobType, disclosure: unknown): string {
  * pair keeps its own accurate name, and an unknown or missing category is
  * shown neutrally, never guessed.
  */
-export function discoveryLabelFor(type: JobType, category: string | null | undefined): string {
+export function discoveryLabelFor(type: JobType, category: string | null | undefined, workMode?: string | null): string {
   if (type === "PETITION") return "Petition circulation";
+  // Remote and office phone banking are told apart wherever the job is named (docs/product/PHONE_BANKING.md).
+  if (type === "PHONE") return workMode === "REMOTE" ? "Phone banking · Work from home" : workMode === "ONSITE" ? "Phone banking · Office" : "Phone banking";
   if (category === "candidate") return "Candidate campaign canvassing";
   if (category === "ballot_measure") return "Ballot initiative canvassing";
   if (category === "nonpartisan_civic") return "Nonpartisan civic canvassing";
@@ -988,6 +1030,7 @@ export function jobToForm(job: {
   launch?: unknown;
   tools?: unknown;
   providesTraining?: boolean;
+  workMode?: string;
 }): Record<string, unknown> {
   const geo = obj(job.geography);
   const req = readRequirements(job.requirements);
@@ -1026,6 +1069,8 @@ export function jobToForm(job: {
     // A job that says nothing about its launch gives the builder no launch fields: an API edit round-trips, and the
     // builder (whose radio always picks a mode) makes the choice explicit on its next save.
     ...(job.launch == null ? {} : launchToForm(readLaunch(job.launch))),
+    // A phone draft saved before its hours were complete still has the place of work it was given.
+    ...(job.type === "PHONE" ? (readPhone(job.launch) ? phoneToForm(readPhone(job.launch)) : job.workMode === "REMOTE" || job.workMode === "ONSITE" ? { workMode: job.workMode } : {}) : {}),
     ...(job.tools == null ? {} : toolsToForm(readTools(job.tools))),
   };
 }
@@ -1041,6 +1086,8 @@ export interface FeedFilters {
   q?: string;
   /** Volunteer opportunities only, or paid jobs only (docs/product/VOLUNTEERS.md, slice 2). */
   pay?: "volunteer" | "paid";
+  /** Phone banking from home or at an office (with type PHONE only; docs/product/PHONE_BANKING.md). */
+  mode?: "REMOTE" | "ONSITE";
 }
 
 /** The longest search the feed accepts; longer is cut, never refused. */
@@ -1050,7 +1097,9 @@ export const FEED_QUERY_MAX = 80;
 export function parseFeedFilters(p: URLSearchParams, now = new Date()): FeedFilters {
   const f: FeedFilters = {};
   const type = p.get("type");
-  if (type && values(JOB_TYPES).includes(type)) f.type = type as JobType;
+  if (type && values(offeredJobTypes(phoneBankingLive())).includes(type)) f.type = type as JobType;
+  const mode = p.get("mode");
+  if (f.type === "PHONE" && (mode === "REMOTE" || mode === "ONSITE")) f.mode = mode;
   const campaign = p.get("campaign");
   if (campaign && values(FIT_CAMPAIGN_TYPES).includes(campaign)) f.campaign = campaign as CampaignType;
   const rate = p.get("minRate");

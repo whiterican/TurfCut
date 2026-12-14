@@ -20,14 +20,19 @@ import { loadLatestPreference } from "@/lib/political-fit-data";
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 
-/** Sector, activity and place of work for a job of this counting type: the two live activities, both political and in the field. */
-const taxonomyFor = (type: JobInput["type"]) => ({ sector: "POLITICAL" as const, activity: activityForType(type), workMode: "FIELD" as const });
+/**
+ * Sector, activity and place of work for a job of this counting type. Political, like every live job; in the field,
+ * except a phone job, which is remote or on site as the organization chose (lib/job-phone).
+ */
+const taxonomyFor = (type: JobInput["type"], phoneMode?: "REMOTE" | "ONSITE") => ({ sector: "POLITICAL" as const, activity: activityForType(type), workMode: type === "PHONE" && phoneMode ? phoneMode : ("FIELD" as const) });
+/** A phone job's launch carries its place and calling hours under `phone`. */
+const launchWithPhone = (launch: unknown, phone: JobInput["phone"] | undefined) => (phone ? { ...(launch as object), phone } : launch);
 
 function jobData(input: JobInput) {
   return {
     type: input.type,
     // What the work is, kept in step with how it is counted (lib/job-taxonomy; the database checks the pair). Political field work is all that is live.
-    ...taxonomyFor(input.type),
+    ...taxonomyFor(input.type, input.phone?.mode),
     title: input.title,
     description: input.description,
     jurisdictionId: input.jurisdictionId,
@@ -44,7 +49,7 @@ function jobData(input: JobInput) {
     measureIds: input.measureIds,
     cancellationNoticeHours: input.cancellationNoticeHours,
     // Nothing said about the launch leaves it as stored (an API edit from before C4).
-    ...(input.launch ? { launch: json(input.launch) } : {}),
+    ...(input.launch ? { launch: json(launchWithPhone(input.launch, input.phone)) } : {}),
     ...(input.tools ? { tools: json(input.tools) } : {}),
     providesTraining: input.providesTraining,
   };
@@ -59,7 +64,7 @@ function draftData(d: DraftInput) {
   const geo = d.city !== undefined || d.state !== undefined ? { ...(d.city ? { city: d.city } : {}), ...(d.state ? { state: d.state } : {}) } : null;
   return {
     type: d.type,
-    ...taxonomyFor(d.type),
+    ...taxonomyFor(d.type, d.phone?.mode ?? d.workMode),
     title: d.title,
     jurisdictionId: d.jurisdictionId,
     ...(d.description !== undefined ? { description: d.description } : {}),
@@ -76,7 +81,7 @@ function draftData(d: DraftInput) {
     ...(d.supportContacts ? { supportContacts: json(d.supportContacts) } : {}),
     ...(d.measureIds ? { measureIds: d.measureIds } : {}),
     ...(d.cancellationNoticeHours !== undefined ? { cancellationNoticeHours: d.cancellationNoticeHours } : {}),
-    ...(d.launch ? { launch: json(d.launch) } : {}),
+    ...(d.launch ? { launch: json(launchWithPhone(d.launch, d.phone)) } : {}),
     ...(d.tools ? { tools: json(d.tools) } : {}),
     ...(d.providesTraining !== undefined ? { providesTraining: d.providesTraining } : {}),
   };
@@ -274,6 +279,7 @@ export async function loadFeed(workerId: string | null, f: FeedFilters = {}) {
         ...(f.q ? [{ OR: [{ title: { contains: f.q, mode: "insensitive" as const } }, { org: { name: { contains: f.q, mode: "insensitive" as const } } }] }] : []),
       ],
       ...(f.type ? { type: f.type } : {}),
+      ...(f.type === "PHONE" && f.mode ? { workMode: f.mode } : {}),
       // The category the campaign itself disclosed, read from the stored disclosure (never inferred).
       ...(f.campaign ? { campaignDisclosure: { path: ["campaignType"], equals: f.campaign } } : {}),
       // A minimum rate means paid work, so it doesn't apply to volunteer jobs (no rate): with the volunteer filter on it is ignored, not an empty feed.

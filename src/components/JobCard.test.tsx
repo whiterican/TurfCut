@@ -34,3 +34,27 @@ describe("JobCard on volunteer work (VOLUNTEERS.md, slice 4)", () => {
     expect(t).toContain("Pay disputes: ops@example.org");
   });
 });
+
+describe("JobCard on a phone job (PHONE_BANKING.md, slice 2)", () => {
+  const phone = { mode: "REMOTE", timeZone: "America/Chicago", callFrom: "10:00", callUntil: "20:00", equipment: "A phone and a headset", officeAddress: null, checkIn: null };
+
+  it("says where the calls are made and when, in place of how a field day starts", () => {
+    const t = text({ type: "PHONE", launch: { mode: "SELF", points: [], phone } });
+    expect(t).toContain("Remote / work from home: no location check, ever");
+    expect(t).toContain("10 a.m.–8 p.m. Central");
+    expect(t).toContain("between 8 a.m. and 9 p.m., in the time zone of the person called");
+    expect(t).toContain("A phone and a headset");
+    expect(t).not.toMatch(/How each day starts|staging point|Self-launch/);
+  });
+
+  it("an office job names the office and how to check in", () => {
+    const t = text({ type: "PHONE", launch: { mode: "SELF", points: [], phone: { ...phone, mode: "ONSITE", equipment: null, officeAddress: "1600 Broadway, Denver", checkIn: "Ask for Sam" } } });
+    expect(t).toContain("Office / on site: 1600 Broadway, Denver");
+    expect(t).toContain("Ask for Sam");
+    expect(t).not.toContain("What you need");
+  });
+
+  it("a field job is unchanged", () => {
+    expect(text()).toContain("How each day starts");
+  });
+});

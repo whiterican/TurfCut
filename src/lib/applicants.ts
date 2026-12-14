@@ -13,7 +13,7 @@
  */
 import { DAYS, isEmptyAvailability, type Availability } from "@/lib/availability";
 import { expiryState, type CredentialKind, type OrgCredentialView } from "@/lib/credentials";
-import { RELATIONSHIP_STATUSES, type EngagementStatus } from "@/lib/engagements";
+import { offerLapsed, RELATIONSHIP_STATUSES, type EngagementStatus } from "@/lib/engagements";
 import { readRequirements, type JobRequirements } from "@/lib/jobs";
 import type { AverageKey, SharedMetric, SharedScorecard } from "@/lib/shared-scorecard";
 import { METRIC_GROUP } from "@/lib/sharing";
@@ -296,8 +296,8 @@ export function applicantCells(a: ApplicantFacts, job: ApplicantJob, cols: Appli
 // ---------------------------------------------------------------------------
 
 export interface ApplicantFilters {
-  /** "all" (the default): every stage; "open": waiting on someone (applied, offered). */
-  stage: "open" | "all";
+  /** "all" includes history; "open", "applied" and "offered" are actionable queues. */
+  stage: "open" | "all" | "applied" | "offered";
   /** Free on at least one of the job's days. */
   free: boolean;
   /** Holds every required credential, current. */
@@ -308,8 +308,9 @@ export interface ApplicantFilters {
 
 export function parseFilters(p: URLSearchParams): ApplicantFilters {
   const since = p.get("since");
+  const stage = p.get("stage");
   return {
-    stage: p.get("stage") === "open" ? "open" : "all",
+    stage: stage === "open" || stage === "applied" || stage === "offered" ? stage : "all",
     free: p.get("free") === "1",
     credentials: p.get("creds") === "1",
     since: since && /^\d{4}-\d{2}-\d{2}$/.test(since) && !Number.isNaN(Date.parse(since)) ? since : null,
@@ -324,8 +325,11 @@ export const filtersActive = (f: ApplicantFilters) => f.stage !== "all" || f.fre
  * filter looks at always stays (shown as "not shared"): a filter narrows
  * what was shared, it never penalizes not sharing.
  */
-export function keepApplicant(a: ApplicantFacts, job: ApplicantJob, f: ApplicantFilters, today: string): boolean {
-  if (f.stage === "open" && a.status !== "APPLIED" && a.status !== "OFFERED") return false;
+export function keepApplicant(a: ApplicantFacts & { offerExpiresAt?: Date | null }, job: ApplicantJob, f: ApplicantFilters, today: string, now = new Date()): boolean {
+  const pendingOffer = a.status === "OFFERED" && !offerLapsed(a.status, a.offerExpiresAt ?? null, now);
+  if (f.stage === "applied" && a.status !== "APPLIED") return false;
+  if (f.stage === "offered" && !pendingOffer) return false;
+  if (f.stage === "open" && a.status !== "APPLIED" && !pendingOffer) return false;
   if (f.since && a.appliedAt.toISOString().slice(0, 10) < f.since) return false;
   // Free: drops only someone whose shared availability has no free remaining day ("Not set" stays: it says nothing).
   if (f.free && a.availability !== "withheld" && !isEmptyAvailability(a.availability) && job.startsAt && job.endsAt) {

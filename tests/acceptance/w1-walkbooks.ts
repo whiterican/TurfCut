@@ -218,6 +218,13 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("deleting again is a no-op that says so", await purgeOwnImport(owner, importId).then((r) => r.ok && r.already && r.addresses === 0));
   const cutPurged = await cutWalkbooks(owner, job.id, importId, "2");
   check("a deleted file can't be cut again; the reason says to import it again", !cutPurged.ok && /deleted/.test(cutPurged.reason), cutPurged);
+  {
+    const holderOf = () => p.walkbookAssignment.findFirst({ where: { walkbookId: book2 }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } }).then((a) => a?.engagementId ?? null);
+    const held = await holderOf();
+    const to = held === e0 ? e1 : e0;
+    const refused = await assignWalkbook(owner, book2, to);
+    check("a book whose addresses were deleted can't be handed on to anyone; its holder stays", !refused.ok && /deleted/.test(refused.reason) && (await holderOf()) === held, refused);
+  }
   check("the job page lists the file as deleted, with nothing left to cut", (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === importId)?.purgedAt !== null && (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === importId)?.unassigned === 0);
   {
     const after = (await loadJobWalkbooks(ORG, job.id))!;
@@ -335,9 +342,16 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
 
   // --- Hand out: unheld books, one each, to hired workers holding none, in the order they joined ---
   // Two free hired workers: the cancelled one is hired again and gives back the book they held, and the applicant is hired.
-  await assignWalkbook(owner, book1, "");
+  check("a book of a deleted file can still be taken back", (await assignWalkbook(owner, book1, "")).ok);
   await p.engagement.update({ where: { id: e0 }, data: { status: "ACTIVE" } });
   await p.engagement.update({ where: { id: notHired.id }, data: { status: "ACTIVE" } });
+  {
+    // Unheld, and the worker holds nothing: only the deleted addresses stop it.
+    const gone = await assignWalkbook(owner, book1, notHired.id);
+    const goneBulk = await assignWalkbook(owner, book1, notHired.id, new Date(), { onlyIfFree: true });
+    const book1Now = (await loadJobWalkbooks(ORG, job.id))!.books.find((bk) => bk.id === book1);
+    check("…but not handed out again: refused one at a time, skipped by the bulk hand-out", !gone.ok && /deleted/.test(gone.reason) && goneBulk.ok && goneBulk.skipped === true && !goneBulk.changed && book1Now?.addressesGone === true && book1Now.holder === null, { gone, goneBulk });
+  }
   const beforeRest = (await loadJobWalkbooks(ORG, job.id, { unplaced: true }))!;
   const listed = beforeRest.imports.flatMap((i) => i.firstWithoutPoint);
   check("staff are shown rows without a map point: a row number and the address, never an Arizona row, and only when asked", listed.length > 0 && listed.every((r) => r.rowNumber > 1 && r.line1 && r.state !== "AZ" && Object.keys(r).sort().join() === "city,line1,rowNumber,state,unit,zip") && (await loadJobWalkbooks(ORG, job.id))!.imports.every((i) => i.firstWithoutPoint.length === 0), listed.slice(0, 2));
@@ -361,7 +375,10 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("pressing it again with nobody free changes nothing", restAgain.ok && restAgain.given === 0 && restAgain.skipped === 0);
   // What another staff member did since the plan was drawn is left alone.
   const heldByE1 = afterRest.books.find((bk) => bk.holder?.engagementId === e1)!;
-  const stillFree = afterRest.books.find((bk) => !bk.holder)!;
+  // A free book that can be walked (every one was just handed out, and a deleted file's books are refused before any
+  // other rule is looked at): the newly hired worker's goes back, so only the rule under test can stop each try.
+  const stillFree = afterRest.books.find((bk) => bk.holder?.engagementId === notHired.id)!;
+  await assignWalkbook(owner, stillFree.id, "");
   const steal = await assignWalkbook(owner, heldByE1.id, e0, new Date(), { onlyIfFree: true });
   const second = await assignWalkbook(owner, stillFree.id, e0, new Date(), { onlyIfFree: true });
   const afterRace = (await loadJobWalkbooks(ORG, job.id))!;

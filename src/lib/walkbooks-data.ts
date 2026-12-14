@@ -367,8 +367,10 @@ export async function assignWalkbook(
   if (engagementId && !UUID_RE.test(engagementId)) return { ok: false, reason: "Pick a worker hired on this job." };
   return db().$transaction(async (tx) => {
     await lock(tx, `walkbook:${walkbookId}`);
-    const wb = await tx.walkbook.findFirst({ where: { id: walkbookId, job: { orgId: actor.orgId } }, include: { job: { include: { jurisdiction: true } } } });
+    const wb = await tx.walkbook.findFirst({ where: { id: walkbookId, job: { orgId: actor.orgId } }, include: { job: { include: { jurisdiction: true } }, import: { select: { purgedAt: true } } } });
     if (!wb) return { ok: false as const, reason: "Walkbook not found." };
+    // A book whose addresses were deleted (its file's 30 days, or the file deleted by hand) has nothing to walk either.
+    if (engagementId && wb.import.purgedAt) return opts.onlyIfFree ? { ok: true as const, jobId: wb.jobId, changed: false, skipped: true } : { ok: false as const, reason: "This walkbook's addresses were deleted: there is nothing to walk." };
     const current = await tx.walkbookAssignment.findFirst({ where: { walkbookId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true, createdAt: true } });
     // A book whose stops were joined onto another has nothing to walk: it is handed to nobody.
     if (engagementId && !(await tx.walkbookStop.findFirst({ where: { walkbookId }, select: { id: true } }))) return opts.onlyIfFree ? { ok: true as const, jobId: wb.jobId, changed: false, skipped: true } : { ok: false as const, reason: "This walkbook has no stops: they were joined onto another one." };

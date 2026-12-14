@@ -63,6 +63,8 @@ export const LIMITS = {
   census: { max: 20, windowMs: 60_000 },
   /** Requests to place a file's addresses on the map per organization per hour (each sends up to 1,000 addresses to the Census geocoder). */
   "census-geocode": { max: 40, windowMs: 60 * 60_000 },
+  /** Previews of a walkbook cut per person per minute: each reads a file's doors under the cut's (shared) locks. A person presses Preview a few times a minute. */
+  "walkbook-preview": { max: 20, windowMs: 60_000 },
   /** Address files per organization per day (W1): each is up to 2 MB read and stored. */
   "address-file": { max: 40, windowMs: 24 * 60 * 60_000 },
 } as const satisfies Record<string, Limit>;

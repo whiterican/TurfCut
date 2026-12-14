@@ -75,7 +75,7 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
       : null,
     parts.hiring
       ? // Only jobs that can still accept: the job page refuses on paused (hiringOpenWhere, as the feed), closed or ended ones.
-        db().engagement.findMany({ where: { status: "APPLIED", job: { orgId, ...live, AND: [hiringOpenWhere(now)] } }, select: { jobId: true, createdAt: true, job: { select: { title: true } } } })
+        db().engagement.findMany({ where: { status: "APPLIED", job: { orgId, ...live, AND: [hiringOpenWhere(now)] } }, select: { jobId: true, createdAt: true, job: { select: { title: true, compensationMethod: true } } } })
       : null,
     parts.week
       ? db().shift.findMany({
@@ -116,7 +116,7 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
     for (const r of ops.awaitingReview) needs.push({ key: `review-${r.shift.id}`, title: `Review ${r.shift.engagement.worker.displayName}'s shift`, sub: jobSub(r.shift.engagement.job), tag: "Review", state: "pending", href: `/shifts/${r.shift.id}`, action: "Review shift", when: r.state.checkedOutAt ? { label: "Checked out", at: r.state.checkedOutAt } : undefined, rank: URGENCY.review });
   }
   if (parts.hiring && apps && jobs) {
-    for (const g of applicationsByJob(apps.map((a) => ({ jobId: a.jobId, title: a.job.title, appliedAt: a.createdAt })))) {
+    for (const g of applicationsByJob(apps.map((a) => ({ jobId: a.jobId, title: jobSub(a.job), appliedAt: a.createdAt })))) {
       needs.push({ key: `apps-${g.jobId}`, title: `${plural(g.count, "application")} waiting`, sub: g.title, tag: "Applied", state: "pending", href: `/hiring/${g.jobId}/applicants`, action: "See applicants", when: { label: "Oldest", at: g.oldest }, rank: URGENCY.applications, count: g.count });
     }
     // A paused job can't take anyone, so its open seats aren't something to act on; its hires and shifts stay on the Desk.

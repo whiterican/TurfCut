@@ -11,7 +11,10 @@ import { LOCALITY_MAX, NOTES_MAX, type JurisdictionRules } from "@/lib/jurisdict
 const initial: ActionState = { ok: false, message: "" };
 
 /** Propose a version of a place's rules (M10.3): prefilled from the version it starts from, or blank for a new place. */
-export function JurisdictionVersionForm({ defaults, fromLabel }: { defaults: { state: string; locality: string; rules: JurisdictionRules }; fromLabel: string | null }) {
+export function JurisdictionVersionForm({ defaults, fromLabel, volunteering }: { defaults: { state: string; locality: string; rules: JurisdictionRules }; fromLabel: string | null; /** The server's volunteer switch (lib/jobs volunteeringLive); the server checks it again on save. */ volunteering: boolean }) {
+  // Shown while volunteering is on, and whenever the version this copies already lists it, so a new version never
+  // drops it silently (while stopped, the server then refuses the save and says why).
+  const showVolunteer = volunteering || defaults.rules.compensationAllowed.includes("VOLUNTEER");
   const [state, action, pending] = useActionState(proposeVersion, initial);
   const checks: Array<[keyof Pick<JurisdictionRules, "workerRegistrationRequired" | "badgeRequired" | "affidavitRequired">, string, string]> = [
     ["workerRegistrationRequired", "Circulator registration", "Petition jobs here require circulators to be registered."],
@@ -49,9 +52,8 @@ export function JurisdictionVersionForm({ defaults, fromLabel }: { defaults: { s
       <div className="card space-y-4">
         <p className="eyebrow eyebrow-quiet">Pay methods jobs may use</p>
         <div className="space-y-2">
-          {/* The methods that pay. "Volunteer (unpaid)" is added here last, by the slice that finishes the volunteer
-              work (docs/product/VOLUNTEERS.md): ticking it is what switches volunteering on in a place, and nothing
-              half-built must be switchable. */}
+          {/* The methods that pay, then "Volunteer (unpaid)": ticking it is what switches volunteering on in a place
+              (docs/product/VOLUNTEERS.md). */}
           {PAID_METHODS.map((m) => (
             <label key={m.value} className="flex items-start gap-3">
               <input type="checkbox" name="methods" value={m.value} defaultChecked={defaults.rules.compensationAllowed.includes(m.value)} className="mt-1" />
@@ -62,6 +64,15 @@ export function JurisdictionVersionForm({ defaults, fromLabel }: { defaults: { s
               </span>
             </label>
           ))}
+          {showVolunteer && (
+            <label className="flex items-start gap-3">
+              <input type="checkbox" name="methods" value="VOLUNTEER" defaultChecked={defaults.rules.compensationAllowed.includes("VOLUNTEER")} className="mt-1" />
+              <span>
+                <span className="block text-sm font-semibold text-fg">Volunteer (unpaid)</span>
+                <span className="block text-xs text-muted">Door canvassing only, with no pay. Tick this only once counsel has said what volunteer canvassing needs in this state (registration, badges, disclaimers), and note their word below.</span>
+              </span>
+            </label>
+          )}
         </div>
       </div>
 

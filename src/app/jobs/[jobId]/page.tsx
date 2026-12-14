@@ -337,7 +337,7 @@ async function WorkerPanel({
               {!closed && !inviteExpired && !paused.length && !paidHere && <ActionButton action={acceptInvitation} fields={fields} label="Accept invitation" />}
               <ActionButton action={declineAsWorker} fields={fields} label="Decline" pendingLabel="Declining…" variant="btn-ghost" confirm={{ text: `Decline this invitation? ${final}`, label: "Yes, decline" }} />
             </div>
-            <WillSee sharing={(await loadSharing(workerId)).choices} approved={job.org.approved} invited kept={engagement.applicationSnapshot != null} />
+            <WillSee sharing={(await loadSharing(workerId)).choices} approved={job.org.approved} invited kept={engagement.applicationSnapshot != null} volunteer={isVolunteer(job.compensationMethod)} />
           </>
         )}
         {engagement.status === "OFFERED" && (
@@ -428,7 +428,7 @@ async function WorkerPanel({
       ) : (
         <p className="text-muted-sm">This job hires by invitation only.</p>
       )}
-      <WillSee sharing={sharing.choices} approved={job.org.approved} join={joinText(modes, isVolunteer(job.compensationMethod))} />
+      <WillSee sharing={sharing.choices} approved={job.org.approved} join={joinText(modes, isVolunteer(job.compensationMethod))} volunteer={isVolunteer(job.compensationMethod)} />
     </section>
     <section className="section">
       <h2 className="section-title">Why it fits</h2>
@@ -478,6 +478,7 @@ function WillSee({
   invited = false,
   kept = false,
   join = "apply or claim a spot",
+  volunteer = false,
 }: {
   sharing: SharingChoices;
   approved: boolean;
@@ -485,6 +486,8 @@ function WillSee({
   kept?: boolean;
   /** What the worker can do here ("apply", "claim a spot", both), or null for an invitation-only job. */
   join?: string | null;
+  /** A volunteer job: signing up never shares political-fit answers (orgHasFitRelationship), and it runs the shifts. */
+  volunteer?: boolean;
 }) {
   if (!approved) {
     // Its hiring pages still list your name (and any copy it already kept), so say exactly that.
@@ -510,7 +513,8 @@ function WillSee({
     <div className="space-y-1.5 text-sm">
       <p className="font-medium text-fg">This organization will see</p>
       <p className="text-muted">
-        Your name{seen.length ? `, your ${listText(seen)}` : ""}, and only the political-fit answers you chose to share.
+        Your name{seen.length ? `, your ${listText(seen)}` : ""}
+        {volunteer ? ", and none of your political-fit answers: signing up to volunteer never shares them. It sees the volunteer shifts it runs." : ", and only the political-fit answers you chose to share."}
         {hidden.length > 0 && ` Not your ${listText(hidden)}: it sees "Not shared" there.`}{" "}
         {invited
           ? kept && "It also kept a copy of what you shared when it invited you; accepting doesn't change that copy."

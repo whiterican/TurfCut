@@ -4,7 +4,7 @@ import { areaMembers } from "@/lib/access-data";
 import { recordAdminAction, staffLabel, type StaffActor } from "@/lib/admin-data";
 import { checkReason } from "@/lib/admin-reason";
 import { compensationProblem, jurisdictionLabel, jurisdictionProblems, type CompensationMethod } from "@/lib/jobs";
-import { readPlace, readRules, rulesProblems, type JurisdictionRules } from "@/lib/jurisdiction-rules";
+import { readPlace, readRules, rulesProblems, rulesShapeProblems, type JurisdictionRules } from "@/lib/jurisdiction-rules";
 
 type Tx = Prisma.TransactionClient;
 
@@ -240,6 +240,9 @@ export async function approveJurisdictionVersion(staff: StaffActor, id: string, 
     const standing = versionStanding(j);
     if (standing === "superseded") return { ok: false, message: "This version was superseded. Propose a new version instead." };
     if (standing === "retired") return { ok: false, message: "This proposal was retired. Propose a new version instead." };
+    // Re-checked here, not only when saved: a version saved before a rule tightened must not become current.
+    const bad = rulesShapeProblems(readRules(j.rules));
+    if (bad.length) return { ok: false, message: `${bad.join(" ")} Propose a new version with fixed rules.` };
     const previous = j.isCurrent ? null : await tx.jurisdictionProfile.findFirst({ where: { state: j.state, locality: j.locality, isCurrent: true }, select: { id: true, version: true } });
     if (previous && previous.version > j.version) return { ok: false, message: `Version ${previous.version} is newer than this proposal. Retire this one, or propose again from the current rules.` };
     await tx.jurisdictionProfile.update({ where: { id }, data: { approved: true, approvedAt: now, approvedById: staff.userId, approvalExpiresAt: input.approvalExpiresAt, isCurrent: true } });

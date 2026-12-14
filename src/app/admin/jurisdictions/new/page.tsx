@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/staff-session";
 import { db } from "@/lib/db";
-import { jurisdictionLabel, UUID_RE } from "@/lib/jobs";
+import { jurisdictionLabel, UUID_RE, volunteeringLive } from "@/lib/jobs";
 import { readRules } from "@/lib/jurisdiction-rules";
 import { JurisdictionVersionForm } from "@/components/admin/JurisdictionVersionForm";
 
@@ -18,7 +18,7 @@ export default async function NewJurisdictionVersionPage({ searchParams }: { sea
         <h2 className="page-title">{source ? "Propose a new version" : "A new place"}</h2>
         <p className="text-muted-sm">Nothing changes for any job until the version is approved.</p>
       </header>
-      <JurisdictionVersionForm defaults={defaults} fromLabel={source ? jurisdictionLabel(source) : null} />
+      <JurisdictionVersionForm defaults={defaults} fromLabel={source ? jurisdictionLabel(source) : null} volunteering={volunteeringLive()} />
     </>
   );
 }

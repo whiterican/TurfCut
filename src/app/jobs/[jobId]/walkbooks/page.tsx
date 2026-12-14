@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, Printer } from "lucide-react";
 import { requireArea } from "@/lib/employer-session";
 import { canUse } from "@/lib/access";
 import { UUID_RE } from "@/lib/jobs";
 import { loadJobWalkbooks, purgeExpiredForOrg } from "@/lib/walkbooks-data";
-import { ReadingPage } from "@/components/layout/Page";
+import { WorkspacePage } from "@/components/layout/Page";
 import { Masthead } from "@/components/Masthead";
 import { ActionButton } from "@/components/ActionButton";
 import { LocalTime } from "@/components/LocalTime";
@@ -57,24 +57,27 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const plan = canEdit ? handOutPlan(books, hired) : [];
   // Books stuck with someone who is no longer hired: nobody can work them until they come back.
   const stuck = canEdit ? stranded(books) : [];
+  // Match the files the cut form actually offers. Files that are exhausted, expired or deleted have no doors left.
+  const canCut = imports.some((i) => i.unassigned > 0);
   const importLabel = (i: (typeof imports)[number]) => `${i.fileName} (${i.recordSource})`;
 
   return (
-    <ReadingPage
-      org
+    <WorkspacePage
+      gap={4}
       head={
         <Masthead eyebrow={job.title} title="Walkbooks">
-          <Link transitionTypes={["nav-back"]} href={`/jobs/${job.id}`} className="btn-ghost">
+          <Link transitionTypes={["nav-back"]} href={`/jobs/${job.id}`} className="btn-ghost max-sm:px-2">
             <ChevronLeft aria-hidden className="size-4 shrink-0" />
             Job
           </Link>
           {books.length > 0 && (
-            <Link href={`/jobs/${job.id}/walkbooks/console`} className="btn-secondary">
+            <Link href={`/jobs/${job.id}/walkbooks/console`} className="btn-secondary max-sm:px-3">
               Console
             </Link>
           )}
           {books.length > 0 && (
-            <Link href={`/jobs/${job.id}/walkbooks/print${page > 1 ? `?page=${page}` : ""}`} className="btn-ghost">
+            <Link href={`/jobs/${job.id}/walkbooks/print${page > 1 ? `?page=${page}` : ""}`} className="btn-ghost max-sm:px-2">
+              <Printer aria-hidden className="hidden size-4 min-[360px]:block" />
               Walk sheets
             </Link>
           )}
@@ -82,154 +85,176 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       }
     >
       <section className="section">
-        <h2 className="section-title">Walkbooks on this job</h2>
+        <h2 className="sr-only">Walkbooks on this job</h2>
         {books.length > 0 && (
-          <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+          <dl className="card !p-3 grid grid-cols-2 gap-y-2 text-center min-[365px]:grid-cols-4 min-[365px]:divide-x min-[365px]:divide-border">
             {[
               ["Walkbooks", books.length],
               ["Stops", stopTotal],
               ["Handed out", `${handedOut} of ${books.length}`],
               [job.type === "PETITION" ? "Signatures" : "Settled", job.type === "PETITION" ? signatures : `${stopTotal ? Math.round((settled / stopTotal) * 100) : 0}%`],
             ].map(([label, value]) => (
-              <div key={label} className="card !p-3 flex flex-col-reverse">
+              <div key={label} className="flex min-w-0 flex-col-reverse justify-end gap-0.5 [overflow-wrap:anywhere] sm:px-4 sm:py-1">
                 {/* The term first, as a list is read ("Walkbooks, 25"); shown below the figure. */}
                 <dt className="text-xs text-muted sm:text-sm">{label}</dt>
-                <dd className="text-xl font-bold tabular-nums text-fg sm:text-2xl">{typeof value === "number" ? value.toLocaleString("en-US") : value}</dd>
+                <dd className="text-lg font-bold tabular-nums text-fg sm:text-2xl">{typeof value === "number" ? value.toLocaleString("en-US") : value}</dd>
               </div>
             ))}
           </dl>
         )}
-        {data.bookPoints.length > 0 && (
-          <div className="space-y-1">
-            <TurfMap
-              pins={data.bookPoints.map((p, i) => ({ id: `b${i}`, lat: p.lat, lng: p.lng, color: bookColor(p.number), mark: String(p.number), markInk: BOOK_INK, label: `Book ${p.number}` }))}
-              className="h-72 sm:h-96"
-              label="Map of this job's walkbooks: each dot is a door, in its walkbook's colour"
-            />
-            {/* Said in words: these colours are walkbooks, not outcomes (those are the bars in the list below). */}
-            <p className="text-hint">A dot is a door, coloured and numbered by walkbook.{data.bookPointsThinned && " Large walkbooks show some of their doors."}</p>
-          </div>
-        )}
-        {stuck.length > 0 && (
-          <ActionButton
-            action={takeBackLeftAction}
-            fields={{ jobId: job.id }}
-            label={`Take back ${stuck.length >= HAND_OUT_AT_ONCE ? `the first ${HAND_OUT_AT_ONCE}` : stuck.length} from people who left`}
-            pendingLabel="Taking back…"
-            variant="btn-secondary"
-            confirm={{
-              text: takeBackWords(stuck.length),
-              label: "Take back",
-            }}
-          />
-        )}
-        {plan.length > 0 && (
-          <ActionButton
-            action={handOutRestAction}
-            fields={{ jobId: job.id }}
-            label={`Hand out ${plan.length} ${plan.length === 1 ? "walkbook" : "walkbooks"}`}
-            pendingLabel="Handing out…"
-            variant="btn-secondary"
-            confirm={{
-              text: handOutWords(plan),
-              label: "Hand them out",
-            }}
-          />
-        )}
-        {books.length === 0 ? (
+        {books.length === 0 && (
           <div className="empty-state">
             <p className="empty-state-title">No walkbooks yet</p>
-            <p className="empty-state-body">{canEdit ? "Import an address file below, then cut it into numbered walkbooks." : "Someone who runs the field can import an address file and cut walkbooks."}</p>
+            <p className="empty-state-body">
+              {!canEdit ? "Someone who runs the field can import an address file and cut walkbooks." : canCut ? "Choose an imported file, then preview the doors before you make walkbooks." : "Import an address file to start dividing doors into walkbooks."}
+            </p>
           </div>
-        ) : (
-          <>
-          {/* The key to the bars on each walkbook below. */}
-          <OutcomeLegend />
-          <ul className="space-y-3">
-            {shown.map((b) => {
-              const others = hired.filter((h) => h.engagementId !== b.holder?.engagementId);
-              return (
-                <li key={b.id} className="card space-y-3">
-                  <div className="flex items-start gap-3">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-2 text-base font-bold tabular-nums text-fg ring-1 ring-border" aria-hidden>
-                      {b.number}
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <Link href={`/jobs/${job.id}/walkbooks/${b.id}`} className="flex min-h-11 items-center font-bold text-fg underline-offset-2 hover:underline">
-                        {b.name}
-                      </Link>
-                      {/* The bar's own line says how many stops ("0 of 8 settled"). */}
-                      <ProgressBar progress={b.progress} />
-                      <p className={`text-sm font-semibold ${b.holder ? (b.holder.stillHired ? "text-success-msg" : "text-danger-msg") : "text-muted"}`}>
-                        {b.holder ? (
-                          <>
-                            With {b.holder.name}
-                            {!b.holder.stillHired && " · no longer hired: take it back or hand it on"}
-                          </>
-                        ) : (
-                          "Not handed out"
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                  {canEdit && (
-                    <div className="flex flex-wrap items-start gap-4">
-                      {/* Stays mounted once the only hired worker holds it, so the hand-over still says it worked. */}
-                      {hired.length > 0 && (
-                        <details className="group">
-                          <summary className="btn-secondary cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label={`${b.holder ? "Hand on" : "Hand out"} ${b.name}`}>
-                            {b.holder ? "Hand on" : "Hand out"}
-                          </summary>
-                          <div className="mt-2">
-                            <ActionButton action={assignWalkbookAction} fields={{ walkbookId: b.id }} label="Hand over" pendingLabel="Saving…" variant="btn-primary" ariaLabel={`Hand over ${b.name}`} disabled={others.length === 0}>
-                              <label className="space-y-1.5">
-                                <span className="label">Hired worker</span>
-                                <select name="engagementId" className="field" required defaultValue="" disabled={others.length === 0}>
-                                  <option value="" disabled>
-                                    {others.length ? "Choose…" : "Nobody else is hired here"}
-                                  </option>
-                                  {others.map((h) => (
-                                    <option key={h.engagementId} value={h.engagementId}>
-                                      {h.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </ActionButton>
-                          </div>
-                        </details>
-                      )}
-                      {b.holder && (
-                        <ActionButton
-                          action={assignWalkbookAction}
-                          fields={{ walkbookId: b.id, engagementId: "" }}
-                          label="Take back"
-                          pendingLabel="Taking back…"
-                          variant="btn-ghost"
-                          ariaLabel={`Take back ${b.name}`}
-                          confirm={{ text: `${b.holder.name} stops seeing this walkbook. Who held it, and when, stays in its history.`, label: "Take it back" }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          </>
         )}
-        {pages > 1 && (
-          <nav aria-label="Walkbook pages" className="flex items-center justify-between gap-3">
-            {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}${keepArea}`} className="btn-secondary">Earlier books</Link> : <span />}
-            <span className="text-muted-sm">Books {(page - 1) * PAGE_SIZE + 1}–{Math.min(books.length, page * PAGE_SIZE)} of {books.length.toLocaleString("en-US")}</span>
-            {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}${keepArea}`} className="btn-secondary">Later books</Link> : <span />}
-          </nav>
+        {canEdit && (
+          <div className="flex flex-wrap items-start justify-between gap-2 sm:justify-start [&>details]:min-w-0 [&>details[open]]:w-full">
+            {stuck.length > 0 && (
+              <ActionButton
+                action={takeBackLeftAction}
+                fields={{ jobId: job.id }}
+                label={`Take back ${stuck.length >= HAND_OUT_AT_ONCE ? `the first ${HAND_OUT_AT_ONCE}` : stuck.length} from people who left`}
+                pendingLabel="Taking back…"
+                variant="btn-secondary"
+                confirm={{
+                  text: takeBackWords(stuck.length),
+                  label: "Take back",
+                }}
+              />
+            )}
+            {plan.length > 0 && (
+              <ActionButton
+                action={handOutRestAction}
+                fields={{ jobId: job.id }}
+                label={`Hand out ${plan.length} ${plan.length === 1 ? "walkbook" : "walkbooks"}`}
+                pendingLabel="Handing out…"
+                variant="btn-primary max-sm:px-3"
+                confirm={{
+                  text: handOutWords(plan),
+                  label: "Hand them out",
+                }}
+              />
+            )}
+            <a href={canCut ? "#make-walkbooks" : "#import-addresses"} className={books.length ? "btn-secondary max-sm:px-3" : "btn-primary"}>
+              <Plus aria-hidden className="size-4" />
+              {canCut ? "Make walkbooks" : "Import addresses"}
+            </a>
+          </div>
         )}
-        {canEdit && books.length > 0 && hired.length === 0 && <p className="text-hint">Hire someone on this job first: only hired workers can hold its walkbooks.</p>}
+        {books.length > 0 && (
+          <div className={data.bookPoints.length ? "grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] xl:items-start xl:gap-6" : "max-w-3xl"}>
+            {data.bookPoints.length > 0 && (
+              <div className="min-w-0 space-y-2 xl:sticky xl:top-6">
+                <TurfMap
+                  pins={data.bookPoints.map((p, i) => ({ id: `b${i}`, lat: p.lat, lng: p.lng, color: bookColor(p.number), mark: String(p.number), markInk: BOOK_INK, label: `Book ${p.number}` }))}
+                  className="h-56 sm:h-80 xl:h-[clamp(22rem,56svh,38rem)]"
+                  label="Map of this job's walkbooks: each dot is a door, in its walkbook's colour"
+                />
+                <p className="text-hint">Each dot is a door, numbered with its walkbook.{data.bookPointsThinned && " Large walkbooks show some of their doors."}</p>
+              </div>
+            )}
+            <div className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <h3 className="section-title">Assignments</h3>
+                <details className="group min-w-0 open:basis-full">
+                  <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-semibold text-muted [&::-webkit-details-marker]:hidden">
+                    Outcome key <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+                  </summary>
+                  <OutcomeLegend />
+                </details>
+              </div>
+              <ul aria-label="Walkbook assignments" className="list-card">
+                {shown.map((b) => {
+                  const others = hired.filter((h) => h.engagementId !== b.holder?.engagementId);
+                  return (
+                    <li key={b.id} className="flex flex-wrap items-start gap-2 px-3 pb-3 pt-2 sm:px-4">
+                      <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2">
+                        <span className="mt-1.5 grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums" style={{ background: bookColor(b.number), color: BOOK_INK }} aria-hidden>
+                          {b.number}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <Link href={`/jobs/${job.id}/walkbooks/${b.id}`} className="flex min-h-11 items-center gap-1 text-sm font-bold text-fg underline-offset-2 hover:underline sm:text-base">
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{b.name}</span>
+                            <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
+                          </Link>
+                          <p className={`text-sm font-semibold [overflow-wrap:anywhere] ${b.holder ? (b.holder.stillHired ? "text-success-msg" : "text-danger-msg") : "text-muted"}`}>
+                            {b.holder ? (
+                              <>
+                                With {b.holder.name}
+                                {!b.holder.stillHired && (b.addressesGone ? " · no longer hired: take it back" : " · no longer hired: take it back or hand it on")}
+                              </>
+                            ) : (
+                              "Not handed out"
+                            )}
+                          </p>
+                          <ProgressBar progress={b.progress} />
+                          {b.addressesGone && <p className="text-hint">Addresses deleted. Stops and outcomes remain.</p>}
+                        </div>
+                      </div>
+                      {canEdit && ((hired.length > 0 && !b.addressesGone) || b.holder) && (
+                        <div className="flex min-w-0 flex-wrap items-start gap-1 has-[details[open]]:basis-full min-[365px]:flex-col [&>details]:min-w-0 [&>details]:max-w-full [&>details[open]]:w-full">
+                          {/* Stays mounted once the only hired worker holds it, so the hand-over still says it worked. */}
+                          {/* A book whose addresses were deleted is not handed to anyone (the server refuses it too); it can still be taken back. */}
+                          {hired.length > 0 && !b.addressesGone && (
+                            <details className="group">
+                              <summary className="btn-secondary cursor-pointer list-none gap-1 px-3 [&::-webkit-details-marker]:hidden" aria-label={`${b.holder ? "Hand on" : "Hand out"} ${b.name}`}>
+                                {b.holder ? "Hand on" : "Hand out"}
+                                <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+                              </summary>
+                              <div className="mt-2">
+                                <ActionButton action={assignWalkbookAction} fields={{ walkbookId: b.id }} label="Hand over" pendingLabel="Saving…" variant="btn-primary" ariaLabel={`Hand over ${b.name}`} disabled={others.length === 0}>
+                                  <label className="min-w-0 max-w-full space-y-1.5">
+                                    <span className="label">Hired worker</span>
+                                    <select name="engagementId" className="field" required defaultValue="" disabled={others.length === 0}>
+                                      <option value="" disabled>
+                                        {others.length ? "Choose…" : "Nobody else is hired here"}
+                                      </option>
+                                      {others.map((h) => (
+                                        <option key={h.engagementId} value={h.engagementId}>
+                                          {h.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </ActionButton>
+                              </div>
+                            </details>
+                          )}
+                          {b.holder && (
+                            <ActionButton
+                              action={assignWalkbookAction}
+                              fields={{ walkbookId: b.id, engagementId: "" }}
+                              label="Take back"
+                              pendingLabel="Taking back…"
+                              variant="btn-ghost"
+                              ariaLabel={`Take back ${b.name}`}
+                              confirm={{ text: `${b.holder.name} stops seeing this walkbook. Who held it, and when, stays in its history.`, label: "Take it back" }}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {pages > 1 && (
+                <nav aria-label="Walkbook pages" className="flex flex-wrap items-center justify-between gap-3">
+                  {page > 1 ? <Link href={`/jobs/${job.id}/walkbooks?page=${page - 1}${keepArea}`} className="btn-secondary">Earlier books</Link> : <span />}
+                  <span className="text-muted-sm">Books {(page - 1) * PAGE_SIZE + 1}–{Math.min(books.length, page * PAGE_SIZE)} of {books.length.toLocaleString("en-US")}</span>
+                  {page < pages ? <Link href={`/jobs/${job.id}/walkbooks?page=${page + 1}${keepArea}`} className="btn-secondary">Later books</Link> : <span />}
+                </nav>
+              )}
+              {canEdit && books.length > 0 && hired.length === 0 && <p className="text-hint">Hire someone on this job first: only hired workers can hold its walkbooks.</p>}
+            </div>
+          </div>
+        )}
       </section>
 
       {poll && (
-        <section className="section">
+        <section className="section max-w-2xl">
           <h2 className="section-title">Poll</h2>
           <p className="text-muted-sm">Questions workers can ask at a door they mark as Done.</p>
           <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
@@ -248,14 +273,14 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       )}
 
       {canEdit && imports.length > 0 && (
-        <section className="section">
+        <section id="make-walkbooks" className="section scroll-mt-24">
           <h2 className="section-title">Make walkbooks</h2>
           <WalkbookCut jobId={job.id} areaFile={areaFile} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, hasPoints: i.hasPoints, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
         </section>
       )}
 
       {canEdit && (
-        <section className="section">
+        <section id="import-addresses" className="section max-w-2xl scroll-mt-24">
           <h2 className="section-title">Import an address file</h2>
           <p className="text-muted-sm">A file your organization is authorized to use. Stored for {RETENTION_DAYS} days, then deleted. Workers see addresses only.</p>
           <details className="group rounded-[var(--radius-inner)] border border-border bg-surface">
@@ -269,12 +294,12 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       )}
 
       {imports.length > 0 && (
-        <section className="section">
+        <section className="section max-w-2xl">
           <h2 className="section-title">Your organization&apos;s files</h2>
           <ul className="space-y-3">
             {imports.map((i) => (
               <li key={i.id} className="card space-y-1">
-                <p className="font-bold text-fg">{i.fileName}</p>
+                <p className="font-bold text-fg [overflow-wrap:anywhere]">{i.fileName}</p>
                 <p className="text-muted-sm">
                   Imported <LocalTime iso={i.createdAt.toISOString()} mode="date" /> · {i.keptCount.toLocaleString("en-US")} {i.keptCount === 1 ? "address" : "addresses"}
                   {/* Rows left out are said only when there are some; so are doors still to cut. */}
@@ -378,6 +403,6 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
           </ul>
         </section>
       )}
-    </ReadingPage>
+    </WorkspacePage>
   );
 }

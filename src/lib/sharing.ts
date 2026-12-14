@@ -16,11 +16,11 @@ import { hasHiddenChars } from "@/lib/text-guard";
 
 export type ShareAudience = "RELATIONSHIP" | "ANY_APPROVED_ORG" | "NOBODY";
 export type ShareGroup = "output" | "quality" | "reliability" | "history";
-export type SharePart = ShareGroup | "availability" | "credentials";
+export type SharePart = ShareGroup | "availability" | "credentials" | "volunteer";
 export type WorkType = "PETITION" | "CANVASS";
 
 export const SHARE_GROUPS: ShareGroup[] = ["output", "quality", "reliability", "history"];
-export const SHARE_PARTS: SharePart[] = [...SHARE_GROUPS, "availability", "credentials"];
+export const SHARE_PARTS: SharePart[] = [...SHARE_GROUPS, "availability", "credentials", "volunteer"];
 
 /** Who counts as "an organization you work with" (orgHasRelationship): one phrase, used everywhere. */
 export const RELATIONSHIP_PHRASE = "apply to, claim a spot with or accept an invite from";
@@ -40,6 +40,8 @@ export const PART_DETAILS: Record<SharePart, { label: string; covers: string }> 
   history: { label: "Hours and history", covers: "Verified shifts, active hours, campaigns, states and dates worked, totals, and the experience you list" },
   availability: { label: "Availability", covers: "Your usual week, date exceptions and note" },
   credentials: { label: "Credentials", covers: "Name, verification level and expiry of each credential" },
+  // Totals only: which campaigns someone volunteered for could say what they believe (working agreement 4).
+  volunteer: { label: "Volunteer work", covers: "Totals of your verified volunteer shifts, hours, doors and contacts, and how many organizations; never which campaigns or organizations" },
 };
 
 /** The scorecard metric each average belongs to (C2-Q1). */
@@ -75,6 +77,8 @@ export const SHARING_COPY = {
   politicalFitHint: "Your political-fit answers have their own settings, under Political fit on your profile.",
   approvedHint:
     "\u201cAny organization Turfcut has approved\u201d matters when you let organizations find you (below): an approved organization you haven't applied to then sees those parts when you come up as a match for one of its jobs. Otherwise an organization sees your profile only after you apply, claim a spot or accept its invitation.",
+  volunteerHint:
+    "Nobody sees your volunteer work unless you choose otherwise, and it is never used to match or rank you, whoever sees it. An organization you volunteer for always sees the shifts it scheduled and reviewed. Signing up to volunteer counts as applying, for every setting on this page.",
   findableLabel: "Let organizations find me",
   workTypesLabel: "Work I want to be found for",
   workTypeLabels: { PETITION: "Petition", CANVASS: "Canvass" } satisfies Record<WorkType, string>,
@@ -99,6 +103,7 @@ export const SETUP_COPY = {
   } satisfies Record<ShareAudience, string>,
   workWords: { PETITION: "petition", CANVASS: "canvass" } satisfies Record<WorkType, string>,
   scorecardIntro: 'Each part of your scorecard has its own audience. Anything not shared shows as "not shared", never a zero.',
+  volunteerIntro: (covers: string) => `Your unpaid work, kept apart from your paid scorecard and never used to match or rank you. It covers: ${covers.toLowerCase()}.`,
   availabilityIntro: (covers: string) => `When you're usually free, for schedulers. Never scored. It covers: ${covers.toLowerCase()}.`,
   credentialsIntro: (covers: string) => `Registrations, notary status and training. Organizations see the ${covers.toLowerCase()}, never the number.`,
   seenBy: (audience: string) => `Seen by: ${audience}.`,
@@ -123,7 +128,7 @@ export const unplacedAreaWarning = (area: string) =>
  * Bump when the sharing wording on the worker's screens (Who sees what, and
  * the setup) changes: every worker is asked again, on Today and on Profile.
  */
-export const SHARING_TEXT_VERSION = "c3-2026-10-09";
+export const SHARING_TEXT_VERSION = "v5-2026-12-13";
 
 /**
  * Lists the workers who dismissed the sharing note on Today, on this device.
@@ -144,7 +149,8 @@ export function withDismissal(cookie: string | undefined, workerId: string): str
 }
 
 export const DEFAULT_SHARING: SharingChoices = {
-  audiences: { output: "RELATIONSHIP", quality: "RELATIONSHIP", reliability: "RELATIONSHIP", history: "RELATIONSHIP", availability: "RELATIONSHIP", credentials: "RELATIONSHIP" },
+  // Volunteer work is seen by nobody until the worker chooses (VOLUNTEERS.md decision 3).
+  audiences: { output: "RELATIONSHIP", quality: "RELATIONSHIP", reliability: "RELATIONSHIP", history: "RELATIONSHIP", availability: "RELATIONSHIP", credentials: "RELATIONSHIP", volunteer: "NOBODY" },
   readReceipts: false,
   findable: false,
   workTypes: [],
@@ -266,6 +272,7 @@ export function sharingFromRow(row: {
   historyAudience: ShareAudience;
   availabilityAudience: ShareAudience;
   credentialsAudience: ShareAudience;
+  volunteerAudience: ShareAudience;
   readReceipts: boolean;
   findable: boolean;
   /** As stored (JobType[]). Only the types this page offers are kept; phone banking is not one yet. */
@@ -281,6 +288,7 @@ export function sharingFromRow(row: {
       history: row.historyAudience,
       availability: row.availabilityAudience,
       credentials: row.credentialsAudience,
+      volunteer: row.volunteerAudience,
     },
     readReceipts: row.readReceipts,
     findable: row.findable,
@@ -299,6 +307,7 @@ export function sharingToRow(c: SharingChoices) {
     historyAudience: c.audiences.history,
     availabilityAudience: c.audiences.availability,
     credentialsAudience: c.audiences.credentials,
+    volunteerAudience: c.audiences.volunteer,
     readReceipts: c.readReceipts,
     findable: c.findable,
     workTypes: c.workTypes,

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { canUse } from "@/lib/access";
 import type { SessionProfile } from "@/lib/auth";
-import { readDisclosure, UUID_RE } from "@/lib/jobs";
+import { isVolunteer, readDisclosure, UUID_RE } from "@/lib/jobs";
 import { expiryToday } from "@/lib/credentials";
 import type { HiringSnapshot } from "@/lib/engagements";
 import { loadPipelineFacts } from "@/lib/engagements-data";
@@ -27,7 +27,7 @@ export type ApplicantViewKind = "page" | "inspector";
 const ENGAGEMENT_SELECT = {
   id: true, status: true, createdAt: true, applicationSnapshot: true, inviteExpiresAt: true,
   worker: { select: { id: true, displayName: true, closedAt: true } },
-  job: { select: { id: true, title: true, status: true, type: true, startsAt: true, endsAt: true, requirements: true, campaignDisclosure: true, org: { select: { approved: true } }, jurisdiction: { select: { state: true, rules: true } } } },
+  job: { select: { id: true, title: true, status: true, type: true, compensationMethod: true, startsAt: true, endsAt: true, requirements: true, campaignDisclosure: true, org: { select: { approved: true } }, jurisdiction: { select: { state: true, rules: true } } } },
 } as const;
 
 type Viewer = Pick<SessionProfile, "role" | "grants" | "orgId" | "userId" | "workerId" | "staff">;
@@ -89,7 +89,8 @@ async function load(viewer: Viewer, ref: { jobId: string; engagementId: string }
   const shown = profile && {
     ...profile,
     fit: employerFitView(effectivePreference(latest, now), {
-      orgHasRelationship: open && job.org.approved,
+      // Political fit counts paid work only (orgHasFitRelationship): an applicant to a volunteer job shows none.
+      orgHasRelationship: open && job.org.approved && !isVolunteer(job.compensationMethod),
       campaign: fitCampaignAllowed(e.status) ? readDisclosure(job.campaignDisclosure) : null,
     }),
   };

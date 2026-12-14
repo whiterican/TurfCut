@@ -11,7 +11,7 @@ import { SETUP_STEPS } from "./setup-flow";
  */
 describe(`Who sees what wording (version ${SHARING_TEXT_VERSION})`, () => {
   it("is the wording version these strings were written for", () => {
-    expect(SHARING_TEXT_VERSION).toBe("c3-2026-10-09");
+    expect(SHARING_TEXT_VERSION).toBe("v5-2026-12-13");
   });
 
   it("names the relationship and the three audiences the same way", () => {
@@ -24,7 +24,7 @@ describe(`Who sees what wording (version ${SHARING_TEXT_VERSION})`, () => {
   });
 
   it("describes each part of the profile the same way, in the same order", () => {
-    expect(SHARE_PARTS).toEqual(["output", "quality", "reliability", "history", "availability", "credentials"]);
+    expect(SHARE_PARTS).toEqual(["output", "quality", "reliability", "history", "availability", "credentials", "volunteer"]);
     expect(PART_DETAILS).toEqual({
       output: { label: "Output rates", covers: "Doors per hour, doors per shift, signatures per hour" },
       quality: { label: "Quality", covers: "Signature acceptance rate, contact rate" },
@@ -32,6 +32,7 @@ describe(`Who sees what wording (version ${SHARING_TEXT_VERSION})`, () => {
       history: { label: "Hours and history", covers: "Verified shifts, active hours, campaigns, states and dates worked, totals, and the experience you list" },
       availability: { label: "Availability", covers: "Your usual week, date exceptions and note" },
       credentials: { label: "Credentials", covers: "Name, verification level and expiry of each credential" },
+      volunteer: { label: "Volunteer work", covers: "Totals of your verified volunteer shifts, hours, doors and contacts, and how many organizations; never which campaigns or organizations" },
     });
   });
 
@@ -42,6 +43,9 @@ describe(`Who sees what wording (version ${SHARING_TEXT_VERSION})`, () => {
     expect(SHARING_COPY.politicalFitHint).toBe("Your political-fit answers have their own settings, under Political fit on your profile.");
     expect(SHARING_COPY.approvedHint).toBe(
       "“Any organization Turfcut has approved” matters when you let organizations find you (below): an approved organization you haven't applied to then sees those parts when you come up as a match for one of its jobs. Otherwise an organization sees your profile only after you apply, claim a spot or accept its invitation."
+    );
+    expect(SHARING_COPY.volunteerHint).toBe(
+      "Nobody sees your volunteer work unless you choose otherwise, and it is never used to match or rank you, whoever sees it. An organization you volunteer for always sees the shifts it scheduled and reviewed. Signing up to volunteer counts as applying, for every setting on this page."
     );
     expect(SHARING_COPY.findableLabel).toBe("Let organizations find me");
     expect(SHARING_COPY.workTypesLabel).toBe("Work I want to be found for");
@@ -64,6 +68,9 @@ describe(`Who sees what wording (version ${SHARING_TEXT_VERSION})`, () => {
     });
     expect(SETUP_COPY.workWords).toEqual({ PETITION: "petition", CANVASS: "canvass" });
     expect(SETUP_COPY.scorecardIntro).toBe('Each part of your scorecard has its own audience. Anything not shared shows as "not shared", never a zero.');
+    expect(SETUP_COPY.volunteerIntro(PART_DETAILS.volunteer.covers)).toBe(
+      "Your unpaid work, kept apart from your paid scorecard and never used to match or rank you. It covers: totals of your verified volunteer shifts, hours, doors and contacts, and how many organizations; never which campaigns or organizations."
+    );
     expect(SETUP_COPY.availabilityIntro(PART_DETAILS.availability.covers)).toBe("When you're usually free, for schedulers. Never scored. It covers: your usual week, date exceptions and note.");
     expect(SETUP_COPY.credentialsIntro(PART_DETAILS.credentials.covers)).toBe("Registrations, notary status and training. Organizations see the name, verification level and expiry of each credential, never the number.");
     expect(SETUP_COPY.seenBy("Nobody")).toBe("Seen by: Nobody.");

@@ -153,7 +153,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                   className="h-56 sm:h-80 xl:h-[clamp(22rem,56svh,38rem)]"
                   label="Map of this job's walkbooks: each dot is a door, in its walkbook's colour"
                 />
-                <p className="text-hint">Each dot is a door. Tap for the walkbook number.{data.bookPointsThinned && " Large walkbooks show some of their doors."}</p>
+                <p className="text-hint">Each dot is a door, numbered with its walkbook.{data.bookPointsThinned && " Large walkbooks show some of their doors."}</p>
               </div>
             )}
             <div className="min-w-0 space-y-3">
@@ -194,10 +194,11 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                           {b.addressesGone && <p className="text-hint">Addresses deleted. Stops and outcomes remain.</p>}
                         </div>
                       </div>
-                      {canEdit && (hired.length > 0 || b.holder) && (
+                      {canEdit && ((hired.length > 0 && !b.addressesGone) || b.holder) && (
                         <div className="flex min-w-0 flex-wrap items-start gap-1 has-[details[open]]:basis-full min-[365px]:flex-col [&>details]:min-w-0 [&>details]:max-w-full [&>details[open]]:w-full">
                           {/* Stays mounted once the only hired worker holds it, so the hand-over still says it worked. */}
-                          {hired.length > 0 && (
+                          {/* A book whose addresses were deleted is not handed to anyone (the server refuses it too); it can still be taken back. */}
+                          {hired.length > 0 && !b.addressesGone && (
                             <details className="group">
                               <summary className="btn-secondary cursor-pointer list-none gap-1 px-3 [&::-webkit-details-marker]:hidden" aria-label={`${b.holder ? "Hand on" : "Hand out"} ${b.name}`}>
                                 {b.holder ? "Hand on" : "Hand out"}

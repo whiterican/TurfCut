@@ -218,6 +218,14 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("deleting again is a no-op that says so", await purgeOwnImport(owner, importId).then((r) => r.ok && r.already && r.addresses === 0));
   const cutPurged = await cutWalkbooks(owner, job.id, importId, "2");
   check("a deleted file can't be cut again; the reason says to import it again", !cutPurged.ok && /deleted/.test(cutPurged.reason), cutPurged);
+  {
+    const holderOf = () => p.walkbookAssignment.findFirst({ where: { walkbookId: book2 }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { engagementId: true } }).then((a) => a?.engagementId ?? null);
+    const held = await holderOf();
+    const to = held === e0 ? e1 : e0;
+    const refused = await assignWalkbook(owner, book2, to);
+    const skipped = await assignWalkbook(owner, book2, to, new Date(), { onlyIfFree: true });
+    check("a book whose addresses were deleted can't be handed to anyone (and the bulk hand-out skips it); its holder stays", !refused.ok && /deleted/.test(refused.reason) && skipped.ok && !!skipped.skipped && !skipped.changed && (await holderOf()) === held, { refused, skipped });
+  }
   check("the job page lists the file as deleted, with nothing left to cut", (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === importId)?.purgedAt !== null && (await loadJobWalkbooks(ORG, job.id))!.imports.find((i) => i.id === importId)?.unassigned === 0);
   {
     const after = (await loadJobWalkbooks(ORG, job.id))!;

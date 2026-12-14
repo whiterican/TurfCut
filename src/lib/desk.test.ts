@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { URGENCY, applicationsByJob, byUrgency, deskParts, noCheckoutVisibility, seatsWhenLabel, setupRank, setupSteps, shortOfHeadcount, weekAhead } from "./desk";
+import { URGENCY, applicationsByJob, fieldTallies, byUrgency, deskParts, noCheckoutVisibility, seatsWhenLabel, setupRank, setupSteps, shortOfHeadcount, weekAhead } from "./desk";
 
 const d = (iso: string) => new Date(iso);
 
@@ -163,5 +163,19 @@ describe("setupSteps: what's left before the first published job", () => {
     const complianceOnly = { role: "CUSTOM" as const, grants: { compliance: "full" as const } };
     expect(keys(fresh, 0, complianceOnly)).not.toContain("setup-review");
     expect(keys(fresh, 0, { role: "CUSTOM" as const, grants: { compliance: "full" as const, orgSettings: "read" as const } })).toContain("setup-review");
+  });
+});
+
+describe("fieldTallies: the Overview counts the work the organization does", () => {
+  it("signatures only for petitions, doors for canvassing, calls for phone banking", () => {
+    expect(fieldTallies({ types: ["PETITION"], polls: false })).toEqual(["signatures"]);
+    expect(fieldTallies({ types: ["CANVASS", "CANVASS"], polls: false })).toEqual(["doors"]);
+    expect(fieldTallies({ types: ["PHONE"], polls: false })).toEqual(["calls"]);
+    expect(fieldTallies({ types: ["PHONE", "PETITION", "CANVASS"], polls: false })).toEqual(["signatures", "doors", "calls"]);
+  });
+  it("adds doors polled for a poll on canvass work, and nothing at all with no work", () => {
+    expect(fieldTallies({ types: ["CANVASS"], polls: true })).toEqual(["doors", "polled"]);
+    expect(fieldTallies({ types: ["PETITION"], polls: true })).toEqual(["signatures"]);
+    expect(fieldTallies({ types: [], polls: false })).toEqual([]);
   });
 });

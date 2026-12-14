@@ -13,10 +13,18 @@ import { StatusChip } from "@/components/StatusBadge";
 import { roleName } from "@/lib/org-roles";
 import { liveRows } from "@/lib/field-day-data";
 import { summarizeField } from "@/lib/field-live";
-import { FieldLiveProvider, LiveFigure, LiveRatio, LiveShow } from "@/components/staff/FieldLive";
+import { FieldLiveProvider, LiveFigure, LiveRatio } from "@/components/staff/FieldLive";
 import { CoverageMap } from "@/components/staff/CoverageMap";
 import { EmptyState } from "@/components/EmptyState";
-import { URGENCY } from "@/lib/desk";
+import { URGENCY, type FieldTally } from "@/lib/desk";
+
+/** Each work count's words: the tile's label, and the read-only summary's. */
+const TALLY_LABELS: Record<FieldTally, { tile: string; short: string }> = {
+  signatures: { tile: "Signatures submitted", short: "Signatures" },
+  doors: { tile: "Doors knocked", short: "Doors" },
+  calls: { tile: "Calls made", short: "Calls" },
+  polled: { tile: "Doors polled", short: "Doors polled" },
+};
 
 /** The "Needs you" kinds as the overview's side panel counts them, in urgency order. */
 const NEED_LABELS: Record<keyof typeof URGENCY, string> = {
@@ -34,13 +42,16 @@ const NEED_LABELS: Record<keyof typeof URGENCY, string> = {
 };
 
 /**
- * Today in the field (#111, screen 10): three source-backed tiles scoped to
- * today (a fourth, doors, when any were knocked), then the field activity map
+ * Today in the field (#111, screen 10): source-backed tiles scoped to today. Two
+ * for every organization (shifts under way, checked in), then one per kind of
+ * work it does: signatures for petitions, doors for canvassing, calls for phone
+ * banking, doors polled for a poll (lib/desk fieldTallies). Then the field activity map
  * (assigned turf only, never a person's position) beside what needs the
  * organization. Every figure ticks while the page is open (P1.7); each is a
- * real count of today's shifts, so a zero is a zero.
+ * real count of today's shifts, so a zero is a zero. Doors polled is the one
+ * exception: counted from the poll answers when the page loads, not live.
  */
-function FieldToday({ ops, now, needs }: { ops: NonNullable<Awaited<ReturnType<typeof loadDesk>>["today"]>; now: Date; needs: Array<{ rank: number; count?: number }> }) {
+function FieldToday({ ops, work, now, needs }: { ops: NonNullable<Awaited<ReturnType<typeof loadDesk>>["today"]>; work: NonNullable<Awaited<ReturnType<typeof loadDesk>>["work"]>; now: Date; needs: Array<{ rank: number; count?: number }> }) {
   const live = summarizeField(liveRows(ops.rows), now);
   const t = live.today;
   const quiet = ops.scheduled === 0 && ops.upcoming === 0;
@@ -61,18 +72,14 @@ function FieldToday({ ops, now, needs }: { ops: NonNullable<Awaited<ReturnType<t
             <p className="stat-tile-label">Checked in</p>
             <p className="stat-tile-note">Of the shifts due now</p>
           </div>
-          <div className="stat-tile">
-            <p className="stat-tile-figure"><LiveFigure of="signatures" fallback={t.signatures} /></p>
-            <p className="stat-tile-label">Signatures submitted</p>
-            <p className="stat-tile-note">Today, as workers report them</p>
-          </div>
-          <LiveShow of="doors" fallback={t.doors}>
-            <div className="stat-tile">
-              <p className="stat-tile-figure"><LiveFigure of="doors" fallback={t.doors} /></p>
-              <p className="stat-tile-label">Doors knocked</p>
-              <p className="stat-tile-note">Today, as workers report them</p>
+          {work.tallies.map((k) => (
+            <div key={k} className="stat-tile">
+              {/* Doors polled is counted on the server when the page loads; the rest tick live. */}
+              <p className="stat-tile-figure">{k === "polled" ? work.polled : <LiveFigure of={k} fallback={t[k]} />}</p>
+              <p className="stat-tile-label">{TALLY_LABELS[k].tile}</p>
+              <p className="stat-tile-note">{k === "polled" ? "Today, from the walkbooks: a poll answered at the door" : "Today, as workers report them"}</p>
             </div>
-          </LiveShow>
+          ))}
         </div>
       </section>
       <section className="section" aria-labelledby="field-activity">
@@ -138,7 +145,7 @@ export default async function DeskPage() {
   return (
     <WorkspacePage head={<Masthead title="Overview" meta={`${org?.name ?? "Your organization"} · ${roleName(session, ROLE_LABELS)}`}><p className="period-label">Today</p></Masthead>}>
 
-      {parts.today && desk.today && <FieldToday ops={desk.today} now={now} needs={desk.needs} />}
+      {parts.today && desk.today && desk.work && <FieldToday ops={desk.today} work={desk.work} now={now} needs={desk.needs} />}
 
       {/* A count only: names stay with the roles that run the field (the loader never reads them here). */}
       {!!desk.noCheckoutCount && (
@@ -203,8 +210,7 @@ export default async function DeskPage() {
               items={[
                 { label: "Shifts under way", value: desk.today.scheduled },
                 { label: "Checked in", value: desk.today.checkedIn },
-                { label: "Signatures", value: desk.today.signatures },
-                { label: "Doors", value: desk.today.doors },
+                ...(desk.work?.tallies ?? []).map((k) => ({ label: TALLY_LABELS[k].short, value: k === "polled" ? desk.work!.polled : desk.today![k] })),
               ]}
             />
           )}

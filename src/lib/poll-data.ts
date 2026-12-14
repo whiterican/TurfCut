@@ -366,3 +366,40 @@ export async function auditPollRead(actor: Staff, jobId: string, kind: "stop_his
   if (recent) return;
   await db().auditEvent.create({ data: { actorId: actor.profileId, action: "poll.answers_read", entityType: "Job", entityId: jobId, metadata: { kind, ...(stopId ? { stopId } : {}) }, createdAt: now } });
 }
+
+/**
+ * Of these jobs, the ones with a poll now (a current question; polls are canvass work only). For the Overview,
+ * which shows a "doors polled" count only to an organization that polls.
+ */
+export async function jobsWithPolls(jobIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(jobIds)];
+  if (!ids.length) return new Set();
+  const qs = await db().pollQuestion.findMany({ where: { jobId: { in: ids }, supersededBy: null, job: { type: "CANVASS" } }, distinct: ["jobId"], select: { jobId: true } });
+  return new Set(qs.map((q) => q.jobId));
+}
+
+/**
+ * How many doors of the organization's jobs count as polled today: the results' own rule (a door that still reads
+ * Done, with the newest answer to a question not declined), with that answer recorded since `since`. A count of
+ * stops, never what was answered, so the Overview shows it without a poll read (no audit, unlike results and history).
+ */
+export async function doorsPolledSince(orgId: string, since: Date): Promise<number> {
+  const [row] = await db().$queryRaw<Array<{ n: number }>>`
+    SELECT count(DISTINCT n."stopId")::int AS n FROM (
+      SELECT DISTINCT ON (a."stopId", a."questionId") a."stopId", a."declined", a."createdAt"
+      FROM "public"."PollAnswer" a
+      JOIN "public"."WalkbookStop" s ON s."id" = a."stopId"
+      JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
+      JOIN "public"."Job" j ON j."id" = w."jobId" AND j."orgId" = ${orgId}::uuid
+      -- Today's answers of this organization's own questions (the questionId index), not every organization's.
+      WHERE a."stopId" IN (
+        SELECT r."stopId" FROM "public"."PollAnswer" r
+        WHERE r."createdAt" >= ${since}::timestamp
+          AND r."questionId" IN (SELECT q."id" FROM "public"."PollQuestion" q JOIN "public"."Job" qj ON qj."id" = q."jobId" WHERE qj."orgId" = ${orgId}::uuid)
+      )
+        AND (SELECT o."outcome" FROM "public"."StopOutcome" o WHERE o."stopId" = a."stopId" ORDER BY o."createdAt" DESC, o."id" DESC LIMIT 1) = 'DONE'
+      ORDER BY a."stopId", a."questionId", a."createdAt" DESC, a."id" DESC
+    ) n
+    WHERE NOT n."declined" AND n."createdAt" >= ${since}::timestamp`;
+  return row?.n ?? 0;
+}

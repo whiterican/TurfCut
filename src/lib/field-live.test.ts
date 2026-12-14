@@ -34,12 +34,12 @@ describe("summarizeField", () => {
     const rows = [
       row("a", { s: { checkedInAt: inAt, signatures: 12, packetsOut: ["P1"] } }),
       row("b", { s: { checkedInAt: inAt, checkedOutAt: outAt, signatures: 5 } }),
-      row("c"), // due, not checked in: late
+      row("c", { s: { calls: 9 } }), // due, not checked in: late (a phone shift's dials still count)
       row("d", { startsAt: new Date("2026-10-24T20:00:00Z") }), // upcoming
       row("e", { s: { cancelled: true, checkedInAt: inAt } }),
     ];
     const s = summarizeField(rows, now);
-    expect(s.today).toEqual({ due: 3, dueCheckedIn: 2, underWay: 2, onGround: 1, upcoming: 1, signatures: 17, doors: 0, packetsOut: 1 });
+    expect(s.today).toEqual({ due: 3, dueCheckedIn: 2, underWay: 2, onGround: 1, upcoming: 1, signatures: 17, doors: 0, calls: 9, packetsOut: 1 });
     expect(s.at).toBe(now.toISOString());
   });
 
@@ -134,5 +134,13 @@ describe("summarizeField", () => {
     expect(readSummary({ ...s, zones: [{ id: "z", total: 1, onGround: 0 }] })).toBeNull();
     expect(readSummary({ ...s, groups: [{ key: 1, total: 1, checkedIn: 0, packetsOut: 0, packetsHeld: 0, signatures: 0 }] })).toBeNull();
     expect(readSummary({ ...s, zones: [{ id: "z", total: 1, onGround: 0, turf: turfA }] })).not.toBeNull();
+  });
+
+  it("reads a summary from a server that sends no calls count as none made", () => {
+    const now = new Date("2026-10-24T16:00:00Z");
+    const s = JSON.parse(JSON.stringify(summarizeField([], now)));
+    delete s.today.calls;
+    expect(readSummary(s)?.today.calls).toBe(0);
+    expect(readSummary({ ...s, today: { ...s.today, calls: "3" } })).toBeNull();
   });
 });

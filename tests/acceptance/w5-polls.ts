@@ -10,6 +10,8 @@ import { POLL_BY_WORKER_REFUSAL, exportProblem, loadExportRows } from "@/lib/sto
 import { exportCsv } from "@/lib/stop-console";
 import { auditPollRead, addPollQuestion, changePollQuestion, loadCurrentPolls, loadNewestJobAnswers, loadPollResults, loadPollSetup, loadStopPollHistory, loadWorkerPollAnswers, loadWorkerPollLocks, recordPollAnswers, staffRecordPollAnswers } from "@/lib/poll-data";
 import { loadWorkerWalkbookList, loadWorkerWalkbooks } from "@/lib/walkbooks-worker-data";
+import { loadDesk } from "@/lib/desk-data";
+import { doorsPolledSince } from "@/lib/poll-data";
 
 const ORG = "00000000-0000-0000-0000-000000000001";
 const OTHER_ORG = "00000000-0000-0000-0000-0000000000ff";
@@ -233,6 +235,15 @@ async function makeJob(type: "CANVASS" | "PETITION", title: string) {
   const afterFix = await sum();
   check("a door corrected from Done to Not home no longer counts in the results", s1Answers > 0 && afterFix < beforeFix, { beforeFix, afterFix, s1Answers });
   check("…or in the export, while its answers stay in its history", (await loadNewestJobAnswers(ORG, job.id, [s1.id])).size === 0 && (await p.pollAnswer.count({ where: { stopId: s1.id } })) === s1Answers);
+
+  // The Overview counts the work the organization does: a polling canvass org sees doors and doors polled.
+  const desk = await loadDesk({ profileId: OWNER, orgId: ORG, role: "OWNER" });
+  // The results' rule: a door that still reads Done, with a question's newest answer not declined (the export's loader applies it).
+  const jobStops = (await p.walkbookStop.findMany({ where: { walkbook: { jobId: job.id } }, select: { id: true } })).map((st) => st.id);
+  const asResults = new Set([...(await loadNewestJobAnswers(ORG, job.id, jobStops)).entries()].filter(([, a]) => !a.declined).map(([k]) => k.split("|")[0]));
+  check("the Overview shows doors and doors polled for an organization that polls at the door", !!desk.work && desk.work.tallies.includes("doors") && desk.work.tallies.includes("polled"), desk.work);
+  check("…counting each door once by the results' rule: the door corrected to Not home is not counted", desk.work?.polled === asResults.size && asResults.size > 0 && !asResults.has(s1.id), { polled: desk.work?.polled, asResults: asResults.size });
+  check("…and another organization's count has none of them", (await doorsPolledSince(OTHER_ORG, new Date(0))) === 0);
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

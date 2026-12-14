@@ -679,6 +679,7 @@ export async function loadOps(orgId: string, now = new Date()) {
     checkedIn: due.filter((r) => r.state.checkedInAt).length,
     signatures: live.reduce((n, r) => n + r.state.signatures, 0),
     doors: live.reduce((n, r) => n + r.state.doors, 0),
+    calls: live.reduce((n, r) => n + r.state.calls, 0),
     late,
     awaitingReview,
     rows: live,

@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, Printer } from "lucide-react";
@@ -170,7 +171,8 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
               {(pages > 1 || lookupIssue) && (
                 <details className="rounded-[var(--radius-inner)] border border-border bg-surface px-3" open={lookupIssue ? true : undefined}>
                   <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-fg">Find a book by number</summary>
-                  <form method="get" action={`/jobs/${job.id}/walkbooks#walkbook-lookup`} aria-label="Find walkbook assignment" className="space-y-2 pb-3">
+                  {/* Same-page navigation keeps any unfinished cut in its mounted editor. */}
+                  <Form action={`/jobs/${job.id}/walkbooks#walkbook-lookup`} scroll={false} prefetch={false} aria-label="Find walkbook assignment" className="space-y-2 pb-3">
                     {areaFile && <input type="hidden" name="area" value={areaFile} />}
                     <input type="hidden" name="page" value={page} />
                     <label htmlFor="walkbook-number" className="block text-sm text-muted">Walkbook number</label>
@@ -179,7 +181,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                       <button type="submit" className="btn-secondary">Find book</button>
                     </div>
                     {lookupIssue && <p id="walkbook-lookup" role="status" tabIndex={-1} className="scroll-mt-24 text-sm font-semibold text-muted">{lookupIssue}</p>}
-                  </form>
+                  </Form>
                 </details>
               )}
               {(selected || lookupIssue) && <TakeFocus id="walkbook-lookup" when={selected?.id ?? lookupIssue ?? ""} />}

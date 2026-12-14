@@ -43,7 +43,7 @@ export default async function ApplicantsPage({
   const session = await requireArea("hiring");
   const job = await db().job.findFirst({
     where: { id: jobId, orgId: session.orgId },
-    select: { id: true, title: true, status: true, type: true, headcount: true, startsAt: true, endsAt: true, requirements: true, jurisdiction: { select: { state: true, rules: true } } },
+    select: { id: true, title: true, status: true, type: true, compensationMethod: true, headcount: true, startsAt: true, endsAt: true, requirements: true, jurisdiction: { select: { state: true, rules: true } } },
   });
   if (!job) notFound();
 
@@ -92,7 +92,8 @@ export default async function ApplicantsPage({
         <Masthead
           eyebrow="Applicants"
           title={job.title}
-          meta={`${all.length} ${all.length === 1 ? "applicant" : "applicants"} · ${toDecide} to decide · ${offers} ${offers === 1 ? "offer" : "offers"} out${job.headcount !== null ? ` · ${job.headcount} spots` : ""}`}
+          // A volunteer job says so first, so its sign-ups are never read as paid applications (VOLUNTEERS.md slice 5).
+          meta={`${job.compensationMethod === "VOLUNTEER" ? "Volunteer · " : ""}${all.length} ${all.length === 1 ? "applicant" : "applicants"} · ${toDecide} to decide · ${offers} ${offers === 1 ? "offer" : "offers"} out${job.headcount !== null ? ` · ${job.headcount} spots` : ""}`}
         >
           <Link href="/hiring" className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Hiring</Link>
           <Link href={`/jobs/${job.id}`} className="btn-secondary btn-sm">Job page</Link>

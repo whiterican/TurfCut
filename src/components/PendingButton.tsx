@@ -16,18 +16,21 @@ export function PendingButton({
   doneLabel,
   result,
   className = "btn-primary",
+  unavailable = false,
 }: {
   children: React.ReactNode;
   pendingLabel: string;
   doneLabel?: string;
   result?: { ok: boolean } | null;
   className?: string;
+  /** Shown as unavailable but kept focusable (aria-disabled): the form's own submit handler refuses meanwhile. */
+  unavailable?: boolean;
 }) {
   const { pending } = useFormStatus();
   const phase = useButtonPhase(pending, result);
   return (
     <>
-      <button className={className} disabled={pending} aria-busy={pending || undefined}>
+      <button className={className} disabled={pending} aria-disabled={unavailable || undefined} aria-busy={pending || undefined}>
         <ButtonFaces phase={phase} label={children} pendingLabel={pendingLabel} doneLabel={doneLabel} />
       </button>
       <PendingAnnouncement pending={pending} text={pendingLabel} />

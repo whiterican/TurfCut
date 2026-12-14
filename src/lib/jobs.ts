@@ -66,15 +66,24 @@ export type CompensationMethod = (typeof COMPENSATION_METHODS)[number]["value"];
 export type PaidMethod = Exclude<CompensationMethod, "VOLUNTEER">;
 export const PAID_METHODS = COMPENSATION_METHODS.filter((m) => m.value !== "VOLUNTEER") as readonly { value: PaidMethod; label: string }[];
 /**
- * Whether volunteering is switched on in this build. Off until the last slice of the volunteer work is merged
- * (docs/product/VOLUNTEERS.md, "Switching it on"): until then the app has gaps a live volunteer job would fall into
- * (the paid-or-volunteer rule, who may see volunteer history), so the server refuses to list it on a rule profile, to
- * save a volunteer job and to publish one, whatever is posted. The last slice sets the constant to true.
- * Tests and a local dev server switch it on with TURFCUT_VOLUNTEERS=1, which a production build ignores.
+ * Whether volunteering is switched on (docs/product/VOLUNTEERS.md, "Switching it on"). On since its last slice
+ * merged. It is still only half of the lock: a place allows volunteer work only once staff list it on that place's
+ * rule profile, after counsel's word for that state.
+ * TURFCUT_VOLUNTEERS=0 switches it off again, in any environment: an emergency stop that can only restrict. While
+ * off, the server refuses to list it on a rule profile, to save a volunteer job and to publish one, whatever is
+ * posted; volunteer jobs already published keep running.
  */
-const VOLUNTEERING_LIVE = false;
-export const volunteeringLive = (): boolean => VOLUNTEERING_LIVE || (process.env.NODE_ENV !== "production" && process.env.TURFCUT_VOLUNTEERS === "1");
-export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available yet.";
+const VOLUNTEERING_LIVE = true;
+/**
+ * The stop is TURFCUT_VOLUNTEERS. It fails safe: unset or empty, or 1/on/true, means live; any other value
+ * (0, off, false, "stop", a typo) stops new volunteer jobs. Published volunteer jobs keep running either way.
+ */
+export function volunteeringLive(): boolean {
+  if (!VOLUNTEERING_LIVE) return false;
+  const v = (process.env.TURFCUT_VOLUNTEERS ?? "").trim().toLowerCase();
+  return v === "" || v === "1" || v === "on" || v === "true";
+}
+export const VOLUNTEERING_NOT_YET = "Volunteer jobs aren't available right now.";
 /** A volunteer job: unpaid by its nature, so no rate, no pay line, no earnings (docs/product/VOLUNTEERS.md). */
 export const isVolunteer = (method: string | null | undefined): method is "VOLUNTEER" => method === "VOLUNTEER";
 export type HiringMode = (typeof HIRING_MODES)[number]["value"];
@@ -181,6 +190,15 @@ export function validateJob(raw: Record<string, unknown>): Validated<JobInput> {
 }
 
 /**
+ * The builder's own check in the browser, which can't read the server's volunteer switch (volunteeringLive): the page
+ * hands it over. For the browser only; the server always calls validateJob, so no request can turn the switch on.
+ */
+export function validateJobInBrowser(raw: Record<string, unknown>, volunteeringSwitch: boolean): Validated<JobInput> {
+  const { errors, value } = parseJob(raw, { volunteering: volunteeringSwitch });
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
+}
+
+/**
  * The job builder's submission with the parts a draft can keep so far: the
  * title, type and rule profile the database needs, plus every other field
  * that has no problem. A field with a problem is left out (an invalid rate
@@ -238,7 +256,7 @@ export function validateDraft(raw: Record<string, unknown>): { ok: true; draft: 
  * is only ever used through validateJob (all or nothing) or validateDraft
  * (which leaves such fields out).
  */
-function parseJob(raw: Record<string, unknown>): { errors: Record<string, string>; value: JobInput } {
+function parseJob(raw: Record<string, unknown>, opts: { volunteering?: boolean } = {}): { errors: Record<string, string>; value: JobInput } {
   const errors: Record<string, string> = {};
   const need = (k: string, label: string, max: number) => {
     const v = text(raw, k);
@@ -281,7 +299,7 @@ function parseJob(raw: Record<string, unknown>): { errors: Record<string, string
     // circulation has its own state rules and is not offered.
     payRateCents = null;
     if (rate !== "" && Number(rate) !== 0) errors.payRate = "A volunteer job has no pay rate. Leave it empty.";
-    if (!volunteeringLive()) errors.compensationMethod = VOLUNTEERING_NOT_YET;
+    if (!(opts.volunteering ?? volunteeringLive())) errors.compensationMethod = VOLUNTEERING_NOT_YET;
     else if (type !== "CANVASS") errors.compensationMethod = "Volunteer jobs are door-to-door canvassing only for now.";
   } else if (!/^\d+(\.\d{1,2})?$/.test(rate) || Number(rate) <= 0 || Number(rate) > 10_000) {
     errors.payRate = "Enter the gross rate in dollars, e.g. 25 or 25.50.";
@@ -603,8 +621,9 @@ export function compensationProblem(method: CompensationMethod, rules: unknown):
   const r = obj(rules);
   const allowed = Array.isArray(r.compensationAllowed) ? (r.compensationAllowed as unknown[]) : [];
   // Volunteer work is allowed only where the rule profile says so, like any method but hourly: no silent default.
+  // Rules only, never the stop: this decides which version a live job moves to and whether it freezes, and a
+  // stop must not strand jobs already running. The stop is checked where jobs are saved and published.
   if (isVolunteer(method)) {
-    if (!volunteeringLive()) return VOLUNTEERING_NOT_YET;
     return allowed.includes(method) ? null : "This jurisdiction's rules don't cover volunteer work yet. Counsel has to add it to the rule profile before a volunteer job can be published here.";
   }
   const label = COMPENSATION_METHODS.find((m) => m.value === method)!.label.toLowerCase();
@@ -691,6 +710,7 @@ export function publishBlockerList(f: PublishFacts, now: Date = new Date()): Pub
     }
   }
   if (isVolunteer(f.job.compensationMethod)) {
+    if (!volunteeringLive()) job(VOLUNTEERING_NOT_YET, "compensationMethod");
     // Unpaid by its nature, and door canvassing only (the database refuses both too: prisma/v1-volunteers.sql).
     if (f.job.payRateCents) job("A volunteer job has no pay rate. Remove it.", "payRate");
     if (f.job.type !== "CANVASS") job("Volunteer jobs are door-to-door canvassing only for now.", "compensationMethod");
@@ -851,8 +871,9 @@ export function jobCardAnswers(job: {
   return {
     who: job.orgName,
     paidFor: payText(job.compensationMethod, job.payRateCents),
-    payable:
-      job.compensationMethod === "HOURLY"
+    payable: isVolunteer(job.compensationMethod)
+      ? "Nothing: this is volunteer work, and nobody is paid. Your doors are still reviewed and verified."
+      : job.compensationMethod === "HOURLY"
         ? "Hours between check-in and check-out on shifts a supervisor approves."
         : job.compensationMethod === "SHIFT_RATE"
           ? "Each completed shift a supervisor approves."
@@ -1018,6 +1039,8 @@ export interface FeedFilters {
   noCredentials?: boolean;
   /** Words to find in a job's title or its organization's name (#111, screen 2). */
   q?: string;
+  /** Volunteer opportunities only, or paid jobs only (docs/product/VOLUNTEERS.md, slice 2). */
+  pay?: "volunteer" | "paid";
 }
 
 /** The longest search the feed accepts; longer is cut, never refused. */
@@ -1042,5 +1065,7 @@ export function parseFeedFilters(p: URLSearchParams, now = new Date()): FeedFilt
   // (The LIKE wildcards % and _ would match everything; nobody searches for them, so they go.)
   const q = (p.get("q") ?? "").replace(/[%_]/g, "").replace(/\s+/g, " ").trim().slice(0, FEED_QUERY_MAX);
   if (q) f.q = q;
+  const pay = p.get("pay");
+  if (pay === "volunteer" || pay === "paid") f.pay = pay;
   return f;
 }

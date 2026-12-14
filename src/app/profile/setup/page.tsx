@@ -3,7 +3,7 @@ import { requireWorker } from "@/lib/worker-session";
 import { loadSharing } from "@/lib/sharing-data";
 import { loadAvailability } from "@/lib/availability-data";
 import { loadCredentials } from "@/lib/credentials-data";
-import { PART_DETAILS, SETUP_COPY, SHARE_GROUPS, SHARING_TEXT_VERSION } from "@/lib/sharing";
+import { PART_DETAILS, SETUP_COPY, SHARE_GROUPS, SHARING_COPY, SHARING_TEXT_VERSION } from "@/lib/sharing";
 import { availabilitySummary, isEmptyAvailability } from "@/lib/availability";
 import { credentialName } from "@/lib/credentials";
 import { SETUP_STEPS, setupOrigin, setupStep } from "@/lib/setup-flow";
@@ -71,6 +71,18 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
                 </li>
               ))}
             </ul>
+            {/* Volunteer work is apart from the scorecard, with its own audience (VOLUNTEERS.md slice 5). */}
+            <ul className="space-y-3">
+              <li className="space-y-0.5 text-sm">
+                <span className="flex flex-wrap justify-between gap-x-4">
+                  <span className="text-fg">{PART_DETAILS.volunteer.label}</span>
+                  <span className="text-muted">{SHORT[c.audiences.volunteer]}</span>
+                </span>
+                <span className="text-hint block">{SETUP_COPY.volunteerIntro(PART_DETAILS.volunteer.covers)}</span>
+              </li>
+            </ul>
+            {/* Done records the choices under the sharing wording, so the words that widen "apply to" are shown here too. */}
+            <p className="text-hint">{SHARING_COPY.volunteerHint}</p>
             <Link href="/profile/sharing" className="link text-sm">Change who sees what</Link>
           </>
         )}

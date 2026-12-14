@@ -11,7 +11,7 @@ vi.mock("@/app/messages/actions", () => ({ startDirect: async () => {} }));
 
 function fixture(): ApplicantPage {
   const scorecard = shareScorecard(computeScorecard([]), ALL_SHARED);
-  const job = { id: "job", title: "Fixture job", type: "CANVASS" as const, status: "PUBLISHED" as const,
+  const job = { id: "job", title: "Fixture job", type: "CANVASS" as const, compensationMethod: "HOURLY" as const, status: "PUBLISHED" as const,
     startsAt: null, endsAt: null, requirements: {}, campaignDisclosure: null,
     jurisdiction: { state: "CO", rules: {} }, org: { approved: true } };
   return {
@@ -19,7 +19,7 @@ function fixture(): ApplicantPage {
       worker: { id: "worker", displayName: "Fixture candidate", closedAt: null }, job },
     facts: { events: [{ id: "event", engagementId: "engagement", type: "APPLIED", reasonCode: null, note: null, createdAt: new Date("2026-11-01") }], inReview: false, offerExpiresAt: null },
     access: null, open: true, appJob: applicantJob(job), free: null, creds: [], snapshot: null, hired: false,
-    profile: { displayName: "Fixture candidate", today: "2026-11-08", scorecard: { lifetime: scorecard, "12m": scorecard, "90d": scorecard }, availability: null, credentials: [], experience: [], fit: employerFitView(null, { orgHasRelationship: true }) },
+    profile: { displayName: "Fixture candidate", today: "2026-11-08", scorecard: { lifetime: scorecard, "12m": scorecard, "90d": scorecard }, availability: null, credentials: [], volunteer: "withheld", experience: [], fit: employerFitView(null, { orgHasRelationship: true }) },
   };
 }
 const render = (a: ApplicantPage) => renderToStaticMarkup(<ApplicantRecord applicant={a} now={new Date("2026-11-08")} invitation={<p>Existing invitation composer</p>} />);

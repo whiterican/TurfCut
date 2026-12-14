@@ -11,6 +11,9 @@ import { money } from "@/lib/pay";
 import { URGENCY, applicationsByJob, byUrgency, deskParts, noCheckoutVisibility, seatsWhenLabel, setupRank, setupSteps, shortOfHeadcount, weekAhead, type DeskParts, type WeekRow } from "@/lib/desk";
 
 /** One row in "Needs you": what, what it's about, since when, and the next step with where to take it. */
+/** A shift row's job line: a volunteer job says so (VOLUNTEERS.md: unpaid work is always labelled). */
+const jobSub = (job: { title: string; compensationMethod: string }) => (job.compensationMethod === "VOLUNTEER" ? `${job.title} · Volunteer` : job.title);
+
 export interface DeskItem {
   key: string;
   title: string;
@@ -72,7 +75,7 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
       : null,
     parts.hiring
       ? // Only jobs that can still accept: the job page refuses on paused (hiringOpenWhere, as the feed), closed or ended ones.
-        db().engagement.findMany({ where: { status: "APPLIED", job: { orgId, ...live, AND: [hiringOpenWhere(now)] } }, select: { jobId: true, createdAt: true, job: { select: { title: true } } } })
+        db().engagement.findMany({ where: { status: "APPLIED", job: { orgId, ...live, AND: [hiringOpenWhere(now)] } }, select: { jobId: true, createdAt: true, job: { select: { title: true, compensationMethod: true } } } })
       : null,
     parts.week
       ? db().shift.findMany({
@@ -85,7 +88,7 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
     noCheckout === "names"
       ? db().shift.findMany({
           where: stillIn,
-          select: { id: true, endsAt: true, engagement: { select: { worker: { select: { displayName: true } }, job: { select: { title: true } } } } },
+          select: { id: true, endsAt: true, engagement: { select: { worker: { select: { displayName: true } }, job: { select: { title: true, compensationMethod: true } } } } },
           // Oldest first, like every other kind in Needs you: the stalest is the most overdue.
           orderBy: [{ endsAt: "asc" }, { id: "asc" }],
           take: 50,
@@ -108,12 +111,12 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
 
   const needs: DeskItem[] = [];
   if (parts.field && ops) {
-    for (const r of ops.late) needs.push({ key: `late-${r.shift.id}`, title: `${r.shift.engagement.worker.displayName} hasn't checked in`, sub: r.shift.engagement.job.title, tag: "Late", state: "overdue", href: `/shifts/${r.shift.id}`, action: "Open shift", when: { label: "Due", at: r.shift.startsAt }, rank: URGENCY.late });
-    for (const s of stillInRows ?? []) needs.push({ key: `nocheckout-${s.id}`, title: `No check-out from ${s.engagement.worker.displayName}`, sub: s.engagement.job.title, tag: "No check-out", state: "overdue", href: `/shifts/${s.id}`, action: "Open shift", when: { label: "Was due to end", at: s.endsAt }, rank: URGENCY.noCheckout });
-    for (const r of ops.awaitingReview) needs.push({ key: `review-${r.shift.id}`, title: `Review ${r.shift.engagement.worker.displayName}'s shift`, sub: r.shift.engagement.job.title, tag: "Review", state: "pending", href: `/shifts/${r.shift.id}`, action: "Review shift", when: r.state.checkedOutAt ? { label: "Checked out", at: r.state.checkedOutAt } : undefined, rank: URGENCY.review });
+    for (const r of ops.late) needs.push({ key: `late-${r.shift.id}`, title: `${r.shift.engagement.worker.displayName} hasn't checked in`, sub: jobSub(r.shift.engagement.job), tag: "Late", state: "overdue", href: `/shifts/${r.shift.id}`, action: "Open shift", when: { label: "Due", at: r.shift.startsAt }, rank: URGENCY.late });
+    for (const s of stillInRows ?? []) needs.push({ key: `nocheckout-${s.id}`, title: `No check-out from ${s.engagement.worker.displayName}`, sub: jobSub(s.engagement.job), tag: "No check-out", state: "overdue", href: `/shifts/${s.id}`, action: "Open shift", when: { label: "Was due to end", at: s.endsAt }, rank: URGENCY.noCheckout });
+    for (const r of ops.awaitingReview) needs.push({ key: `review-${r.shift.id}`, title: `Review ${r.shift.engagement.worker.displayName}'s shift`, sub: jobSub(r.shift.engagement.job), tag: "Review", state: "pending", href: `/shifts/${r.shift.id}`, action: "Review shift", when: r.state.checkedOutAt ? { label: "Checked out", at: r.state.checkedOutAt } : undefined, rank: URGENCY.review });
   }
   if (parts.hiring && apps && jobs) {
-    for (const g of applicationsByJob(apps.map((a) => ({ jobId: a.jobId, title: a.job.title, appliedAt: a.createdAt })))) {
+    for (const g of applicationsByJob(apps.map((a) => ({ jobId: a.jobId, title: jobSub(a.job), appliedAt: a.createdAt })))) {
       needs.push({ key: `apps-${g.jobId}`, title: `${plural(g.count, "application")} waiting`, sub: g.title, tag: "Applied", state: "pending", href: `/hiring/${g.jobId}/applicants`, action: "See applicants", when: { label: "Oldest", at: g.oldest }, rank: URGENCY.applications, count: g.count });
     }
     // A paused job can't take anyone, so its open seats aren't something to act on; its hires and shifts stay on the Desk.

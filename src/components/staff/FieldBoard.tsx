@@ -18,6 +18,7 @@ export function FieldBoard({ rows, empty, showArea = false }: { rows: FieldRow[]
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="section-title">
               {g.jobTitle}
+              {g.volunteer && <span className="badge-neutral ml-2 align-middle">Volunteer</span>}
               <span className="text-muted-sm font-normal"> · {g.staging ?? "No staging point set"}</span>
             </h2>
             {/* The group's figures tick with the live summary when the page has one (P1.7); the counts the server rendered are the fallback. */}

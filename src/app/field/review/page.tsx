@@ -32,7 +32,7 @@ export default async function ReviewQueuePage() {
               <Link transitionTypes={["nav-forward"]} href={`/shifts/${r.shiftId}`} className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 transition hover:bg-surface-2">
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-fg">{r.worker}</span>
-                  <span className="block truncate text-xs text-muted">{r.jobTitle} · {r.state.signatures} signatures{r.state.packetsOut.length ? ` · ${r.state.packetsOut.length} packets not returned` : ""}</span>
+                  <span className="block truncate text-xs text-muted">{r.jobTitle}{r.volunteer ? " · Volunteer" : ""} · {r.state.signatures} signatures{r.state.packetsOut.length ? ` · ${r.state.packetsOut.length} packets not returned` : ""}</span>
                 </span>
                 {r.state.closeout ? (
                   <StatusChip state="disputed" label="Corrected since review" className="shrink-0" />

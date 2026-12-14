@@ -2,12 +2,13 @@ import Link from "next/link";
 import { ReadingPage } from "@/components/layout/Page";
 import { db } from "@/lib/db";
 import { requireWorker } from "@/lib/worker-session";
-import { loadCampaignHistory, loadScorecardPeriods } from "@/lib/scorecard-data";
+import { loadCampaignHistory, loadScorecardPeriods, loadVolunteerRecord } from "@/lib/scorecard-data";
 import { loadLatestPreference } from "@/lib/political-fit-data";
 import { VISIBILITY_OPTIONS } from "@/lib/political-fit";
 import { ExperienceForm } from "@/components/ExperienceForm";
 import { ExperienceList } from "@/components/ExperienceList";
 import { ScorecardPanel } from "@/components/ScorecardPanel";
+import { VolunteerRecordPanel } from "@/components/VolunteerRecordPanel";
 import { ALL_SHARED, shareScorecardPeriods } from "@/lib/shared-scorecard";
 import { removeExperience } from "./actions";
 import { PhoneForm } from "@/components/PhoneForm";
@@ -38,7 +39,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   // The worker's own photo, shown to them at the top of their own profile.
   const session = await getSessionProfile();
   const setupDone = (await searchParams).setup === "done";
-  const [worker, records, scorecard, fit, history, sharing, avail, creds] = await Promise.all([
+  const [worker, records, scorecard, fit, history, sharing, avail, creds, volunteer] = await Promise.all([
     db().worker.findUniqueOrThrow({ where: { id: workerId }, select: { displayName: true, phone: true, payoutsEnabled: true, stripeAccountId: true } }),
     db().experienceRecord.findMany({ where: { workerId }, orderBy: { startDate: "desc" } }),
     loadScorecardPeriods(workerId),
@@ -47,6 +48,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     loadSharing(workerId),
     loadAvailability(workerId),
     loadCredentials(workerId),
+    loadVolunteerRecord(workerId),
   ]);
   const mode = fit && VISIBILITY_OPTIONS.find((o) => o.value === fit.visibilityMode);
   // Matches (C3.4) need a home area Turfcut can place; say so rather than leave the worker unfindable.
@@ -135,6 +137,14 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         <h2 className="section-title">Work record</h2>
         <ScorecardPanel periods={shareScorecardPeriods(scorecard, ALL_SHARED)} history={history} ringScope={workerId} collapseMath />
       </section>
+
+      {/* Volunteer work (VOLUNTEERS.md slice 5): its own section, only once the worker has a volunteer shift. */}
+      {volunteer && (
+        <section className="section" id="volunteer">
+          <h2 className="section-title">Volunteer work</h2>
+          <VolunteerRecordPanel record={volunteer} seenBy={sharing.choices.audiences.volunteer === "NOBODY" ? null : AUDIENCE_SHORT[sharing.choices.audiences.volunteer]} />
+        </section>
+      )}
 
       <section className="section" id="experience">
         <h2 className="section-title">Experience</h2>

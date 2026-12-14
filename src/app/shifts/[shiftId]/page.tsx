@@ -125,9 +125,12 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
     isWorker && pay?.state.status === "APPROVED" && pay.amountCents > 0 && readiness === "setup"
       ? payoutCta(readiness, !!(await db().worker.findUnique({ where: { id: s.engagement.workerId }, select: { stripeAccountId: true } }))?.stripeAccountId)
       : null;
+  const volunteerShift = s.engagement.job.compensationMethod === "VOLUNTEER";
   const steps = shiftProgress(
     f,
-    pay
+    volunteerShift
+      ? undefined
+      : pay
       ? {
           done: pay.state.status === "PAID",
           at: pay.state.paidAt ?? undefined,
@@ -136,7 +139,8 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
         }
       : st.closeout?.status === "REJECTED"
         ? { done: false, detail: "No pay recorded — the shift wasn't approved" }
-        : undefined
+        : undefined,
+    { volunteer: volunteerShift }
   );
   // What approving would record, so the supervisor sees the pay they approve.
   const job0 = s.engagement.job;
@@ -269,7 +273,13 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             </>
           )
         }
-        chips={<StatusBadge status={state} />}
+        chips={
+          <>
+            <StatusBadge status={state} />
+            {/* Unpaid work is always labelled, so neither side reads it as a paid shift (VOLUNTEERS.md). */}
+            {volunteerShift && <span className="badge-neutral">Volunteer</span>}
+          </>
+        }
       >
         {/* Outdoors in glare: the Sunlight theme, one tap away on the field-day screen (P1.5). */}
         {isWorker && <SunlightToggle />}
@@ -332,7 +342,8 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
           <h2 className="section-title">Who handles problems</h2>
           <dl className="list-card">
             <Row label="Emergencies">{contacts.emergency}</Row>
-            <Row label="Pay disputes">{contacts.disputes}</Row>
+            {/* Volunteer work has no pay, so there is nothing to dispute (VOLUNTEERS.md). */}
+            {!volunteerShift && <Row label="Pay disputes">{contacts.disputes}</Row>}
             <Row label="Lost materials">{contacts.lostMaterials}</Row>
           </dl>
         </section>
@@ -454,10 +465,13 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
             )}
             {st.checkedOutAt && payLocked && (
               <p className="text-muted-sm">
-                {pay ? <>Pay for this shift ({money(pay.amountCents)}) is approved for payment, so the review and counts are final.</> : <>This shift&apos;s review is final.</>} Your owner or finance team can make a pay adjustment if something changed.
+                {pay ? <>Pay for this shift ({money(pay.amountCents)}) is approved for payment, so the review and counts are final.</> : <>This shift&apos;s review is final.</>}{volunteerShift ? "" : " Your owner or finance team can make a pay adjustment if something changed."}
               </p>
             )}
             {st.checkedOutAt && !payLocked && offlineNote && <p className="text-sm font-semibold text-danger-msg" role="note">{offlineNote}</p>}
+            {st.checkedOutAt && !payLocked && volunteerShift && (
+              <p className="text-muted-sm" role="note">Volunteer shift: approving verifies the work and records no pay.</p>
+            )}
             {st.checkedOutAt && !payLocked && approvePreview && (
               <p className="text-muted-sm" role="note">
                 {approvePreview.ok ? (
@@ -496,7 +510,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
               </ActionButton>
             )}
             {live && !petition && <p className="text-muted-sm">The worker is on shift. Review opens when they check out.</p>}
-            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} workType={f.workType} packetsOut={st.packetsOut} />}
+            {!payLocked && <EnterEntry action={correctionStep} shiftId={s.id} workType={f.workType} packetsOut={st.packetsOut} volunteer={volunteerShift} />}
             <p className="text-hint">Every entry is permanent and records who made it. A later review, recount or correction supersedes an earlier one.</p>
           </div>
         </section>
@@ -570,7 +584,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ shiftId:
               </li>
             ))}
           </ul>
-          <p className="text-hint">Your original entries are kept. If a correction is wrong, dispute this shift&apos;s pay from Earnings.</p>
+          <p className="text-hint">Your original entries are kept. If a correction is wrong, {volunteerShift ? "ask the organization: volunteer work has no pay to dispute." : <>dispute this shift&apos;s pay from Earnings.</>}</p>
         </section>
       )}
       {!isWorker && turfSection}

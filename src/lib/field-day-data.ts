@@ -6,7 +6,7 @@ import { needsReview } from "@/lib/field-view";
 import { db } from "@/lib/db";
 import { areaMembers } from "@/lib/access-data";
 import { ASSIGN_TX, assignProblem, sameTurf } from "@/lib/turf-assign";
-import { canScheduleShift, UUID_RE } from "@/lib/jobs";
+import { canScheduleShift, isVolunteer, UUID_RE } from "@/lib/jobs";
 import { applyReviewPlan, payLock, planReview, reviewLockProblem, withdrawStalePay } from "@/lib/pay-data";
 import { correctTime, placeTime, timeProblem, wasOffline, type QueuedAction } from "@/lib/offline-sync";
 import {
@@ -131,6 +131,9 @@ export async function scheduleShift(
     // Closure takes the same lock first, so this can't race it.
     const w = await tx.worker.findUniqueOrThrow({ where: { id: e.workerId }, select: { closedAt: true } });
     if (w.closedAt) return { ok: false as const, reason: "This worker has closed their account." };
+    // Hired still, under the worker's lock: a release or a paid hire that ended a volunteer place may have just moved it.
+    const current = await tx.engagement.findUniqueOrThrow({ where: { id: e.id }, select: { status: true } });
+    if (current.status !== "ACTIVE" && current.status !== "CLAIMED") return { ok: false as const, reason: "Only hired workers can be scheduled." };
     const theirs = await tx.shift.findMany({
       where: { engagement: { workerId: e.workerId }, endsAt: { gt: v.value.startsAt }, startsAt: { lt: v.value.endsAt } },
       select: { startsAt: true, endsAt: true, status: true },
@@ -716,6 +719,7 @@ export async function loadFieldWindow(orgId: string, from: Date, to: Date): Prom
     endsAt: s.endsAt,
     state: shiftState(facts(s)),
     turf: readTurf(s.turfArea),
+    volunteer: isVolunteer(s.engagement.job.compensationMethod),
   }));
 }
 
@@ -731,6 +735,7 @@ export function liveRows(rows: Array<{ shift: LoadedShift; state: ReturnType<typ
     endsAt: s.endsAt,
     state,
     turf: readTurf(s.turfArea),
+    volunteer: isVolunteer(s.engagement.job.compensationMethod),
   }));
 }
 
@@ -758,6 +763,7 @@ export async function loadReviewCandidates(orgId: string, now = new Date(), days
   return shifts.map((s) => ({
     shiftId: s.id,
     jobTitle: s.engagement.job.title,
+    volunteer: isVolunteer(s.engagement.job.compensationMethod),
     worker: s.engagement.worker.displayName,
     startsAt: s.startsAt,
     state: shiftState(facts(s)),

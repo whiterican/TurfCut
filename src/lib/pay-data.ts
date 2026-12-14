@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { DEMO_SEEDED_MARKER, liveStripeDemoPayProblem, seededDemoIdsFromMarkers, stripeKeyMode } from "@/lib/demo-accounts";
 import { UUID_RE } from "@/lib/jobs";
+import { VOLUNTEER_NO_DISPUTE } from "@/lib/volunteer-engagements";
 import { canUse, liveGrants, rolesFor, type Grants } from "@/lib/access";
 import type { Role } from "@/lib/auth";
 import { ProviderError, type PayoutProvider, type ProviderEvent } from "@/lib/payout-provider";
@@ -324,7 +325,8 @@ export async function loadWorkerEarnings(workerId: string): Promise<{ campaigns:
     db().payout.findMany({ where: { workerId }, include: { events: true }, orderBy: { createdAt: "asc" } }),
     db().payDispute.findMany({ where: { workerId }, include: { resolution: true, worker: { select: { profileId: true } }, messages: { select: { authorId: true, createdAt: true } } }, orderBy: { createdAt: "asc" } }),
     db().shift.findMany({
-      where: { engagement: { workerId }, validations: { some: { workEventId: null } } },
+      // Volunteer shifts have no pay (VOLUNTEERS.md): never listed here, not even at $0. Their reviews live on the record.
+      where: { engagement: { workerId, job: { compensationMethod: { not: "VOLUNTEER" } } }, validations: { some: { workEventId: null } } },
       select: {
         id: true,
         startsAt: true,
@@ -414,13 +416,14 @@ export async function openDispute(
     const s = await tx.shift.findUnique({
       where: { id: shiftId },
       select: {
-        engagement: { select: { id: true, workerId: true, job: { select: { orgId: true } } } },
+        engagement: { select: { id: true, workerId: true, job: { select: { orgId: true, compensationMethod: true } } } },
         validations: { where: { workEventId: null }, select: { id: true } },
         payDisputes: { select: { id: true, resolution: { select: { id: true } } } },
         payouts: { where: { kind: "SHIFT" }, include: { events: true }, orderBy: { createdAt: "desc" } },
       },
     });
     if (!s || s.engagement.workerId !== actor.workerId) return { ok: false as const, reason: "Shift not found." };
+    if (s.engagement.job.compensationMethod === "VOLUNTEER") return { ok: false as const, reason: VOLUNTEER_NO_DISPUTE };
     const problem = disputeProblem({
       reviewed: s.validations.length > 0,
       openDispute: s.payDisputes.some((d) => !d.resolution),

@@ -68,7 +68,7 @@ const WORK_ENTRIES: Record<"PETITION" | "CANVASS" | "PHONE", Array<[string, stri
   PHONE: [["CALL", "Calls made"], ["CONTACT", "Conversations reached"]],
 };
 
-export function EnterEntry({ action, shiftId, workType, packetsOut }: { action: Action; shiftId: string; workType: "PETITION" | "CANVASS" | "PHONE"; packetsOut: string[] }) {
+export function EnterEntry({ action, shiftId, workType, packetsOut, volunteer = false }: { action: Action; shiftId: string; workType: "PETITION" | "CANVASS" | "PHONE"; packetsOut: string[]; volunteer?: boolean }) {
   const [state, formAction, pending] = useActionState(action, initial);
   const types: Array<[string, string]> = [
     ["CHECK_IN", "Check-in"],
@@ -120,7 +120,7 @@ export function EnterEntry({ action, shiftId, workType, packetsOut }: { action: 
         )}
         <Reason />
         <button className="btn-secondary btn-sm" disabled={pending}>{pending ? "Saving…" : "Enter it in the worker's name"}</button>
-        <p className="text-hint">Entered in the worker&apos;s name, signed by you, at the time you give. It counts toward pay like any other entry; if pay was already recorded, the shift needs approving again.</p>
+        <p className="text-hint">Entered in the worker&apos;s name, signed by you, at the time you give. {volunteer ? "It counts toward the verified record like any other entry; if the shift was already approved, it needs approving again." : "It counts toward pay like any other entry; if pay was already recorded, the shift needs approving again."}</p>
         <Status state={state} />
       </form>
     </details>

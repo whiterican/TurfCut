@@ -17,7 +17,7 @@ const petition: ApplicantJob = {
 const canvass: ApplicantJob = { ...petition, type: "CANVASS", requirements: { ...petition.requirements, registration: true } };
 const weekends: Availability = { weekly: { sat: [{ from: "09:00", to: "15:00" }], sun: [{ from: "00:00", to: "24:00" }] }, exceptions: [{ date: "2026-10-17", ranges: [] }, { date: "2026-10-14", ranges: [{ from: "18:00", to: "21:00" }] }], note: null };
 const empty = shareScorecard(computeScorecard([]), ALL_SHARED);
-const none = shareScorecard(computeScorecard([]), { output: false, quality: false, reliability: false, history: false, availability: false, credentials: false });
+const none = shareScorecard(computeScorecard([]), { output: false, quality: false, reliability: false, history: false, availability: false, credentials: false, volunteer: false });
 const facts = (over: Partial<ApplicantFacts> = {}): ApplicantFacts => ({
   engagementId: "e1", name: "Alex Rivera", closed: false, status: "APPLIED", stage: "Applied",
   appliedAt: new Date("2026-10-02T15:00:00Z"), scorecard: empty, availability: weekends, credentials: [], ...over,
@@ -147,7 +147,7 @@ describe("applicant filters", () => {
 
 describe("C3.2 review fixes", () => {
   const today = "2026-10-09";
-  const someShared = shareScorecard(computeScorecard([]), { output: true, quality: true, reliability: true, history: false, availability: true, credentials: true });
+  const someShared = shareScorecard(computeScorecard([]), { output: true, quality: true, reliability: true, history: false, availability: true, credentials: true, volunteer: false });
   it("without hours and history, a metric with no work reads 'Not shared', never 'No data yet' (that would reveal history)", () => {
     const cells = applicantCells(facts({ scorecard: someShared }), petition, ["signaturesPerActiveHour", "acceptanceRate", "showRate", "shifts"], today, "/x");
     for (const k of ["signaturesPerActiveHour", "acceptanceRate", "showRate", "shifts"]) expect(cells[k]).toMatchObject({ text: "Not shared", withheld: true });

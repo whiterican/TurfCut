@@ -39,15 +39,15 @@ describe("jurisdiction rules (M10.3)", () => {
   });
 
   describe("listing volunteer work on a profile is what switches it on in a place", () => {
-    // Off whatever the shell running the tests has exported; the "on" case below switches it on itself.
-    beforeEach(() => vi.stubEnv("TURFCUT_VOLUNTEERS", ""));
+    // Stopped (the emergency stop) for the first case; the "on" case below switches it back on itself.
+    beforeEach(() => vi.stubEnv("TURFCUT_VOLUNTEERS", "0"));
     afterEach(() => vi.unstubAllEnvs());
     const fields: Record<string, string[]> = { methods: ["HOURLY", "VOLUNTEER"], notes: ["Counsel memo of Nov 25"] };
 
-    it("so the server refuses it while volunteering is off, whatever the form posted (the box is not on the form either)", () => {
+    it("so the server refuses it while volunteering is stopped, whatever the form posted", () => {
       const posted = rulesFromForm((n) => fields[n] ?? []);
       expect(posted.compensationAllowed).toEqual(["HOURLY", "VOLUNTEER"]);
-      expect(rulesProblems(posted)).toEqual(["Volunteer work can't be allowed on a rule profile yet: it isn't available."]);
+      expect(rulesProblems(posted)).toEqual(["Volunteer work can't be allowed on a rule profile right now: volunteering is stopped."]);
       // Paid methods are judged as before.
       expect(rulesProblems(readRules({ compensationAllowed: ["HOURLY", "SHIFT_RATE"] }))).toEqual([]);
     });

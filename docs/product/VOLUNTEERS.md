@@ -1,7 +1,7 @@
 # Volunteers: plan and schema proposal
 
-Status: **approved by Caden, Nov 25 2026; being built slice by slice.** Volunteering cannot be switched on anywhere
-until the last slice: see "Switching it on".
+Status: **approved by Caden, Nov 25 2026; built in slices 1–5c.** The code's switch is on; volunteering is open in a
+place only once staff tick "Volunteer (unpaid)" on that place's rule profile, on counsel's word: see "Switching it on".
 
 Asked for by Caden, Nov 25 2026: "a volunteer system so people can volunteer to knock doors outside of paid gigs".
 
@@ -95,32 +95,93 @@ Each is its own reviewed PR, in this order.
 
 ## Switching it on
 
-Two locks, both closed until the last slice.
+Two locks. The first opened with slice 5c; the second is per place.
 
-1. **A switch in the code** (`VOLUNTEERING_LIVE` in `src/lib/jobs.ts`, `false`). While it is off, the form refuses
-   a volunteer job, a stored one cannot publish, and staff cannot list `VOLUNTEER` on a rule profile, whatever a
-   request carries. It is a constant, not a setting, so production cannot be switched on by a stray environment
-   variable; tests and local work turn it on with `TURFCUT_VOLUNTEERS=1`, which production ignores. The last slice
-   sets it to `true`.
-2. **The rule profile.** With the switch on, a volunteer job still publishes only where the profile lists
-   `VOLUNTEER`, and the only way to list it is the box on the staff rule-profile form, also added by the last
-   slice.
+1. **A switch in the code** (`VOLUNTEERING_LIVE` in `src/lib/jobs.ts`, `true` since slice 5c). Setting the
+   environment variable `TURFCUT_VOLUNTEERS=0` stops it again, in any environment: an emergency stop that can only
+   restrict (any value but empty, `1`, `on` or `true` stops it, so a typo fails safe; docs/OPERATIONS.md has the
+   steps). While stopped, the form refuses a volunteer job, a stored one cannot publish, and staff cannot list
+   `VOLUNTEER` on a new rule profile version, whatever a request carries. Volunteer jobs already published keep
+   running and taking sign-ups, and move onto a newly approved version as usual (the stop is never part of the
+   rules check, so it can't freeze them); they can't be edited or republished until the stop is lifted.
+2. **The rule profile.** A volunteer job publishes only where the place's profile lists `VOLUNTEER`. The only way to
+   list it is the "Volunteer (unpaid)" box on the staff rule-profile form, which asks for counsel's word first, and
+   a new profile version goes through the usual staff approval.
 
-Until every slice is merged the app has gaps a live volunteer job would fall into (listed below), so nothing
-half-built can be switched on. After that, volunteering is on in a place when Turfcut staff tick the box for that
-place's profile on counsel's word, and nowhere else.
+Volunteering is on in a place when Turfcut staff tick the box for that place's profile on counsel's word, and
+nowhere else. No profile lists it today.
 
-### Gaps the later slices close (why the switch stays off)
+For Caden: the job builder's "Volunteer (unpaid)" pay option and the feed's volunteer filter show everywhere now,
+although no profile lists volunteer work yet. An organization that picks it is told at publishing that the place's
+rules don't cover volunteer work. If you'd rather hide both until some approved profile lists it, say so; it is a
+small change.
 
-- Slice 2: the job builder has no volunteer option, and would turn a volunteer draft into an hourly one on save.
-- Slice 3: nothing yet stops a person being paid by and volunteering for the same organization; a volunteer
-  engagement would count as a working relationship for the "organizations I've worked with" sharing audience.
-- Slice 4: the shift page still shows a pay step; a worker's earnings would list a volunteer shift at $0; a pay
-  dispute could be opened on one; a volunteer review has no "final" state (that comes from pay lines today); job
-  cards answer "is this payable" as if every job paid.
-- Slice 5: the scorecard, shared scorecards, Matches and Applicants would show volunteer work to people the worker
-  has not chosen. The sharing form does not carry the volunteer setting yet (saving it keeps the stored value, and
-  no row means nobody); adding it means a new version of the consent text.
+### Gaps the slices closed (why the switch stayed off until 5c)
+
+- ~~Slice 2: the job builder has no volunteer option, and would turn a volunteer draft into an hourly one on save.~~
+  Closed by slice 2: the builder offers "Volunteer (unpaid)" while the switch is on, and on any job already stored as
+  one (so a save never turns it hourly). The rate field goes for a volunteer job, cards and the job page say
+  "Volunteer" where the pay would be and never "gross", and the feed has a "Volunteer" chip (shown once the switch is
+  on) over `?pay=volunteer` / `?pay=paid`.
+- ~~Slice 3: nothing yet stops a person being paid by and volunteering for the same organization.~~ Closed by slice 3:
+  every way a volunteer place starts or moves on (apply, claim, invite, offer, accept) is refused, under the worker's
+  lock, to someone with any engagement on one of the organization's paid jobs, in any state; each side is told why
+  in its own words, and the job page shows the reason in place of the sign-up buttons. A paid hire (an instant
+  claim, or an accepted invitation or offer) ends the worker's volunteer sign-ups with that organization: each gets a
+  new history line saying why (withdrawn, or declined for an unanswered invitation or offer), and its shifts not
+  checked in and not yet over are cancelled: excused on the scorecard if not yet begun, late if begun. A shift under way
+  makes the hire wait for the check-out; a shift whose time passed without a check-in is left as it stands. A
+  volunteer job's buttons read "Sign up to volunteer" and "Volunteer for a spot". On a paid job the worker is told,
+  before joining or accepting, how many volunteer sign-ups with the organization it would end. An unanswered
+  volunteer invitation or offer is recorded as declined; anything else as withdrawn.
+  Left for slice 5, with the rest of what the organization sees: a volunteer label in Applicants (the job itself is
+  already labelled there). The rule is enforced by the app, under the worker's lock, with no database rule behind it:
+  a trigger would be a schema change and needs your word.
+  **For Caden:** as this doc's own words say ("applied, invited, offered…"), a paid invitation counts as paid work
+  even if the worker never answered it or declined it, so one paid invitation ends that person's volunteering for the
+  organization for good. The review pointed out this differs from the app's usual reading that an invitation alone is
+  the organization's act, not the worker's. Counting only paid work the worker took up (applied, claimed, accepted)
+  is a one-line change; say which you want.
+  **For Caden:** a volunteer sign-up still counts as the worker's own act for the "organizations you apply to, claim
+  a spot with or accept an invitation from" sharing audience, as the consent's words read (signing up is applying).
+  It is also what lets the organization open its volunteer's profile to schedule them. Leaving it out would need
+  new consent wording; say if you want that.
+- ~~Slice 4: the shift page still shows a pay step; earnings would list a volunteer shift at $0; a pay dispute could
+  be opened on one; job cards answer "is this payable" as if every job paid.~~ Closed by slice 4:
+  - **Shift page:** a volunteer shift's steps end at its review, with no payout step after it, no pay estimate, and
+    no "Pay disputes" contact.
+  - **Earnings:** volunteer shifts are left out entirely, not shown at $0; statements were already built from pay
+    lines, which volunteer work never has.
+  - **Pay disputes:** refused on a volunteer shift, with the reason.
+  - **Job card:** asks "Pay" and "What gets verified" in place of "What you're paid" and "What counts as payable",
+    with no disputes contact.
+  - **Field board and review queue:** the job reads "Volunteer".
+  **For Caden:** a paid review becomes final once its pay is approved for payment. A volunteer review has no pay line,
+  so it stays open to re-review, as slice 1's tests already expect. Nothing is owed on it, so this seems harmless. Say
+  if you'd rather it close after a set time.
+- Slice 5: ~~the scorecard, shared scorecards, Matches and Applicants would show volunteer work to people the worker
+  has not chosen.~~ Closed by slice 5a: the scorecard, and so every view built from it (Matches, Applicants, hiring
+  snapshots, shared scorecards, the organization's worker page and the preview), reads paid work only. Volunteer
+  work is its own record of counts (verified shifts, hours, doors, contacts, organizations), never a rate or a
+  show rate, on the worker's own profile only; the data export says which shifts and engagements were volunteer work.
+  ~~Still open for slice 5b: the sharing setting, and a volunteer label in Applicants.~~ Closed by slice 5b:
+  - **Sharing:** Who sees what and the first-run setup gain "Volunteer work", Nobody by default, with the same three
+    audiences. The wording is a new version (`v5-2026-12-13`), so every worker is asked again; their choices stay in
+    force meanwhile. The wording says that signing up to volunteer counts as applying, for every setting on the page.
+  - **What an organization sees:** only when the worker shares it, and then totals only (verified volunteer shifts,
+    hours, doors, contacts, how many organizations). Never which campaigns or organizations, nor dates: which
+    campaigns someone volunteered for could say what they believe (working agreement 4). It is still never part of
+    the scorecard, Matches, Applicants' columns or any ranking.
+  - **Labels:** the Applicants page of a volunteer job and its Desk row say "Volunteer".
+  - **Political fit counts paid work only.** Its consent's words name applying, claiming and accepting, never
+    volunteering, so a volunteer sign-up never shows an organization the worker's political-fit answers (not on the
+    worker page, the applicant page or the hiring snapshot). The job page says so on a volunteer job.
+  **For Caden:** organizations see volunteer totals, never campaign names, even when the worker shares. Showing names
+  would need new consent wording; say if you want that.
+  **For Caden:** letting volunteer organizations see political-fit answers would need a new political-fit wording
+  version (everyone asked again); it is left out until you say.
+  **For Caden:** the new sharing wording asks every worker to confirm again, and a findable worker drops out of
+  Matches until they do. That happens with any wording change; it lands just before volunteering is switched on.
 
 ## Not in the first version
 

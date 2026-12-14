@@ -379,10 +379,22 @@ export async function jobsWithPolls(jobIds: string[]): Promise<Set<string>> {
 }
 
 /**
- * How many doors of the organization's jobs had a poll answered (not declined) since `since`: a count of stops,
- * never what was answered, so the Overview shows it without a poll read (no audit, unlike results and history).
+ * How many doors of the organization's jobs count as polled today: the results' own rule (a door that still reads
+ * Done, with the newest answer to a question not declined), with that answer recorded since `since`. A count of
+ * stops, never what was answered, so the Overview shows it without a poll read (no audit, unlike results and history).
  */
 export async function doorsPolledSince(orgId: string, since: Date): Promise<number> {
-  const rows = await db().pollAnswer.groupBy({ by: ["stopId"], where: { createdAt: { gte: since }, declined: false, question: { job: { orgId } } } });
-  return rows.length;
+  const [row] = await db().$queryRaw<Array<{ n: number }>>`
+    SELECT count(DISTINCT n."stopId")::int AS n FROM (
+      SELECT DISTINCT ON (a."stopId", a."questionId") a."stopId", a."declined", a."createdAt"
+      FROM "public"."PollAnswer" a
+      JOIN "public"."WalkbookStop" s ON s."id" = a."stopId"
+      JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
+      JOIN "public"."Job" j ON j."id" = w."jobId" AND j."orgId" = ${orgId}::uuid
+      WHERE a."stopId" IN (SELECT r."stopId" FROM "public"."PollAnswer" r WHERE r."createdAt" >= ${since})
+        AND (SELECT o."outcome" FROM "public"."StopOutcome" o WHERE o."stopId" = a."stopId" ORDER BY o."createdAt" DESC, o."id" DESC LIMIT 1) = 'DONE'
+      ORDER BY a."stopId", a."questionId", a."createdAt" DESC, a."id" DESC
+    ) n
+    WHERE NOT n."declined" AND n."createdAt" >= ${since}`;
+  return row?.n ?? 0;
 }

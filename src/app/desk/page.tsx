@@ -48,7 +48,8 @@ const NEED_LABELS: Record<keyof typeof URGENCY, string> = {
  * banking, doors polled for a poll (lib/desk fieldTallies). Then the field activity map
  * (assigned turf only, never a person's position) beside what needs the
  * organization. Every figure ticks while the page is open (P1.7); each is a
- * real count of today's shifts, so a zero is a zero.
+ * real count of today's shifts, so a zero is a zero. Doors polled is the one
+ * exception: counted from the poll answers when the page loads, not live.
  */
 function FieldToday({ ops, work, now, needs }: { ops: NonNullable<Awaited<ReturnType<typeof loadDesk>>["today"]>; work: NonNullable<Awaited<ReturnType<typeof loadDesk>>["work"]>; now: Date; needs: Array<{ rank: number; count?: number }> }) {
   const live = summarizeField(liveRows(ops.rows), now);

@@ -149,8 +149,11 @@ export function readSummary(v: unknown): FieldSummary | null {
   const o = v as Record<string, unknown>;
   const t = o.today as Record<string, unknown> | undefined;
   if (typeof o.at !== "string" || typeof o.version !== "string" || !t || !Array.isArray(o.groups) || !Array.isArray(o.zones)) return null;
-  const keys: (keyof FieldTotals)[] = ["due", "dueCheckedIn", "underWay", "onGround", "upcoming", "signatures", "doors", "calls", "packetsOut"];
+  const keys: (keyof FieldTotals)[] = ["due", "dueCheckedIn", "underWay", "onGround", "upcoming", "signatures", "doors", "packetsOut"];
   if (!keys.every((k) => Number.isInteger(t[k]))) return null;
+  // Calls came later: a server from before it sends none, which reads as none made (not a broken summary).
+  if (t.calls === undefined) t.calls = 0;
+  else if (!Number.isInteger(t.calls)) return null;
   const rec = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
   if (!o.groups.every((g) => rec(g) && typeof g.key === "string" && ["total", "checkedIn", "packetsOut", "packetsHeld", "signatures"].every((k) => Number.isInteger(g[k])))) return null;
   if (!o.zones.every((z) => rec(z) && typeof z.id === "string" && Number.isInteger(z.total) && Number.isInteger(z.onGround) && rec(z.turf) && Array.isArray(z.turf.coordinates) && Array.isArray(z.turf.coordinates[0]))) return null;

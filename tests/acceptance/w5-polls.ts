@@ -238,9 +238,11 @@ async function makeJob(type: "CANVASS" | "PETITION", title: string) {
 
   // The Overview counts the work the organization does: a polling canvass org sees doors and doors polled.
   const desk = await loadDesk({ profileId: OWNER, orgId: ORG, role: "OWNER" });
-  const polledNow = await p.pollAnswer.groupBy({ by: ["stopId"], where: { declined: false, question: { job: { orgId: ORG } } } });
+  // The results' rule: a door that still reads Done, with a question's newest answer not declined (the export's loader applies it).
+  const jobStops = (await p.walkbookStop.findMany({ where: { walkbook: { jobId: job.id } }, select: { id: true } })).map((st) => st.id);
+  const asResults = new Set([...(await loadNewestJobAnswers(ORG, job.id, jobStops)).entries()].filter(([, a]) => !a.declined).map(([k]) => k.split("|")[0]));
   check("the Overview shows doors and doors polled for an organization that polls at the door", !!desk.work && desk.work.tallies.includes("doors") && desk.work.tallies.includes("polled"), desk.work);
-  check("…counting each door once, however many questions or edits it had", desk.work?.polled === polledNow.length && polledNow.length > 0, { polled: desk.work?.polled, doors: polledNow.length });
+  check("…counting each door once by the results' rule: the door corrected to Not home is not counted", desk.work?.polled === asResults.size && asResults.size > 0 && !asResults.has(s1.id), { polled: desk.work?.polled, asResults: asResults.size });
   check("…and another organization's count has none of them", (await doorsPolledSince(OTHER_ORG, new Date(0))) === 0);
 
   await p.$disconnect();

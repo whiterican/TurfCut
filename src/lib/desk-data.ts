@@ -162,12 +162,13 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
   };
 }
 
-/** A field day's poll answers: the last 18 hours (the same "today" as a worker's own turf). */
-const POLL_DAY_MS = 18 * 3_600_000;
+/** Today's poll answers: from the same start as the day's shifts (loadOps: shifts ending in the last 12 hours). */
+const POLL_DAY_MS = 12 * 3_600_000;
 
 /**
  * The kinds of work the organization does now: its open jobs (published or paused, not ended) and the jobs of
- * today's shifts. Each kind picks its count on the Overview (lib/desk fieldTallies); a poll adds doors polled.
+ * today's shifts. Each kind picks its count on the Overview (lib/desk fieldTallies). Doors polled shows for a
+ * canvass organization with a poll now, or with doors polled today (a job closed since, or its questions replaced).
  */
 async function loadWork(orgId: string, todayJobs: Array<{ id: string; type: string }>, now: Date): Promise<{ tallies: FieldTally[]; polled: number }> {
   const open = await db().job.findMany({
@@ -175,7 +176,9 @@ async function loadWork(orgId: string, todayJobs: Array<{ id: string; type: stri
     select: { id: true, type: true },
   });
   const jobs = [...open, ...todayJobs];
-  const polls = (await jobsWithPolls(jobs.filter((j) => j.type === "CANVASS").map((j) => j.id))).size > 0;
-  const tallies = fieldTallies({ types: jobs.map((j) => j.type), polls });
-  return { tallies, polled: tallies.includes("polled") ? await doorsPolledSince(orgId, new Date(now.getTime() - POLL_DAY_MS)) : 0 };
+  const canvass = jobs.filter((j) => j.type === "CANVASS").map((j) => j.id);
+  const [withPolls, polled] = canvass.length
+    ? await Promise.all([jobsWithPolls(canvass), doorsPolledSince(orgId, new Date(now.getTime() - POLL_DAY_MS))])
+    : [new Set<string>(), 0];
+  return { tallies: fieldTallies({ types: jobs.map((j) => j.type), polls: withPolls.size > 0 || polled > 0 }), polled };
 }

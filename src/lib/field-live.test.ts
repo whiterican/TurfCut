@@ -135,4 +135,12 @@ describe("summarizeField", () => {
     expect(readSummary({ ...s, groups: [{ key: 1, total: 1, checkedIn: 0, packetsOut: 0, packetsHeld: 0, signatures: 0 }] })).toBeNull();
     expect(readSummary({ ...s, zones: [{ id: "z", total: 1, onGround: 0, turf: turfA }] })).not.toBeNull();
   });
+
+  it("reads a summary from a server that sends no calls count as none made", () => {
+    const now = new Date("2026-10-24T16:00:00Z");
+    const s = JSON.parse(JSON.stringify(summarizeField([], now)));
+    delete s.today.calls;
+    expect(readSummary(s)?.today.calls).toBe(0);
+    expect(readSummary({ ...s, today: { ...s.today, calls: "3" } })).toBeNull();
+  });
 });

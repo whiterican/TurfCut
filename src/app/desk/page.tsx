@@ -77,7 +77,7 @@ function FieldToday({ ops, work, now, needs }: { ops: NonNullable<Awaited<Return
               {/* Doors polled is counted on the server when the page loads; the rest tick live. */}
               <p className="stat-tile-figure">{k === "polled" ? work.polled : <LiveFigure of={k} fallback={t[k]} />}</p>
               <p className="stat-tile-label">{TALLY_LABELS[k].tile}</p>
-              <p className="stat-tile-note">{k === "polled" ? "Today, a poll answered at the door" : "Today, as workers report them"}</p>
+              <p className="stat-tile-note">{k === "polled" ? "Today, from the walkbooks: a poll answered at the door" : "Today, as workers report them"}</p>
             </div>
           ))}
         </div>

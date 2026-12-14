@@ -391,10 +391,15 @@ export async function doorsPolledSince(orgId: string, since: Date): Promise<numb
       JOIN "public"."WalkbookStop" s ON s."id" = a."stopId"
       JOIN "public"."Walkbook" w ON w."id" = s."walkbookId"
       JOIN "public"."Job" j ON j."id" = w."jobId" AND j."orgId" = ${orgId}::uuid
-      WHERE a."stopId" IN (SELECT r."stopId" FROM "public"."PollAnswer" r WHERE r."createdAt" >= ${since})
+      -- Today's answers of this organization's own questions (the questionId index), not every organization's.
+      WHERE a."stopId" IN (
+        SELECT r."stopId" FROM "public"."PollAnswer" r
+        WHERE r."createdAt" >= ${since}::timestamp
+          AND r."questionId" IN (SELECT q."id" FROM "public"."PollQuestion" q JOIN "public"."Job" qj ON qj."id" = q."jobId" WHERE qj."orgId" = ${orgId}::uuid)
+      )
         AND (SELECT o."outcome" FROM "public"."StopOutcome" o WHERE o."stopId" = a."stopId" ORDER BY o."createdAt" DESC, o."id" DESC LIMIT 1) = 'DONE'
       ORDER BY a."stopId", a."questionId", a."createdAt" DESC, a."id" DESC
     ) n
-    WHERE NOT n."declined" AND n."createdAt" >= ${since}`;
+    WHERE NOT n."declined" AND n."createdAt" >= ${since}::timestamp`;
   return row?.n ?? 0;
 }

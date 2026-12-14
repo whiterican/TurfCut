@@ -366,3 +366,23 @@ export async function auditPollRead(actor: Staff, jobId: string, kind: "stop_his
   if (recent) return;
   await db().auditEvent.create({ data: { actorId: actor.profileId, action: "poll.answers_read", entityType: "Job", entityId: jobId, metadata: { kind, ...(stopId ? { stopId } : {}) }, createdAt: now } });
 }
+
+/**
+ * Of these jobs, the ones with a poll now (a current question; polls are canvass work only). For the Overview,
+ * which shows a "doors polled" count only to an organization that polls.
+ */
+export async function jobsWithPolls(jobIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(jobIds)];
+  if (!ids.length) return new Set();
+  const qs = await db().pollQuestion.findMany({ where: { jobId: { in: ids }, supersededBy: null, job: { type: "CANVASS" } }, distinct: ["jobId"], select: { jobId: true } });
+  return new Set(qs.map((q) => q.jobId));
+}
+
+/**
+ * How many doors of the organization's jobs had a poll answered (not declined) since `since`: a count of stops,
+ * never what was answered, so the Overview shows it without a poll read (no audit, unlike results and history).
+ */
+export async function doorsPolledSince(orgId: string, since: Date): Promise<number> {
+  const rows = await db().pollAnswer.groupBy({ by: ["stopId"], where: { createdAt: { gte: since }, declined: false, question: { job: { orgId } } } });
+  return rows.length;
+}

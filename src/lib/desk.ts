@@ -201,3 +201,21 @@ export function setupSteps(org: OrgGate, jobs: number, member: Role | AccessSubj
 export function setupRank(step: SetupStep): number {
   return step.key === "setup-approval" && step.state === "blocked" ? URGENCY.paused : URGENCY.setup;
 }
+
+/** One of the Overview's work counts for today: signatures, doors, calls or doors polled. */
+export type FieldTally = "signatures" | "doors" | "calls" | "polled";
+
+/**
+ * Which work counts the Overview shows: the ones the organization's work does (Caden, Dec 14: a door-knocking or
+ * polling organization is not shown a signatures count). Petitions count signatures, canvassing counts doors, phone
+ * banking counts calls (never doors), and a poll on a canvass job adds doors polled. None when there is no work.
+ */
+export function fieldTallies(work: { types: Iterable<string>; polls: boolean }): FieldTally[] {
+  const types = new Set(work.types);
+  const out: FieldTally[] = [];
+  if (types.has("PETITION")) out.push("signatures");
+  if (types.has("CANVASS")) out.push("doors");
+  if (types.has("PHONE")) out.push("calls");
+  if (work.polls && types.has("CANVASS")) out.push("polled");
+  return out;
+}

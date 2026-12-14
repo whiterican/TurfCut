@@ -34,12 +34,12 @@ describe("summarizeField", () => {
     const rows = [
       row("a", { s: { checkedInAt: inAt, signatures: 12, packetsOut: ["P1"] } }),
       row("b", { s: { checkedInAt: inAt, checkedOutAt: outAt, signatures: 5 } }),
-      row("c"), // due, not checked in: late
+      row("c", { s: { calls: 9 } }), // due, not checked in: late (a phone shift's dials still count)
       row("d", { startsAt: new Date("2026-10-24T20:00:00Z") }), // upcoming
       row("e", { s: { cancelled: true, checkedInAt: inAt } }),
     ];
     const s = summarizeField(rows, now);
-    expect(s.today).toEqual({ due: 3, dueCheckedIn: 2, underWay: 2, onGround: 1, upcoming: 1, signatures: 17, doors: 0, packetsOut: 1 });
+    expect(s.today).toEqual({ due: 3, dueCheckedIn: 2, underWay: 2, onGround: 1, upcoming: 1, signatures: 17, doors: 0, calls: 9, packetsOut: 1 });
     expect(s.at).toBe(now.toISOString());
   });
 

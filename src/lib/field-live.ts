@@ -24,6 +24,8 @@ export interface FieldTotals {
   upcoming: number;
   signatures: number;
   doors: number;
+  /** Phone banking: dials made (never doors). */
+  calls: number;
   packetsOut: number;
 }
 
@@ -127,6 +129,7 @@ export function summarizeField(rows: LiveRow[], now: Date): FieldSummary {
       upcoming: live.length - due.length,
       signatures: live.reduce((n, r) => n + r.state.signatures, 0),
       doors: live.reduce((n, r) => n + r.state.doors, 0),
+      calls: live.reduce((n, r) => n + r.state.calls, 0),
       packetsOut: live.reduce((n, r) => n + r.state.packetsOut.length, 0),
     },
     groups: [...groups.values()].sort((a, b) => a.key.localeCompare(b.key)),
@@ -146,7 +149,7 @@ export function readSummary(v: unknown): FieldSummary | null {
   const o = v as Record<string, unknown>;
   const t = o.today as Record<string, unknown> | undefined;
   if (typeof o.at !== "string" || typeof o.version !== "string" || !t || !Array.isArray(o.groups) || !Array.isArray(o.zones)) return null;
-  const keys: (keyof FieldTotals)[] = ["due", "dueCheckedIn", "underWay", "onGround", "upcoming", "signatures", "doors", "packetsOut"];
+  const keys: (keyof FieldTotals)[] = ["due", "dueCheckedIn", "underWay", "onGround", "upcoming", "signatures", "doors", "calls", "packetsOut"];
   if (!keys.every((k) => Number.isInteger(t[k]))) return null;
   const rec = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
   if (!o.groups.every((g) => rec(g) && typeof g.key === "string" && ["total", "checkedIn", "packetsOut", "packetsHeld", "signatures"].every((k) => Number.isInteger(g[k])))) return null;

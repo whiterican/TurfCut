@@ -8,7 +8,8 @@ import { loadOrgPay } from "@/lib/pay-data";
 import { disputeCounts, noteOverdueDisputes } from "@/lib/dispute-thread-data";
 import { hiringOpenWhere, hiringPausedReasons, openJobsEndAfter } from "@/lib/jobs";
 import { money } from "@/lib/pay";
-import { URGENCY, applicationsByJob, byUrgency, deskParts, noCheckoutVisibility, seatsWhenLabel, setupRank, setupSteps, shortOfHeadcount, weekAhead, type DeskParts, type WeekRow } from "@/lib/desk";
+import { doorsPolledSince, jobsWithPolls } from "@/lib/poll-data";
+import { URGENCY, applicationsByJob, fieldTallies, type FieldTally, byUrgency, deskParts, noCheckoutVisibility, seatsWhenLabel, setupRank, setupSteps, shortOfHeadcount, weekAhead, type DeskParts, type WeekRow } from "@/lib/desk";
 
 /** One row in "Needs you": what, what it's about, since when, and the next step with where to take it. */
 /** A shift row's job line: a volunteer job says so (VOLUNTEERS.md: unpaid work is always labelled). */
@@ -36,6 +37,8 @@ export interface Desk {
   parts: DeskParts;
   needs: DeskItem[];
   today: Awaited<ReturnType<typeof loadOps>> | null;
+  /** With `today`: which work counts to show (the kinds of work the organization does), and today's doors polled. */
+  work: { tallies: FieldTally[]; polled: number } | null;
   week: WeekRow[] | null;
   /** Roles that see a count, not names: how many shifts have no check-out received after their end; null when not shown. */
   noCheckoutCount: number | null;
@@ -140,10 +143,12 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
   // Until the organization can publish, what's left is on the Desk too: after live work, except a withdrawn approval, which pauses it.
   if (gate) for (const st of setupSteps(gate, jobTotal, actor)) needs.push({ ...st, rank: setupRank(st) });
 
+  const today = parts.today || parts.readOnly ? ops : null;
   return {
     parts,
     needs: byUrgency(needs),
-    today: parts.today || parts.readOnly ? ops : null,
+    today,
+    work: today ? await loadWork(orgId, today.rows.map((r) => r.shift.engagement.job), now) : null,
     // The week ahead: live jobs that run during the next 7 days (undated ones too).
     week: parts.week && jobs && upcoming
       ? weekAhead(
@@ -155,4 +160,22 @@ export async function loadDesk(actor: { profileId: string; orgId: string; role: 
     noCheckoutCount: stillInCount,
     live: parts.readOnly && jobs ? jobs.map((j) => ({ id: j.id, title: j.title, startsAt: j.startsAt, endsAt: j.endsAt })) : null,
   };
+}
+
+/** A field day's poll answers: the last 18 hours (the same "today" as a worker's own turf). */
+const POLL_DAY_MS = 18 * 3_600_000;
+
+/**
+ * The kinds of work the organization does now: its open jobs (published or paused, not ended) and the jobs of
+ * today's shifts. Each kind picks its count on the Overview (lib/desk fieldTallies); a poll adds doors polled.
+ */
+async function loadWork(orgId: string, todayJobs: Array<{ id: string; type: string }>, now: Date): Promise<{ tallies: FieldTally[]; polled: number }> {
+  const open = await db().job.findMany({
+    where: { orgId, status: { in: ["PUBLISHED", "PAUSED"] }, OR: [{ endsAt: null }, { endsAt: { gt: openJobsEndAfter(now) } }] },
+    select: { id: true, type: true },
+  });
+  const jobs = [...open, ...todayJobs];
+  const polls = (await jobsWithPolls(jobs.filter((j) => j.type === "CANVASS").map((j) => j.id))).size > 0;
+  const tallies = fieldTallies({ types: jobs.map((j) => j.type), polls });
+  return { tallies, polled: tallies.includes("polled") ? await doorsPolledSince(orgId, new Date(now.getTime() - POLL_DAY_MS)) : 0 };
 }

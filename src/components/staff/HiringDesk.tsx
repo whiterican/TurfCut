@@ -13,6 +13,8 @@ import styles from "./HiringDesk.module.css";
 export type HiringDeskRow = PipelineRow & {
   startsAt: Date | null;
   onSite: boolean;
+  /** Unpaid volunteer work: labelled wherever the job is named, so it is never read as a paid job. */
+  volunteer: boolean;
   activity?: string;
   hiringPaused: boolean;
   matches: number | null;
@@ -39,6 +41,7 @@ function HiringPriority({ job, reason }: { job: HiringDeskRow; reason: HiringPri
       <div className={styles.cover}>
         <p className={styles.coverLabel}><CalendarDays aria-hidden className="size-4 shrink-0" />{reason === "otherQueue" ? "Open job" : job.onSite ? "Upcoming field day" : "Upcoming job"}</p>
         <h2>{job.title}</h2>
+        {job.volunteer && <p className={styles.coverLabel}>Volunteer</p>}
         <p>{job.startsAt ? <>Start date: <LocalTime iso={job.startsAt.toISOString()} /></> : "No start date"}</p>
       </div>
       <div className={styles.action}>
@@ -55,7 +58,7 @@ function HiringPriority({ job, reason }: { job: HiringDeskRow; reason: HiringPri
   );
 }
 
-function HiringRows({ rows, id, title, showJobsLink }: { rows: HiringDeskRow[]; id: string; title: string; showJobsLink?: boolean }) {
+function HiringRows({ rows, id, title, showJobsLink = false }: { rows: HiringDeskRow[]; id: string; title: string; showJobsLink?: boolean }) {
   return (
     <section className={styles.jobs} aria-labelledby={id}>
       <div className={styles.sectionHead}>
@@ -76,11 +79,11 @@ function HiringRows({ rows, id, title, showJobsLink }: { rows: HiringDeskRow[]; 
                     </div>
                     <div className="min-w-0">
                       <h3><Link href={applicants(job.jobId)}>{job.title}</Link></h3>
-                      <p>{[job.activity, !job.startsAt && "No start date", paused(job) && "Hiring paused"].filter(Boolean).join(" · ")}</p>
+                      <p>{[job.volunteer && "Volunteer", job.activity, !job.startsAt && "No start date", paused(job) && "Hiring paused"].filter(Boolean).join(" · ")}</p>
                     </div>
                   </div>
                   <div className={styles.staffed}>
-                    <strong>{staffed}{job.headcount !== null ? ` / ${job.headcount}` : ""}</strong> staffed
+                    <strong>{staffed}{job.headcount !== null ? ` of ${job.headcount}` : ""}</strong> staffed
                     {job.headcount !== null && job.headcount > 0 && <progress aria-hidden value={Math.min(staffed, job.headcount)} max={job.headcount} />}
                   </div>
                   <div className={styles.statuses}>
@@ -127,7 +130,7 @@ function HiringComparison({ rows }: { rows: HiringDeskRow[] }) {
         rows={rows.map((job) => ({
           id: job.jobId,
           cells: {
-            job: { text: paused(job) ? `${job.title} (hiring paused)` : job.title, href: applicants(job.jobId), sort: job.title },
+            job: { text: [job.title, job.volunteer && "Volunteer", paused(job) && "hiring paused"].filter(Boolean).join(" · "), href: applicants(job.jobId), sort: job.title },
             applied: { text: String(job.applied), sort: job.applied, href: job.applied ? applicants(job.jobId, "applied") : undefined },
             offered: { text: String(job.offered), sort: job.offered, href: job.offered ? applicants(job.jobId, "offered") : undefined },
             invited: { text: String(job.invited), sort: job.invited, href: job.invited ? `/hiring/${job.jobId}/invites` : undefined },
@@ -141,7 +144,8 @@ function HiringComparison({ rows }: { rows: HiringDeskRow[] }) {
   );
 }
 
-export function HiringDesk({ rows, now, canCreate = false }: { rows: HiringDeskRow[]; now: Date; canCreate?: boolean }) {
+/** canSeeJobs: the role reaches the job list; without it no link to /jobs is offered (it would only send them away). */
+export function HiringDesk({ rows, now, canCreate = false, canSeeJobs = false }: { rows: HiringDeskRow[]; now: Date; canCreate?: boolean; canSeeJobs?: boolean }) {
   const { upcoming, other, priority, reason } = hiringDesk(rows, now);
   return (
     <WorkspacePage head={<Masthead title="Hiring" meta={<TodayDate />} />} gap={8}>
@@ -149,13 +153,13 @@ export function HiringDesk({ rows, now, canCreate = false }: { rows: HiringDeskR
         <EmptyState
           art="jobs"
           title="No open jobs"
-          actions={<Link href={canCreate ? "/jobs/new" : "/jobs"} className="btn-primary">{canCreate ? "Create a job" : "All jobs"}</Link>}
+          actions={canCreate ? <Link href="/jobs/new" className="btn-primary">Create a job</Link> : canSeeJobs ? <Link href="/jobs" className="btn-primary">All jobs</Link> : undefined}
         >Publish a job to start reviewing applications and staffing crews here.</EmptyState>
       ) : (
         <>
           {priority && reason && <HiringPriority job={priority} reason={reason} />}
           <HiringComparison rows={rows} />
-          <HiringRows rows={upcoming} id="hiring-upcoming" title="Upcoming crews" showJobsLink />
+          <HiringRows rows={upcoming} id="hiring-upcoming" title="Upcoming crews" showJobsLink={canSeeJobs} />
           {other.length > 0 && <HiringRows rows={other} id="hiring-other" title="Other open jobs" />}
         </>
       )}

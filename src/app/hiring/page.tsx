@@ -15,7 +15,7 @@ export default async function HiringPage() {
   const jobs = await db().job.findMany({
     where: { orgId: session.orgId, status: { in: ["PUBLISHED", "PAUSED"] }, OR: [{ endsAt: null }, { endsAt: { gt: openJobsEndAfter(now) } }] },
     select: {
-      id: true, title: true, type: true, status: true, headcount: true, startsAt: true,
+      id: true, title: true, type: true, status: true, headcount: true, startsAt: true, compensationMethod: true,
       org: { select: { approved: true } },
       jurisdiction: { select: { state: true, locality: true, version: true, approved: true, isCurrent: true, effectiveFrom: true, approvalExpiresAt: true, rules: true } },
     },
@@ -42,10 +42,12 @@ export default async function HiringPage() {
       ...row,
       startsAt: job.startsAt,
       onSite: job.type !== "PHONE",
+      // Unpaid work is always labelled (VOLUNTEERS.md).
+      volunteer: job.compensationMethod === "VOLUNTEER",
       activity: activityInfo(activityForType(job.type))?.label,
       hiringPaused: hiringPausedReasons(job.org, job.jurisdiction, now).length > 0,
       matches: matches.get(row.jobId) ?? null,
     };
   });
-  return <HiringDesk rows={rows} now={now} canCreate={canUse(session, "jobsEdit")} />;
+  return <HiringDesk rows={rows} now={now} canCreate={canUse(session, "jobsEdit")} canSeeJobs={canUse(session, "jobs", "read")} />;
 }

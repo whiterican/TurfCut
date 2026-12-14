@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, Printer } from "lucide-react";
@@ -9,6 +10,7 @@ import { WorkspacePage } from "@/components/layout/Page";
 import { Masthead } from "@/components/Masthead";
 import { ActionButton } from "@/components/ActionButton";
 import { LocalTime } from "@/components/LocalTime";
+import { TakeFocus } from "@/components/stops/TakeFocus";
 import { OutcomeLegend, ProgressBar } from "@/components/stops/Outcomes";
 import { WalkbookImport } from "@/components/staff/WalkbookImport";
 import { WalkbookCut } from "@/components/staff/WalkbookCut";
@@ -16,6 +18,7 @@ import { TurfMap } from "@/components/TurfMap";
 import { BOOK_INK, bookColor } from "@/lib/book-colors";
 import { assignWalkbookAction, deleteFileDataAction, geocodeFileAction, handOutRestAction, takeBackLeftAction } from "./actions";
 import { BOOKS_PER_PAGE, HAND_OUT_AT_ONCE, CALIFORNIA_POLL_NOTICE, handOutPlan, handOutWords, pollNoticeStates, stranded, takeBackWords, RETENTION_DAYS, SOURCE_SYSTEMS } from "@/lib/walkbooks";
+import { walkbookAssignmentPage } from "@/lib/walkbook-assignment-page";
 import { loadPollSetup } from "@/lib/poll-data";
 import { PollSetup } from "@/components/staff/PollSetup";
 
@@ -29,9 +32,9 @@ export const maxDuration = 60;
  */
 const PAGE_SIZE = BOOKS_PER_PAGE;
 
-export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string; area?: string }> }) {
+export default async function JobWalkbooksPage({ params, searchParams }: { params: Promise<{ jobId: string }>; searchParams: Promise<{ page?: string; area?: string; book?: string | string[] }> }) {
   const { jobId } = await params;
-  const { page: pageRaw, area: areaRaw } = await searchParams;
+  const { page: pageRaw, area: areaRaw, book: bookRaw } = await searchParams;
   if (!UUID_RE.test(jobId)) notFound();
   const session = await requireArea("field", "read");
   // A file past its 30 days goes now, whether or not the daily deletion ran.
@@ -46,8 +49,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
   const { job, books, imports, hired } = data;
   // A canvass job's poll: anyone who sees the field sees the questions; job editors change them.
   const poll = job.type === "CANVASS" ? await loadPollSetup(session.orgId, job.id) : null;
-  const pages = Math.max(1, Math.ceil(books.length / PAGE_SIZE));
-  const page = Math.min(pages, Math.max(1, /^\d{1,6}$/.test(pageRaw ?? "") ? Number(pageRaw) : 1));
+  const { page, pages, selected, issue: lookupIssue } = walkbookAssignmentPage(books, PAGE_SIZE, pageRaw, bookRaw);
   const shown = books.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const stopTotal = books.reduce((n, b) => n + b.stops, 0);
   const settled = books.reduce((n, b) => n + b.progress.settled, 0);
@@ -166,11 +168,34 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
                   <OutcomeLegend />
                 </details>
               </div>
+              {(pages > 1 || lookupIssue) && (
+                <details className="rounded-[var(--radius-inner)] border border-border bg-surface px-3" open={lookupIssue ? true : undefined}>
+                  <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-fg">Find a book by number</summary>
+                  {/* Same-page navigation keeps any unfinished cut in its mounted editor. */}
+                  <Form action={`/jobs/${job.id}/walkbooks#walkbook-lookup`} scroll={false} prefetch={false} aria-label="Find walkbook assignment" className="space-y-2 pb-3">
+                    {areaFile && <input type="hidden" name="area" value={areaFile} />}
+                    <input type="hidden" name="page" value={page} />
+                    <label htmlFor="walkbook-number" className="block text-sm text-muted">Walkbook number</label>
+                    <div className="flex flex-wrap gap-2">
+                      <input id="walkbook-number" className="field min-w-0 max-w-36" name="book" type="text" inputMode="numeric" pattern="[0-9]{1,10}" maxLength={10} required aria-describedby={lookupIssue ? "walkbook-lookup" : undefined} />
+                      <button type="submit" className="btn-secondary">Find book</button>
+                    </div>
+                    {lookupIssue && <p id="walkbook-lookup" role="status" tabIndex={-1} className="scroll-mt-24 text-sm font-semibold text-muted">{lookupIssue}</p>}
+                  </Form>
+                </details>
+              )}
+              {(selected || lookupIssue) && <TakeFocus id="walkbook-lookup" when={selected?.id ?? lookupIssue ?? ""} />}
               <ul aria-label="Walkbook assignments" className="list-card">
                 {shown.map((b) => {
                   const others = hired.filter((h) => h.engagementId !== b.holder?.engagementId);
                   return (
-                    <li key={b.id} className="flex flex-wrap items-start gap-2 px-3 pb-3 pt-2 sm:px-4">
+                    <li
+                      key={b.id}
+                      id={selected?.id === b.id ? "walkbook-lookup" : undefined}
+                      tabIndex={selected?.id === b.id ? -1 : undefined}
+                      aria-label={selected?.id === b.id ? `Found walkbook ${b.number}: ${b.name}` : undefined}
+                      className={`flex flex-wrap items-start gap-2 px-3 pb-3 pt-2 sm:px-4${selected?.id === b.id ? " scroll-mt-24 bg-surface-2" : ""}`}
+                    >
                       <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2">
                         <span className="mt-1.5 grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums" style={{ background: bookColor(b.number), color: BOOK_INK }} aria-hidden>
                           {b.number}

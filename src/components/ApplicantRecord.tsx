@@ -32,7 +32,7 @@ export function ApplicantRecord({ applicant, now, invitation, hiringPaused = [] 
   return (
     <div className={styles.page}>
     <RecordPage org head={<div className="space-y-3">
-      <Masthead eyebrow={`Applicant · ${job.title}`} title={e.worker.displayName} meta={<div className={styles.stage}>
+      <Masthead eyebrow={`Applicant · ${job.title}${job.compensationMethod === "VOLUNTEER" ? " · Volunteer" : ""}`} title={e.worker.displayName} meta={<div className={styles.stage}>
         <span>Since {e.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span>
         <StatusBadge status={engagementStatus(e, facts, now)} />
       </div>}>

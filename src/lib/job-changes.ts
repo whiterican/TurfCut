@@ -27,14 +27,16 @@ export const JOB_FIELDS = {
   supportContacts: "contacts",
   measureIds: "ballot measures",
   cancellationNoticeHours: "cancellation notice",
+  // A phone job's calling hours and office live in its launch too (lib/job-phone), so they change under this name.
   launch: "how each day starts",
+  workMode: "where the calls are made",
   tools: "the canvassing app",
   providesTraining: "whether the organization provides training",
 } as const;
 export type JobField = keyof typeof JOB_FIELDS;
 
 /** The fields whose change is material: a worker agreed to these when they took the job. */
-export const MATERIAL_FIELDS: readonly JobField[] = ["type", "jurisdictionId", "startsAt", "endsAt", "geography", "compensationMethod", "payRateCents", "requirements", "campaignDisclosure", "cancellationNoticeHours", "launch"];
+export const MATERIAL_FIELDS: readonly JobField[] = ["type", "jurisdictionId", "startsAt", "endsAt", "geography", "compensationMethod", "payRateCents", "requirements", "campaignDisclosure", "cancellationNoticeHours", "launch", "workMode"];
 
 export type JobChanges = Partial<Record<JobField, { from: unknown; to: unknown }>>;
 
@@ -55,6 +57,8 @@ function norm(v: unknown): unknown {
  */
 function ordered(f: JobField, v: unknown): unknown {
   if (f === "measureIds" && Array.isArray(v)) return [...v].sort();
+  // Field work is every job's place but a phone job's, and the column's default: no change to report for it.
+  if (f === "workMode" && (v === "FIELD" || v == null)) return null;
   if (f === "tools") {
     const t = readTools(v);
     return t.canvassApp ? t : null;
@@ -92,7 +96,10 @@ export function changeLabels(changes: JobChanges): string[] {
 export const listText = (xs: string[], word: "and" | "or" = "and") => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1)}`);
 
 /** The material parts in words, for the copy that warns about the release: one list, drawn from MATERIAL_FIELDS. */
-export const materialText = (word: "and" | "or" = "or") => listText(materialLabels(Object.fromEntries(MATERIAL_FIELDS.map((f) => [f, { from: null, to: null }]))), word);
+// The place of work only changes on a phone job, and phone banking is switched off (docs/product/PHONE_BANKING.md):
+// the warning every organization reads leaves it out until phone banking's last slice words it for phone jobs.
+export const materialText = (word: "and" | "or" = "or") =>
+  listText(materialLabels(Object.fromEntries(MATERIAL_FIELDS.filter((f) => f !== "workMode").map((f) => [f, { from: null, to: null }]))), word);
 
 export const releaseDeadline = (changedAt: Date) => new Date(changedAt.getTime() + RELEASE_HOURS * 3_600_000);
 

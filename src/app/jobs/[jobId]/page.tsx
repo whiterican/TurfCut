@@ -121,7 +121,7 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
     {isOwnOrg ? (
       <Masthead
         className="job-head"
-        eyebrow={`${jobDiscoveryLabel(job.type, job.campaignDisclosure)} · ${jobRulesLabel(job.geography, job.jurisdiction)}`}
+        eyebrow={`${jobDiscoveryLabel(job.type, job.campaignDisclosure, job.workMode)} · ${jobRulesLabel(job.geography, job.jurisdiction)}`}
         title={job.title}
         titleClassName="w-fit"
         titleStyle={shareStyle(`job-${job.id}`)}
@@ -163,8 +163,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
           <JobFacts job={job} acceptedCount={acceptedCount} compact />
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <span className="fact-chip"><Tag aria-hidden className="size-4" />{jobDiscoveryLabel(job.type, job.campaignDisclosure)}</span>
-          <span className="fact-chip"><MapPinned aria-hidden className="size-4" />{readLaunch(job.launch).mode === "SELF" ? "Self-launch" : "Staged"}</span>
+          <span className="fact-chip"><Tag aria-hidden className="size-4" />{jobDiscoveryLabel(job.type, job.campaignDisclosure, job.workMode)}</span>
+          {job.type !== "PHONE" && <span className="fact-chip"><MapPinned aria-hidden className="size-4" />{readLaunch(job.launch).mode === "SELF" ? "Self-launch" : "Staged"}</span>}
           <CategoryStatusTag status={categoryStatusOf(job.type, job.campaignDisclosure)} />
         </div>
       </header>

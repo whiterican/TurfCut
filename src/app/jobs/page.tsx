@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { canUse } from "@/lib/access";
 import { engagementStatus, JOB_STATUS_LABELS } from "@/lib/engagement-labels";
-import { FEED_QUERY_MAX, JOB_TYPES, exclusionReasons, parseFeedFilters, readDisclosure, volunteeringLive } from "@/lib/jobs";
+import { FEED_QUERY_MAX, exclusionReasons, offeredJobTypes, parseFeedFilters, phoneBankingLive, readDisclosure, volunteeringLive } from "@/lib/jobs";
 import { CAMPAIGN_TYPES, effectivePreference } from "@/lib/political-fit";
 import { loadLatestPreference } from "@/lib/political-fit-data";
 import { plural } from "@/lib/format";
@@ -93,6 +93,9 @@ async function WorkerFeed({ workerId, searchParams }: { workerId: string; search
     { label: "All", href: filters.q ? `/jobs?q=${encodeURIComponent(filters.q)}` : "/jobs", on: allOn },
     { label: "Petitions", href: toggle("type", "PETITION"), on: filters.type === "PETITION" },
     { label: "Canvassing", href: toggle("type", "CANVASS"), on: filters.type === "CANVASS" },
+    // Phone banking (PHONE_BANKING.md): offered once switched on; parseFeedFilters only reads it while it is.
+    ...(filters.type === "PHONE" || phoneBankingLive() ? [{ label: "Phone banking", href: toggle("type", "PHONE"), on: filters.type === "PHONE" }] : []),
+    ...(filters.type === "PHONE" && filters.mode ? [{ label: filters.mode === "REMOTE" ? "Work from home" : "Office", href: toggle("mode", filters.mode), on: true }] : []),
     // The campaign's own disclosed category, a filter of its own: it intersects with the work type, so "Canvassing" + this is candidate canvassing.
     { label: "Candidate campaigns", href: toggle("campaign", "candidate"), on: filters.campaign === "candidate" },
     // Volunteer opportunities (docs/product/VOLUNTEERS.md): offered once volunteering is switched on; a filter already in the address always shows, so what narrows the list is on screen.
@@ -136,9 +139,20 @@ async function WorkerFeed({ workerId, searchParams }: { workerId: string; search
               <span className="label">Type</span>
               <select name="type" className="field" defaultValue={filters.type ?? ""}>
                 <option value="">Any</option>
-                {JOB_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                {offeredJobTypes(phoneBankingLive()).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </label>
+            {phoneBankingLive() && (
+              // Remote and office phone banking are told apart (PHONE_BANKING.md); it narrows phone banking only.
+              <label className="space-y-1.5">
+                <span className="label">Phone banking from</span>
+                <select name="mode" className="field" defaultValue={filters.mode ?? ""}>
+                  <option value="">Anywhere</option>
+                  <option value="REMOTE">Work from home</option>
+                  <option value="ONSITE">An office</option>
+                </select>
+              </label>
+            )}
             <label className="space-y-1.5">
               <span className="label">Campaign category</span>
               <select name="campaign" className="field" defaultValue={filters.campaign ?? ""}>

@@ -26,7 +26,7 @@ export function JobPhotoRow({ j, photoUrl = null }: { j: FeedJob; photoUrl?: str
   const place = [geo.city, geo.state].filter(Boolean).join(", ");
   const dates = j.startsAt || j.endsAt ? `${day(j.startsAt)} – ${day(j.endsAt)}` : "Dates to be set";
   const status = categoryStatusOf(j.type, j.campaignDisclosure);
-  const label = jobDiscoveryLabel(j.type, j.campaignDisclosure);
+  const label = jobDiscoveryLabel(j.type, j.campaignDisclosure, j.workMode);
   return (
     <Link
       transitionTypes={["nav-forward"]}

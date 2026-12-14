@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireJobEditor } from "@/lib/employer-session";
-import { jobToForm, UUID_RE, volunteeringLive } from "@/lib/jobs";
+import { jobToForm, UUID_RE, phoneBankingLive, volunteeringLive } from "@/lib/jobs";
 import { jurisdictionOptions } from "@/lib/jurisdiction-options";
 import { JobForm } from "@/components/JobForm";
 import { materialText, RELEASE_HOURS } from "@/lib/job-changes";
@@ -31,7 +31,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ jobId:
               check is refused.
             </p>
           )}
-          <JobForm jobId={job.id} autosave={job.status === "DRAFT"} defaults={jobToForm(job)} jurisdictions={jurisdictions} volunteeringLive={volunteeringLive()} />
+          <JobForm jobId={job.id} autosave={job.status === "DRAFT"} defaults={jobToForm(job)} jurisdictions={jurisdictions} volunteeringLive={volunteeringLive()} phoneBankingLive={phoneBankingLive()} />
         </>
       ) : (
         <div className="empty-state">

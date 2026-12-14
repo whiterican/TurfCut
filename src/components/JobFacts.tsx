@@ -2,6 +2,7 @@ import { CalendarDays, MapPin, Scale, ShieldCheck, Users, Wallet } from "lucide-
 import type { ComponentType, ReactNode } from "react";
 import { day } from "@/components/DateRangeChip";
 import { readLaunch } from "@/lib/job-launch";
+import { callingHoursText, readPhone } from "@/lib/job-phone";
 import { isVolunteer, jobCardAnswers, jobRulesLabel, jurisdictionProblems, readHiringModes, type CompensationMethod, type JobType } from "@/lib/jobs";
 import type { JobStatus, JurisdictionProfile } from "@prisma/client";
 
@@ -41,6 +42,9 @@ export function JobFacts({
   const launch = readLaunch(job.launch);
   const geo = (job.geography ?? {}) as { city?: string; state?: string };
   const place = [geo.city, geo.state].filter(Boolean).join(", ");
+  // A phone job's "where" is the office, or the caller's own home; its city is only where the job is filed.
+  const phone = job.type === "PHONE" ? readPhone(job.launch) : null;
+  const phoneWhere = phone ? (phone.mode === "REMOTE" ? "Work from home" : `Office: ${phone.officeAddress}`) : null;
   const rulesOk = jurisdictionProblems(job.jurisdiction).length === 0;
   const canClaim = readHiringModes(job.hiringMethod).includes("instant_claim");
   if (compact) {
@@ -48,7 +52,11 @@ export function JobFacts({
     return (
       <ul role="list" className="fact-list-compact" aria-label="Key facts">
         <CompactFact icon={CalendarDays}>{job.startsAt || job.endsAt ? `${day(job.startsAt)} – ${day(job.endsAt)}` : "Dates to be set"}</CompactFact>
-        <CompactFact icon={MapPin}>{place || "Place to be set"}{launch.mode === "SELF" ? " · self-launch" : " · staged"}</CompactFact>
+        {phone ? (
+          <CompactFact icon={MapPin}>{`${phoneWhere} · ${callingHoursText(phone)}`}</CompactFact>
+        ) : (
+          <CompactFact icon={MapPin}>{place || "Place to be set"}{launch.mode === "SELF" ? " · self-launch" : " · staged"}</CompactFact>
+        )}
         <CompactFact icon={Users}>{spots}</CompactFact>
         <CompactFact icon={Wallet}>{a.payable}</CompactFact>
         <CompactFact icon={ShieldCheck}>{a.credentials.join(" · ")}</CompactFact>
@@ -61,6 +69,11 @@ export function JobFacts({
       <Fact icon={CalendarDays} title={job.startsAt || job.endsAt ? `${day(job.startsAt)} – ${day(job.endsAt)}` : "Dates to be set"}>
         Shifts are scheduled inside these dates.
       </Fact>
+      {phone ? (
+        <Fact icon={MapPin} title={phoneWhere!}>
+          {phone.mode === "REMOTE" ? "No location check, ever. " : ""}Calls between {callingHoursText(phone)}.
+        </Fact>
+      ) : (
       <Fact icon={MapPin} title={place || "Place to be set"}>
         {launch.mode === "SELF"
           ? "Self-launch: you start from wherever you are."
@@ -68,6 +81,7 @@ export function JobFacts({
             ? "Staged: each shift sets the staging point you report to."
             : "Staged: you report to a staging point set for each shift."}
       </Fact>
+      )}
       <Fact icon={Users} title={job.headcount ? `${acceptedCount} of ${job.headcount} spots filled` : `${acceptedCount} hired so far`}>
         {job.headcount && acceptedCount >= job.headcount
           ? "Every spot is filled."

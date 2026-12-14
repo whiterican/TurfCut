@@ -2,7 +2,8 @@
 
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 import { autosaveDraft, forgetDraftCopies, saveJob, type JobFormState } from "@/app/jobs/actions";
-import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, isVolunteer, JOB_TYPES, PAID_METHODS, validateJobInBrowser, type JobType } from "@/lib/jobs";
+import { AFFILIATIONS, affiliationLabel, COMPENSATION_METHODS, discoveryLabelFor, formToObject, HIRING_MODES, isVolunteer, offeredJobTypes, PAID_METHODS, validateJobInBrowser, type JobType } from "@/lib/jobs";
+import { CALL_TIME_ZONES, CALLING_HOURS_RULE, callingHoursText, PHONE_MODES, phoneModeLabel, type PhoneMode } from "@/lib/job-phone";
 import { PLANNED_CATEGORIES } from "@/lib/job-categories";
 import { BUILDER_STEPS, errorsForStep, firstStepWithErrors, isLiveEdit, REVIEW_STEP, saveLabel, stepBlurb, stepOfField } from "@/lib/job-builder";
 import { LAUNCH_MODES, readLaunch, validateLaunch } from "@/lib/job-launch";
@@ -63,6 +64,7 @@ export function JobForm({
   defaults = {},
   jurisdictions,
   volunteeringLive = false,
+  phoneBankingLive = false,
 }: {
   jobId?: string;
   /** Save progress as a draft as the organizer goes (P0 3): a new job, or an existing draft; never a live job. */
@@ -71,6 +73,8 @@ export function JobForm({
   jurisdictions: JurisdictionOption[];
   /** The server's volunteer switch (lib/jobs volunteeringLive), which the browser can't read. The server decides either way. */
   volunteeringLive?: boolean;
+  /** The server's phone banking switch (lib/jobs phoneBankingLive), likewise. */
+  phoneBankingLive?: boolean;
 }) {
   const [state, action, pending] = useActionState(saveJob, initial);
   const pendingRef = useRef(pending);
@@ -145,6 +149,11 @@ export function JobForm({
   const d = (k: string, fallback = "") => (typeof defaults[k] === "string" ? (defaults[k] as string) : fallback);
   // The work type and the campaign category, kept here only to say how workers will see the job: the fields themselves stay uncontrolled.
   const [kind, setKind] = useState(d("type", "PETITION"));
+  // Phone banking is offered while its switch is on, and on a job already stored as one (as volunteering, below).
+  const jobTypes = offeredJobTypes(phoneBankingLive || d("type") === "PHONE");
+  const planned = PLANNED_CATEGORIES.filter((c) => !(c.id === "phone_banking" && jobTypes.some((t) => t.value === "PHONE")));
+  const isPhone = kind === "PHONE";
+  const [phoneMode, setPhoneMode] = useState(d("workMode"));
   const [method, setMethod] = useState(d("compensationMethod", "HOURLY"));
   const unpaid = isVolunteer(method);
   // "Volunteer (unpaid)" is offered while the switch is on, and on a job already stored as one, so saving it never
@@ -153,7 +162,7 @@ export function JobForm({
   // Petition circulation is never volunteer work here, so the option waits for canvassing (a stored one stays shown).
   // The current choice stays offered too: dropping it would leave the select showing "Hourly" while the form still
   // treats the job as unpaid. The validator then says why a petition can't be volunteer work.
-  const offerVolunteer = storedVolunteer || unpaid || (volunteeringLive && kind !== "PETITION");
+  const offerVolunteer = storedVolunteer || unpaid || (volunteeringLive && kind === "CANVASS");
   const [category, setCategory] = useState(d("campaignType"));
   const modes = Array.isArray(defaults.hiringModes) ? (defaults.hiringModes as string[]) : ["application"];
   // The stored launch, read back from the builder's own fields (one parser: validateLaunch).
@@ -270,7 +279,7 @@ export function JobForm({
     if (!form.current) return;
     if (n > step) {
       // Every step on the way has to pass; the first that doesn't is shown.
-      const r = validateJobInBrowser(read(), volunteeringLive);
+      const r = validateJobInBrowser(read(), volunteeringLive, phoneBankingLive);
       const stop = r.ok ? null : [...Array(n - step).keys()].map((i) => step + i).find((i) => Object.keys(errorsForStep(r.errors, i)).length) ?? null;
       // The steps checked drop their old problems (the stop step's are replaced by fresh ones); later steps keep theirs.
       const keep = (k: string) => {
@@ -411,12 +420,28 @@ export function JobForm({
         <label className="space-y-1.5">
           <span className="label">Type</span>
           <select name="type" className="field" defaultValue={d("type", "PETITION")} onChange={(e) => setKind(e.target.value)} {...describe("type")}>
-            {JOB_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            {jobTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             {/* What's coming, visible but not postable: a planned category is never a job type. */}
-            {PLANNED_CATEGORIES.map((c) => <option key={c.id} value="" disabled>{c.label} (planned)</option>)}
+            {planned.map((c) => <option key={c.id} value="" disabled>{c.label} (planned)</option>)}
           </select>
           {err("type")}
         </label>
+        {isPhone && (
+          // Chosen with the type, never defaulted: remote and office phone banking are different jobs (PHONE_BANKING.md).
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="label">Where the calls are made</legend>
+            {PHONE_MODES.map((m) => (
+              <label key={m.value} className="flex items-start gap-2 text-sm">
+                <input type="radio" name="workMode" value={m.value} checked={phoneMode === m.value} onChange={() => setPhoneMode(m.value)} className="mt-0.5 size-4" {...describe("workMode")} />
+                <span>
+                  <span className="font-medium text-fg">{m.label}</span>
+                  <span className="block text-muted">{m.blurb}</span>
+                </span>
+              </label>
+            ))}
+            {err("workMode")}
+          </fieldset>
+        )}
         <div className="space-y-1.5 sm:col-span-2">
           <label className="space-y-1.5 block">
             <span className="label">Campaign type</span>
@@ -478,7 +503,14 @@ export function JobForm({
           </select>
           {err("state")}
         </label>
-        <p className="text-hint sm:col-span-2">The state must match the jurisdiction rule profile from step 1; the draft is checked when it&apos;s saved.</p>
+        <p className="text-hint sm:col-span-2">
+          The state must match the jurisdiction rule profile from step 1; the draft is checked when it&apos;s saved.
+          {isPhone && phoneMode === "REMOTE" && " For remote calling this is the place the job is filed under. Turfcut never asks a caller where they are."}
+        </p>
+        {isPhone ? (
+          <PhoneFields d={d} mode={phoneMode} err={err} describe={describe} />
+        ) : (
+        <>
         <fieldset className="space-y-2 sm:col-span-2">
           <legend className="label">How each day starts</legend>
           {LAUNCH_MODES.map((m) => (
@@ -493,6 +525,8 @@ export function JobForm({
           {err("launchMode")}
         </fieldset>
         <StagingPointsEditor initial={launch.points} errors={stepErrors} describe={describe} disabled={launchMode !== "STAGED"} area={area} />
+        </>
+        )}
       </fieldset>
 
       <fieldset hidden={show(2)} className="grid gap-3 sm:grid-cols-3">
@@ -696,6 +730,52 @@ export function JobForm({
   );
 }
 
+/** A phone job's calling hours and place of work, in place of how a field day starts (lib/job-phone). */
+function PhoneFields({ d, mode, err, describe }: { d: (k: string, fallback?: string) => string; mode: string; err: (k: string) => React.ReactNode; describe: (k: string) => Record<string, unknown> }) {
+  return (
+    <>
+      <label className="space-y-1.5">
+        <span className="label">Calling from</span>
+        <input type="time" name="callFrom" className="field" min="08:00" max="21:00" required defaultValue={d("callFrom")} {...describe("callFrom")} />
+        {err("callFrom")}
+      </label>
+      <label className="space-y-1.5">
+        <span className="label">Calling until</span>
+        <input type="time" name="callUntil" className="field" min="08:00" max="21:00" required defaultValue={d("callUntil")} {...describe("callUntil")} />
+        {err("callUntil")}
+      </label>
+      <label className="space-y-1.5">
+        <span className="label">Time zone of those hours</span>
+        <select name="callTimeZone" className="field" defaultValue={d("callTimeZone")} required {...describe("callTimeZone")}>
+          <option value="" disabled>—</option>
+          {CALL_TIME_ZONES.map((z) => <option key={z.value} value={z.value}>{z.label}</option>)}
+        </select>
+        {err("callTimeZone")}
+      </label>
+      <p className="text-hint sm:col-span-2">{CALLING_HOURS_RULE}</p>
+      <label className="space-y-1.5 sm:col-span-2">
+        <span className="label">What a caller needs{mode === "ONSITE" ? " (optional)" : ""}</span>
+        <input name="callEquipment" className="field" maxLength={300} placeholder="A phone, a computer with Chrome, a headset, steady internet" defaultValue={d("callEquipment")} required={mode === "REMOTE"} {...describe("callEquipment")} />
+        {err("callEquipment")}
+      </label>
+      {mode === "ONSITE" && (
+        <>
+          <label className="space-y-1.5 sm:col-span-2">
+            <span className="label">Office address</span>
+            <input name="officeAddress" className="field" maxLength={200} autoComplete="off" defaultValue={d("officeAddress")} required {...describe("officeAddress")} />
+            {err("officeAddress")}
+          </label>
+          <label className="space-y-1.5 sm:col-span-2">
+            <span className="label">How to check in (optional)</span>
+            <textarea name="officeCheckIn" className="field" rows={2} maxLength={500} defaultValue={d("officeCheckIn")} {...describe("officeCheckIn")} />
+            {err("officeCheckIn")}
+          </label>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Moves focus to the first field with a problem on the shown step, else the heading. */
 function focusFirstProblem(form: HTMLFormElement | null) {
   if (!form) return;
@@ -711,15 +791,22 @@ function Review({ raw, jurisdictions, goTo, live }: { raw: Record<string, unknow
   const issues = ISSUES.filter((i) => s(`issue_${i.key}`)).map((i) => `${i.label}: ${s(`issue_${i.key}`)}`);
   const points: string[] = [];
   for (let i = 0; `point_${i}_name` in raw; i++) if (s(`point_${i}_name`)) points.push(`${s(`point_${i}_name`)} (${s(`point_${i}_radius`) || "250"} m)`);
+  const phone = s("type") === "PHONE";
   const launchText = s("launchMode") === "SELF" ? "Self-launch: workers start from wherever they are" : points.length ? `Staged: ${points.join(", ")}` : "Staged, no staging point yet (needed to publish)";
   const rows: Array<{ step: number; label: string; value: string }> = [
     { step: 0, label: "Title", value: s("title") },
-    { step: 0, label: "Type", value: `${labelOf(JOB_TYPES, s("type"))} · ${labelOf(CAMPAIGN_TYPES, s("campaignType")) || "no campaign type yet"}` },
+    { step: 0, label: "Type", value: `${labelOf(offeredJobTypes(true), s("type"))}${phone && s("workMode") ? ` · ${phoneModeLabel(s("workMode") as PhoneMode)}` : ""} · ${labelOf(CAMPAIGN_TYPES, s("campaignType")) || "no campaign type yet"}` },
     { step: 0, label: "Jurisdiction", value: jurisdictions.find((j) => j.id === s("jurisdictionId"))?.label ?? "—" },
     { step: 0, label: "Description", value: s("description") || "—" },
     { step: 1, label: "Dates", value: `${s("startsAt") || "—"} to ${s("endsAt") || "—"}` },
     { step: 1, label: "Where", value: [s("city"), s("state")].filter(Boolean).join(", ") || "—" },
-    { step: 1, label: "How each day starts", value: launchText },
+    ...(phone
+      ? [
+          { step: 1, label: "Calling hours", value: s("callFrom") && s("callUntil") && s("callTimeZone") ? callingHoursText({ callFrom: s("callFrom"), callUntil: s("callUntil"), timeZone: s("callTimeZone") }) : "—" },
+          { step: 1, label: "What a caller needs", value: s("callEquipment") || "—" },
+          ...(s("workMode") === "ONSITE" ? [{ step: 1, label: "Office", value: [s("officeAddress"), s("officeCheckIn")].filter(Boolean).join(" · ") || "—" }] : []),
+        ]
+      : [{ step: 1, label: "How each day starts", value: launchText }]),
     { step: 2, label: "Pay", value: isVolunteer(s("compensationMethod")) ? "Volunteer (unpaid)" : `$${s("payRate") || "—"} ${labelOf(COMPENSATION_METHODS, s("compensationMethod")).toLowerCase() || "—"}` },
     { step: 2, label: "Headcount", value: s("headcount") || "—" },
     { step: 2, label: "Hiring", value: list("hiringModes").map((m) => labelOf(HIRING_MODES, m)).join(", ") || "—" },

@@ -452,10 +452,12 @@ function CutPanel(p: {
         </div>
       )}
       {current && !p.stale && <PreviewResult preview={current} inArea={p.inArea} />}
-      {/* One line that is always on the page, so a screen reader hears the preview arrive or go stale. */}
-      <p data-cut-line tabIndex={-1} aria-live="polite" className={!line ? "sr-only" : p.problem || (!p.previewing && p.refusal && !p.refusalIsNews) ? "field-error" : "text-hint"}>
-        {line}
-      </p>
+      <CutPreviewStatus
+        line={line}
+        error={!!p.problem || (!p.previewing && !!p.refusal && !p.refusalIsNews)}
+        current={current}
+        inArea={p.inArea}
+      />
 
       <div className="space-y-2 border-t border-border pt-3">
         <p className="cut-size-label label">Walkbook size</p>
@@ -513,12 +515,37 @@ function CutPanel(p: {
   );
 }
 
+const unplacedText = (inArea: boolean) => inArea ? "excluded: no map point" : "included without a map point";
+
+/** Stay mounted while counting. Announce the result even if focus moved straight to Create or stayed in sizing. */
+export function CutPreviewStatus({ line, error, current, inArea }: {
+  line: string;
+  error: boolean;
+  current: CutPreview | null;
+  inArea: boolean;
+}) {
+  let message = line;
+  if (!message && current) {
+    const scope = inArea ? "Drawn area" : "Whole file";
+    const totals = current.doors
+      ? `${plural(current.doors, "door", "doors")} in ${plural(current.sizes.length, "walkbook", "walkbooks")}.`
+      : "No doors to cut.";
+    const unplaced = current.noPoint ? ` ${plural(current.noPoint, "door", "doors")} ${unplacedText(inArea)}.` : "";
+    message = `${scope}: ${current.problem || totals + unplaced}`;
+  }
+  return (
+    <p data-cut-line tabIndex={-1} aria-live="polite" aria-atomic="true" className={!line ? "sr-only" : error ? "field-error" : "text-hint"}>
+      {message}
+    </p>
+  );
+}
+
 /** The preview: the one number that matters, why the rest is left out, and the books as they would be made. */
 function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boolean }) {
   const rows = [
     { show: preview.booked > 0, icon: BookMarked, text: "already on a walkbook", n: preview.booked },
     { show: inArea && preview.outside > 0, icon: SquareDashed, text: `outside the area`, n: preview.outside },
-    { show: preview.noPoint > 0, icon: MapPinOff, text: inArea ? "with no map point" : "with no map point: in the books, not on the map", n: preview.noPoint },
+    { show: preview.noPoint > 0, icon: MapPinOff, text: unplacedText(inArea), n: preview.noPoint },
   ].filter((r) => r.show);
   const last = preview.firstNumber + preview.sizes.length - 1;
   return (

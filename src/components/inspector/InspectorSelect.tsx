@@ -9,6 +9,14 @@ function browserOwnsLink(link: Element): boolean {
   return link.hasAttribute("download") || (!!target && target.toLowerCase() !== "_self");
 }
 
+function rowLinks(rowHref: string) {
+  return document.querySelectorAll<HTMLAnchorElement>(`[data-inspector-source] a[href^="${CSS.escape(rowHref)}/"]`);
+}
+
+function rowId(href: string, rowHref: string) {
+  return href.slice(rowHref.length + 1).split(/[/?#]/)[0];
+}
+
 /**
  * Opens a row in the inspector instead of its own page, on screens wide
  * enough to show one (redesign §4.3: from 1280 beside the organization
@@ -35,7 +43,7 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       const href = a?.getAttribute("href") ?? "";
       if (!a?.closest("[data-inspector-source]") || !href.startsWith(`${rowHref}/`)) return;
       if (browserOwnsLink(a)) return;
-      const id = href.slice(rowHref.length + 1).split(/[/?#]/)[0];
+      const id = rowId(href, rowHref);
       if (!id) return;
       ev.preventDefault();
       const next = new URLSearchParams(params.toString());
@@ -51,8 +59,8 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
   useEffect(() => {
     if (selected) document.getElementById("inspector-heading")?.focus();
     const mark = () =>
-      document.querySelectorAll<HTMLElement>(`[data-inspector-source] a[href^="${CSS.escape(rowHref)}/"]`).forEach((a) => {
-        const open = !!selected && a.getAttribute("href")?.startsWith(`${rowHref}/${selected}`);
+      rowLinks(rowHref).forEach((a) => {
+        const open = !!selected && rowId(a.getAttribute("href")!, rowHref) === selected;
         if (open && a.getAttribute("aria-current") !== "true") a.setAttribute("aria-current", "true");
         else if (!open && a.hasAttribute("aria-current")) a.removeAttribute("aria-current");
       });
@@ -70,7 +78,10 @@ export function InspectorSelect({ rowHref, minWidth = "80rem" }: { /** The detai
       const next = new URLSearchParams(params.toString());
       next.delete("selected");
       router.replace(next.size ? `${pathname}?${next}` : pathname, { scroll: false });
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-inspector-source] a[href^="${CSS.escape(rowHref)}/${CSS.escape(selected)}"]`)?.focus());
+      requestAnimationFrame(() => {
+        const row = Array.from(rowLinks(rowHref)).find((a) => rowId(a.getAttribute("href")!, rowHref) === selected);
+        row?.focus();
+      });
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || ev.defaultPrevented) return;

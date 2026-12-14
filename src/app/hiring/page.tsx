@@ -42,7 +42,7 @@ export default async function HiringPage() {
       ...row,
       startsAt: job.startsAt,
       onSite: job.type !== "PHONE",
-      // Unpaid work is always labelled (VOLUNTEERS.md).
+      // Unpaid work is always labelled (docs/product/VOLUNTEERS.md).
       volunteer: job.compensationMethod === "VOLUNTEER",
       activity: activityInfo(activityForType(job.type))?.label,
       hiringPaused: hiringPausedReasons(job.org, job.jurisdiction, now).length > 0,

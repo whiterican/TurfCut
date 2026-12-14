@@ -52,7 +52,7 @@ export default async function MatchesPage({
   const session = await requireArea("hiring");
   const job = await db().job.findFirst({
     where: { id: jobId, orgId: session.orgId },
-    select: { id: true, title: true, status: true, type: true, startsAt: true, endsAt: true, requirements: true, hiringMethod: true, jurisdiction: { select: { state: true, rules: true } } },
+    select: { id: true, title: true, status: true, type: true, compensationMethod: true, startsAt: true, endsAt: true, requirements: true, hiringMethod: true, jurisdiction: { select: { state: true, rules: true } } },
   });
   if (!job) notFound();
   const now = new Date();
@@ -67,7 +67,7 @@ export default async function MatchesPage({
   const invitable = job.status === "PUBLISHED" && readHiringModes(job.hiringMethod).includes("invite");
 
   return (
-    <WorkspacePage head={<Masthead eyebrow="Matches" title={job.title} meta={r.ok ? `${all.length} ${all.length === 1 ? "worker" : "workers"} who chose to be found for this work` : ""}>
+    <WorkspacePage head={<Masthead eyebrow="Matches" title={job.title} meta={`${job.compensationMethod === "VOLUNTEER" ? "Volunteer · " : ""}${r.ok ? `${all.length} ${all.length === 1 ? "worker" : "workers"} who chose to be found for this work` : ""}`}>
         <Link href="/hiring" className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Pipeline</Link>
         <Link href={`/jobs/${job.id}`} className="btn-secondary btn-sm">Job page</Link>
       </Masthead>}>

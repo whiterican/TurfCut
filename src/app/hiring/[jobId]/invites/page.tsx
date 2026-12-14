@@ -26,7 +26,7 @@ export default async function InvitesPage({ params }: { params: Promise<{ jobId:
   const { jobId } = await params;
   if (!UUID_RE.test(jobId)) notFound();
   const session = await requireArea("hiring");
-  const job = await db().job.findFirst({ where: { id: jobId, orgId: session.orgId }, select: { id: true, title: true, status: true } });
+  const job = await db().job.findFirst({ where: { id: jobId, orgId: session.orgId }, select: { id: true, title: true, status: true, compensationMethod: true } });
   if (!job) notFound();
   const [invites, counts] = await Promise.all([loadJobInvites(job.id, session.orgId), hiringCounts(job.id, session.orgId)]);
   const facts = await loadPipelineFacts(invites.map((i) => i.id));
@@ -34,7 +34,7 @@ export default async function InvitesPage({ params }: { params: Promise<{ jobId:
   const waiting = job.status === "CLOSED" ? 0 : invites.filter((i) => i.status === "INVITED" && !inviteLapsed(i.status, i.inviteExpiresAt, now)).length;
 
   return (
-    <WorkspacePage head={<Masthead eyebrow="Invites" title={job.title} meta={`${invites.length} sent · ${waiting} waiting for an answer`}>
+    <WorkspacePage head={<Masthead eyebrow="Invites" title={job.title} meta={`${job.compensationMethod === "VOLUNTEER" ? "Volunteer · " : ""}${invites.length} sent · ${waiting} waiting for an answer`}>
         <Link href="/hiring" className="btn-ghost btn-sm"><ChevronLeft aria-hidden className="size-4 shrink-0" />Pipeline</Link>
         <Link href={`/jobs/${job.id}`} className="btn-secondary btn-sm">Job page</Link>
       </Masthead>}>

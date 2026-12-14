@@ -22,15 +22,23 @@ export async function InviteComposer({ workerId, orgId }: { workerId: string; or
   const engaged = new Set(engagedOn.filter((e) => !inviteLapsed(e.status, e.inviteExpiresAt, now)).map((e) => e.jobId));
   const invitable = openJobs.filter((j) => readHiringModes(j.hiringMethod).includes("invite") && !engaged.has(j.id));
 
+  // When it cannot be done, say why in plain sight; the form itself is secondary to the record around it, so it opens on request.
+  if (invitable.length === 0 || left === 0) {
+    return (
+      <section className="section">
+        <h2 className="section-title">Invite to a job</h2>
+        <p className="text-muted-sm">
+          {invitable.length === 0
+            ? "No published job of yours is open to invitations for this worker right now."
+            : `You've sent this worker the most invitations allowed this week (${INVITES_PER_WEEK}). Try again in a few days.`}
+        </p>
+      </section>
+    );
+  }
   return (
-    <section className="section">
-      <h2 className="section-title">Invite to a job</h2>
-      {invitable.length === 0 ? (
-        <p className="text-muted-sm">No published job of yours is open to invitations for this worker right now.</p>
-      ) : left === 0 ? (
-        <p className="text-muted-sm">You&apos;ve sent this worker the most invitations allowed this week ({INVITES_PER_WEEK}). Try again in a few days.</p>
-      ) : (
-        <div className="card space-y-2">
+    <details className="section">
+      <summary className="min-h-11 cursor-pointer"><h2 className="section-title inline">Invite to a job</h2></summary>
+      <div className="card mt-3 space-y-2">
           <ActionButton action={invite} fields={{ workerId }} label="Send invitation" pendingLabel="Sending…">
             <div className="w-full space-y-3">
               <label className="block space-y-1.5">
@@ -49,8 +57,7 @@ export async function InviteComposer({ workerId, orgId }: { workerId: string; or
           <p className="text-hint">
             {left} of {INVITES_PER_WEEK} invitations left this week for this worker. It lasts {INVITE_DAYS} days; you aren&apos;t told whether they open it.
           </p>
-        </div>
-      )}
-    </section>
+      </div>
+    </details>
   );
 }

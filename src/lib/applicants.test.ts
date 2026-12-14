@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applicantCells, applicantJob, availableColumns, defaultColumns, filtersActive, fitCampaignAllowed, freeCell, freeDays, heldCredentials, keepApplicant, parseColumns, parseFilters, type ApplicantFacts, type ApplicantJob } from "./applicants";
+import { applicantCells, applicantJob, availableColumns, defaultColumns, filtersActive, fitCampaignAllowed, freeCell, freeDays, heldCredentials, keepApplicant, parseColumns, parseFilters, tableColumns, type ApplicantFacts, type ApplicantJob } from "./applicants";
 import { EMPTY_AVAILABILITY, type Availability } from "./availability";
 import { shareScorecard, ALL_SHARED } from "./shared-scorecard";
 import { computeScorecard } from "./scorecard";
@@ -145,5 +145,13 @@ describe("C3.2 review fixes", () => {
     const m = { value: 0.9, formula: "", numerator: 18, denominator: 20, evidence: "" };
     const sc = { ...empty, segments: [{ workType: "PETITION" as const, history: null, averages: { doorsPerActiveHour: null, doorsPerCompletedShift: null, contactRate: null, signaturesPerActiveHour: null, acceptanceRate: m } }] };
     expect(applicantCells(facts({ scorecard: sc }), petition, ["acceptanceRate"], today, "/x").acceptanceRate.text).toBe("90% · 20 reviewed");
+  });
+});
+
+describe("the applicants table's stage column", () => {
+  it("is a badge, and no other column is", () => {
+    const cols = tableColumns(["applied", "stage", "free", "credentials", "showRate"]);
+    expect(cols.filter((c) => c.badge).map((c) => c.key)).toEqual(["stage"]);
+    expect(cols[0].key).toBe("who");
   });
 });

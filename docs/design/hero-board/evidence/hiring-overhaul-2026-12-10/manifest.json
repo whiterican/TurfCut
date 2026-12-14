@@ -1,0 +1,240 @@
+{
+  "commit": "32bb7b92a96274c916b054f3ced5fcb571404c07",
+  "before": "the full-page captures in ../../reviews/2026-12-10-hiring-overhaul/today/ (430, light), master at b0ad91fb",
+  "browser": "Playwright Chromium",
+  "route": "hiring pages, local OWNER",
+  "note": "Local database (the demo seed) and the local auth fixture only. Synthetic people (\"(demo)\"). Each screenshot is the first screen, as a person sees it.",
+  "results": [
+    {
+      "route": "applicants",
+      "width": 430,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "navLinks": [
+        "Job",
+        "Applicants 4",
+        "Matches",
+        "Invites 0"
+      ],
+      "navCurrent": 1,
+      "navFirstHref": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "backLink": "Pipeline",
+      "oldJobPagePill": 0,
+      "rows": 4,
+      "rowsWithChip": 4,
+      "hit": [
+        44,
+        44,
+        44,
+        44
+      ],
+      "errors": []
+    },
+    {
+      "route": "invites",
+      "width": 430,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "navLinks": [
+        "Job",
+        "Applicants 4",
+        "Matches",
+        "Invites 0"
+      ],
+      "navCurrent": 1,
+      "navFirstHref": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "backLink": "Pipeline",
+      "oldJobPagePill": 0,
+      "errors": []
+    },
+    {
+      "route": "jobpage",
+      "width": 430,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "summaryFigures": 5,
+      "sectionOrder": [
+        "Terms",
+        "Workers",
+        "Shifts",
+        "Walkbooks",
+        "Close this job",
+        "Full job card"
+      ],
+      "closeLast": true,
+      "navCurrent": [
+        "Job"
+      ],
+      "errors": []
+    },
+    {
+      "route": "person",
+      "width": 430,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "inviteIsDisclosure": true,
+      "inviteOpenByDefault": false,
+      "backLink": "Applicants",
+      "eyebrowLink": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "errors": []
+    },
+    {
+      "route": "applicants",
+      "width": 430,
+      "theme": "dark",
+      "overflow": 0,
+      "photo": 0,
+      "navLinks": [
+        "Job",
+        "Applicants 4",
+        "Matches",
+        "Invites 0"
+      ],
+      "navCurrent": 1,
+      "navFirstHref": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "backLink": "Pipeline",
+      "oldJobPagePill": 0,
+      "rows": 4,
+      "rowsWithChip": 4,
+      "hit": [
+        44,
+        44,
+        44,
+        44
+      ],
+      "errors": []
+    },
+    {
+      "route": "invites",
+      "width": 430,
+      "theme": "dark",
+      "overflow": 0,
+      "photo": 0,
+      "navLinks": [
+        "Job",
+        "Applicants 4",
+        "Matches",
+        "Invites 0"
+      ],
+      "navCurrent": 1,
+      "navFirstHref": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "backLink": "Pipeline",
+      "oldJobPagePill": 0,
+      "errors": []
+    },
+    {
+      "route": "jobpage",
+      "width": 430,
+      "theme": "dark",
+      "overflow": 0,
+      "photo": 0,
+      "summaryFigures": 5,
+      "sectionOrder": [
+        "Terms",
+        "Workers",
+        "Shifts",
+        "Walkbooks",
+        "Close this job",
+        "Full job card"
+      ],
+      "closeLast": true,
+      "navCurrent": [
+        "Job"
+      ],
+      "errors": []
+    },
+    {
+      "route": "person",
+      "width": 430,
+      "theme": "dark",
+      "overflow": 0,
+      "photo": 0,
+      "inviteIsDisclosure": true,
+      "inviteOpenByDefault": false,
+      "backLink": "Applicants",
+      "eyebrowLink": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "errors": []
+    },
+    {
+      "route": "applicants",
+      "width": 1280,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "navLinks": [
+        "Job",
+        "Applicants 4",
+        "Matches",
+        "Invites 0"
+      ],
+      "navCurrent": 1,
+      "navFirstHref": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "backLink": "Pipeline",
+      "oldJobPagePill": 0,
+      "rows": 4,
+      "rowsWithChip": 4,
+      "hit": [
+        16,
+        16,
+        16,
+        16
+      ],
+      "errors": []
+    },
+    {
+      "route": "invites",
+      "width": 1280,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "navLinks": [
+        "Job",
+        "Applicants 4",
+        "Matches",
+        "Invites 0"
+      ],
+      "navCurrent": 1,
+      "navFirstHref": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "backLink": "Pipeline",
+      "oldJobPagePill": 0,
+      "errors": []
+    },
+    {
+      "route": "jobpage",
+      "width": 1280,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "summaryFigures": 5,
+      "sectionOrder": [
+        "Terms",
+        "Workers",
+        "Shifts",
+        "Walkbooks",
+        "Close this job",
+        "Full job card"
+      ],
+      "closeLast": true,
+      "navCurrent": [
+        "Job"
+      ],
+      "errors": []
+    },
+    {
+      "route": "person",
+      "width": 1280,
+      "theme": "light",
+      "overflow": 0,
+      "photo": 0,
+      "inviteIsDisclosure": true,
+      "inviteOpenByDefault": false,
+      "backLink": "Applicants",
+      "eyebrowLink": "/jobs/3546084e-f0b9-4573-8245-bdf0533a0164",
+      "errors": []
+    }
+  ]
+}

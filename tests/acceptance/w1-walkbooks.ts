@@ -812,6 +812,16 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
     const rest = await previewCut(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "off" });
     check("the doors left out stay in the file for a later cut", rest.ok && rest.doors === 4 && rest.booked === 2, rest);
   }
+  // An area and a party together: inside the box, a Democrat's door is cut; a Republican's inside and a Democrat's outside stay.
+  const mapped = await importAddresses(owner, META, "address,city,state,zip,party,lat,lng\n10 Map St,Denver,CO,80202,DEM,40,-104.95\n11 Map St,Denver,CO,80202,REP,40,-104.95\n12 Map St,Denver,CO,80202,DEM,41,-104.95\n");
+  const inBox = JSON.stringify({ type: "Polygon", coordinates: [[[-105, 39.9], [-105, 40.1], [-104.9, 40.1], [-104.9, 39.9], [-105, 39.9]]] });
+  const areaParty = mapped.ok ? await previewCut(owner, demJob.id, mapped.importId, "50", new Date(), inBox, { party: "party" }) : null;
+  check("area and party together: one door, one outside, one of another party", !!areaParty && areaParty.ok && areaParty.doors === 1 && areaParty.outside === 1 && areaParty.notParty === 1 && areaParty.noParty === 0, areaParty);
+  const bothCut = areaParty && areaParty.ok && mapped.ok ? await cutWalkbooks(owner, demJob.id, mapped.importId, "50", new Date(), inBox, { party: "party" }, { expectKey: areaParty.key }) : null;
+  check("…and the cut leaves areaParty for later, saying which by party", !!bothCut && bothCut.ok && bothCut.stops === 1 && bothCut.left === 2 && bothCut.byParty === 1, bothCut);
+  const blank = await importAddresses(owner, META, "address,city,state,zip,party\n20 Blank St,Denver,CO,80202,\n");
+  const blankCut = blank.ok ? await previewCut(owner, demJob.id, blank.importId, "50", new Date(), null, { party: "party" }) : null;
+  check("a party column with nothing in it: every door is 'no party listed', none cut", !!blankCut && blankCut.ok && blankCut.doors === 0 && blankCut.noParty === 1, blankCut);
   const noParty = await importAddresses(owner, META, "address,city,state,zip\n7 Vote St,Denver,CO,80202\n");
   const noPartyCut = noParty.ok ? await previewCut(owner, demJob.id, noParty.importId, "50", new Date(), null, { party: "party" }) : null;
   check("a file with no party column is refused with a clear reason, never cut as if no one were registered", !!noPartyCut && !noPartyCut.ok && /no party registration column/.test(noPartyCut.reason), noPartyCut);

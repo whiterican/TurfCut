@@ -616,7 +616,9 @@ function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boole
         </ul>
       )}
       {preview.problem && <p className="field-error">{preview.problem}</p>}
-      {preview.doors === 0 && !preview.problem && <p className="text-hint">{inArea ? "Draw a different area, or take the whole file." : "Nothing left in this file to cut."}</p>}
+      {preview.doors === 0 && !preview.problem && <p className="text-hint">{preview.party && preview.notParty + preview.noParty > 0
+        ? `No door here has anyone registered ${partyLabel(preview.party)}. The doors stay in the file: take everyone, or another file.`
+        : inArea ? "Draw a different area, or take the whole file." : "Nothing left in this file to cut."}</p>}
       {preview.sizes.length > 0 && !preview.problem && (
         <div className="space-y-1.5">
           <p className="cut-books-heading text-sm font-semibold">

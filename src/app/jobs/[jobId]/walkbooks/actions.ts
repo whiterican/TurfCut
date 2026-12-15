@@ -65,7 +65,15 @@ export async function importAddressesAction(_prev: WalkbookFormState, fd: FormDa
   const r = await importAddresses(actor, { fileName: file.name, recordSource: fd.get("recordSource"), purpose: fd.get("purpose"), license: fd.get("license"), authorized: fd.get("authorized"), sourceSystem: fd.get("sourceSystem"), ackAZ: fd.get("ackAZ") }, text);
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
   if (UUID_RE.test(jobId)) changed(jobId);
-  return { ok: true, message: `Imported ${r.kept.toLocaleString("en-US")} ${r.kept === 1 ? "address" : "addresses"}${r.skipped ? `; ${r.skipped.toLocaleString("en-US")} ${r.skipped === 1 ? "row" : "rows"} skipped` : ""}. Cut them into walkbooks below.`, errors: {} };
+  // Said at import, so a party column read wrong (codes Turfcut doesn't know, the wrong column) shows now, not at the cut.
+  const c = r.partyCounts;
+  const n = (k: number) => k.toLocaleString("en-US");
+  const party = !r.partyColumn || !c
+    ? ""
+    : c.democratic + c.republican === 0
+      ? ` Party column "${r.partyColumn}" found, but no door reads as Democratic or Republican: check its codes before cutting by party.`
+      : ` Party column "${r.partyColumn}": ${n(c.democratic)} ${c.democratic === 1 ? "door" : "doors"} with a Democrat, ${n(c.republican)} with a Republican, ${n(c.none)} with no party listed.`;
+  return { ok: true, message: `Imported ${r.kept.toLocaleString("en-US")} ${r.kept === 1 ? "address" : "addresses"}${r.skipped ? `; ${r.skipped.toLocaleString("en-US")} ${r.skipped === 1 ? "row" : "rows"} skipped` : ""}.${party} Cut them into walkbooks below.`, errors: {} };
 }
 
 /** The most books "hand them out" gives straight after a cut: the cut has used part of the request's minute. */

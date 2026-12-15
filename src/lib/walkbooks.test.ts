@@ -590,6 +590,29 @@ describe("party registration (Dec 15 2026)", () => {
     expect(r.file.partyColumn).toBe("party");
     expect(r.file.rows.map((x) => x.sourceData?.[PARTIES_AT_DOOR])).toEqual(["democratic,republican", "", "other"]);
   });
+  it("reads 'unknown' and blanks as no party listed, never as registered with none", () => {
+    expect(["UNK", "Unknown", "None", "N/A", "Blank", ""].map(readPartyClass)).toEqual(Array(6).fill(null));
+    expect(["Undeclared", "UND"].map(readPartyClass)).toEqual(["unaffiliated", "unaffiliated"]);
+  });
+  it("of two party columns takes the one with values in it", () => {
+    const r = readAddressFile("address,city,state,zip,Party,Party Code\n1 Oak St,Denver,CO,80202,,D\n2 Oak St,Denver,CO,80202,,R\n");
+    expect(r.ok && r.file.partyColumn).toBe("Party Code");
+    expect(r.ok && r.file.rows.map((x) => x.sourceData?.[PARTIES_AT_DOOR])).toEqual(["democratic", "republican"]);
+    expect(r.ok && r.file.partyCounts).toEqual({ democratic: 1, republican: 1, unaffiliated: 0, other: 0, none: 0 });
+  });
+  it("a party column blank on every row marks every door as no party listed", () => {
+    const r = readAddressFile("address,city,state,zip,party\n1 Oak St,Denver,CO,80202,\n");
+    expect(r.ok && r.file.rows[0].sourceData).toEqual({ [PARTIES_AT_DOOR]: "" });
+  });
+  it("a file's own column can't pose as the importer's", () => {
+    const r = readAddressFile(`address,city,state,zip,${PARTIES_AT_DOOR}\n1 Oak St,Denver,CO,80202,democratic\n`);
+    expect(r.ok && r.file.rows[0].sourceData).toBeNull();
+    expect(r.ok && r.file.dropped).toEqual([PARTIES_AT_DOOR]);
+  });
+  it("a row skipped for its record ID adds no party to the door", () => {
+    const r = readAddressFile("VANID,address,city,state,zip,party\nA,1 Oak St,Denver,CO,80202,DEM\nA,2 Oak St,Denver,CO,80202,REP\n2B,2 Oak St,Denver,CO,80202,GRN\n");
+    expect(r.ok && r.file.rows.map((x) => x.sourceData?.[PARTIES_AT_DOOR])).toEqual(["democratic", "other"]);
+  });
   it("writes nothing when the file has no party column", () => {
     const r = readAddressFile("address,city,state,zip,name\n1 Oak St,Denver,CO,80202,Ada\n");
     expect(r.ok && r.file.rows[0].sourceData).toEqual({ name: "Ada" });

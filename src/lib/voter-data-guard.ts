@@ -63,8 +63,8 @@ const shared = ((globalThis as Record<symbol, unknown>)[Symbol.for("turfcut.vote
 const scope = shared.scope;
 
 /**
- * Runs `fn` where the protected columns may be read: the importer, the purge, the staff file list and the staff export
- * only (walkbook-isolation.test.ts pins the callers). Keep it around the one query or transaction that needs it.
+ * Runs `fn` where the protected columns may be read: the importer, the purge, the staff file list, the staff export
+ * and the cut's party filter only (walkbook-isolation.test.ts pins the callers). Keep it around the one query or transaction that needs it.
  * The scope closes when `fn` settles: work it started that runs later (a timer, a promise left running) is refused.
  */
 export async function withVoterData<T>(why: string, fn: () => PromiseLike<T>): Promise<T> {
@@ -80,7 +80,7 @@ export async function withVoterData<T>(why: string, fn: () => PromiseLike<T>): P
 
 export class VoterDataGuardError extends Error {
   constructor(what: string) {
-    super(`Refused: ${what} reads imported voter data outside the importer, the purge or the staff export (src/lib/voter-data-guard.ts).`);
+    super(`Refused: ${what} reads imported voter data outside the importer, the purge, the staff export or the party filter (src/lib/voter-data-guard.ts).`);
     this.name = "VoterDataGuardError";
   }
 }

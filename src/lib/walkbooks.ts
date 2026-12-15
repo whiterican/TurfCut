@@ -151,6 +151,8 @@ const NEVER_SQUEEZED = ["accountno", "accountnumber", "acctno", "acctnumber", "b
 /** Squeezed headers matched only exactly, being short enough to sit inside ordinary words ("Plan Number" holds "anumber", "Exp Model" holds "expmo"). */
 const NEVER_EXACT = ["dob", "dl", "ssn", "ss", "sin", "tin", "ein", "pin", "bday", "anumber", "dlno", "dlnum", "expmo", "expyr"];
 export function isNeverStored(header: string): boolean {
+  // A file's own column can't pose as what the importer writes (PARTIES_AT_DOOR): Turfcut's names are its own.
+  if (norm(header).startsWith("turfcut")) return true;
   const words = header
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
@@ -322,8 +324,10 @@ export interface Skipped {
 }
 
 export interface AddressFile {
-  /** The file's party registration column, if it has one we recognize (the header as written). */
+  /** The file's party registration column, if it has one we recognize and it is stored (the header as written). */
   partyColumn?: string | null;
+  /** With a party column: doors with someone registered with each (a door can count in several), and doors with none listed. */
+  partyCounts?: { democratic: number; republican: number; unaffiliated: number; other: number; none: number } | null;
   rowCount: number;
   rows: AddressRow[];
   skipped: Skipped[];
@@ -442,7 +446,7 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
   const seen = new Set<string>();
   // Every party registered at each door, across all of the file's rows for it: a file has a row per voter, and only
   // the first row at an address is kept, so the household's other voters are counted here before theirs is skipped.
-  const partyAt = partyColumnIndex(headers);
+  const partyAt = partyColumnIndex(headers, data);
   const partiesByDoor = new Map<string, Set<PartyClass>>();
   const seenIds = new Set<string>();
   const cutNames = new Set<string>();
@@ -472,13 +476,18 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
     const zip = readZip(zipRaw);
     if (!zip) return skipped.push({ rowNumber, reason: "The ZIP code isn't five digits." });
     const key = addressKey({ line1, unit, zip });
-    if (partyAt !== null) {
+    const addParty = () => {
+      if (partyAt === null) return;
       const set = partiesByDoor.get(key) ?? new Set<PartyClass>();
       const cls = readPartyClass(clean(r[partyAt] ?? ""));
       if (cls) set.add(cls);
       partiesByDoor.set(key, set);
+    };
+    // Another voter at a door already kept: their party counts for the door, though their row isn't kept.
+    if (seen.has(key)) {
+      addParty();
+      return skipped.push({ rowNumber, reason: "Same address as an earlier row." });
     }
-    if (seen.has(key)) return skipped.push({ rowNumber, reason: "Same address as an earlier row." });
     let sourceRecordId: string | null = null;
     if (mapped.map.recordId !== undefined) {
       const id = clean(r[mapped.map.recordId]);
@@ -490,6 +499,7 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
       }
     }
     seen.add(key);
+    addParty();
     let lat: number | null = null;
     let lng: number | null = null;
     if (index.lat !== undefined) {
@@ -516,18 +526,26 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
       if (!Object.keys(row.sourceData).length) row.sourceData = null;
     }
   }
-  // After any cut, so it is never what a cut removes. Empty text: no voter at the door has a party listed.
-  if (partyAt !== null) {
+  // After any cut, so it is never what a cut removes. Empty text: no voter at the door has a party listed. Not when the
+  // party column itself is one the import doesn't store (past the column cap, or cut to fit a row): the import says
+  // that column wasn't kept, and that must be true of its contents too.
+  const partyName = partyAt !== null ? headerName(headers[partyAt]) : null;
+  const partyKept = partyName !== null && mapped.map.stored.some((c) => c.at === partyAt && !cutNames.has(c.name));
+  const partyCounts = { democratic: 0, republican: 0, unaffiliated: 0, other: 0, none: 0 };
+  if (partyKept) {
     for (const row of rows) {
       const set = partiesByDoor.get(addressKey(row)) ?? new Set<PartyClass>();
       row.sourceData = { ...(row.sourceData ?? {}), [PARTIES_AT_DOOR]: [...set].sort().join(",") };
+      if (!set.size) partyCounts.none++;
+      for (const c of set) partyCounts[c]++;
     }
   }
   const dropped = [...mapped.map.dropped, ...[...cutNames].filter((n) => !mapped.map.dropped.includes(n))];
   return {
     ok: true,
     file: {
-      partyColumn: partyAt !== null ? headerName(headers[partyAt]) : null,
+      partyColumn: partyKept ? partyName : null,
+      partyCounts: partyKept ? partyCounts : null,
       rowCount: data.length,
       rows,
       skipped,
@@ -565,24 +583,29 @@ export const PARTIES_AT_DOOR = "__turfcut_parties__";
 /** Party registration headers, as norm() spells them. VAN, PDI, Ecanvasser and state files. */
 const PARTY_HEADERS = ["party", "partyaffiliation", "partyname", "partycode", "registeredparty", "partyregistration", "politicalparty", "voterparty", "partyreg", "regparty", "partyaffil", "enrolledparty", "partyenrollment"];
 
-/** The column of a file's headers that holds party registration, or null. */
-export function partyColumnIndex(headers: readonly string[]): number | null {
-  for (const alias of PARTY_HEADERS) {
-    const at = headers.findIndex((h) => norm(h) === alias);
-    if (at >= 0) return at;
-  }
-  return null;
+/**
+ * The column of a file's headers that holds party registration, or null. With `rows`, of several party columns the one
+ * with the most party values in it (a file can carry an empty "Party" beside a full "Party Code"); a tie goes to the
+ * first alias in PARTY_HEADERS' order.
+ */
+export function partyColumnIndex(headers: readonly string[], rows: readonly string[][] = []): number | null {
+  const found = PARTY_HEADERS.flatMap((alias) => headers.flatMap((h, i) => (norm(h) === alias ? [i] : [])));
+  if (!found.length) return null;
+  const filled = (i: number) => rows.reduce((n, r) => n + (readPartyClass(r[i] ?? "") ? 1 : 0), 0);
+  return found.reduce((best, i) => (filled(i) > filled(best) ? i : best), found[0]);
 }
 
 const DEMOCRATIC = new Set(["d", "dem", "dems", "democrat", "democratic", "democraticparty", "democratparty"]);
 const REPUBLICAN = new Set(["r", "rep", "repub", "gop", "republican", "republicanparty"]);
 /** Registered with no party, in the words states use. "Independent" is left out: in some states it is a party's name. */
-const UNAFFILIATED = new Set(["u", "un", "una", "unaff", "unaffiliated", "unenrolled", "npa", "npp", "nop", "nonpartisan", "nonparty", "noparty", "nopartyaffiliation", "nopartypreference", "nopreference", "dts", "declinetostate", "declined", "decline", "none", "unk", "unknownparty", "blank", "nonaffiliated", "notaffiliated", "ns", "nonp"]);
+const UNAFFILIATED = new Set(["u", "un", "una", "unaff", "unaffiliated", "unenrolled", "undeclared", "und", "npa", "npp", "nop", "nonpartisan", "nonparty", "noparty", "nopartyaffiliation", "nopartypreference", "nopreference", "dts", "declinetostate", "declined", "decline", "nonaffiliated", "notaffiliated", "nonp"]);
+/** What a file writes when it doesn't know: no party listed, never "registered with none". */
+const UNKNOWN = new Set(["unk", "unknown", "unknownparty", "blank", "na", "none", "ns", "notstated", "null", "x"]);
 
 /** One voter's party, read from a file's party column; null when the cell is empty. */
 export function readPartyClass(value: string): PartyClass | null {
   const v = norm(value);
-  if (!v) return null;
+  if (!v || UNKNOWN.has(v)) return null;
   if (DEMOCRATIC.has(v)) return "democratic";
   if (REPUBLICAN.has(v)) return "republican";
   if (UNAFFILIATED.has(v)) return "unaffiliated";

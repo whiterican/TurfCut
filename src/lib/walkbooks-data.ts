@@ -28,7 +28,7 @@ import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { PARTIES_AT_DOOR, PARTY_FILTERS, partyLabel, partySideFor, partyVerdict, type PartyFilter, type PartySide, bookName, HAND_OUT_AT_ONCE, bookSizes, cutBooks, readCutPlan, MAX_STOPS_PER_BOOK, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { PARTIES_AT_DOOR, PARTY_FILTERS, partyLabel, partySideFor, partyVerdict, type PartyFilter, type PartySide, bookName, HAND_OUT_AT_ONCE, bookSizes, cutBooks, readCutPlan, MAX_STOPS_PER_BOOK, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, type AddressFile, RETENTION_DAYS, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -59,7 +59,7 @@ const IMPORTS_SHOWN = 50;
 export function importAddresses(...a: Parameters<typeof importAddressesInScope>): ReturnType<typeof importAddressesInScope> {
   return withVoterData("importer", () => importAddressesInScope(...a));
 }
-async function importAddressesInScope(actor: Staff, meta: Record<string, unknown>, text: string, now = new Date()): Promise<{ ok: true; importId: string; kept: number; skipped: number } | Fail> {
+async function importAddressesInScope(actor: Staff, meta: Record<string, unknown>, text: string, now = new Date()): Promise<{ ok: true; importId: string; kept: number; skipped: number; partyColumn: string | null; partyCounts: AddressFile["partyCounts"] } | Fail> {
   const m = validateImportMeta(meta);
   if (!m.ok) return { ok: false, reason: "Fix the highlighted fields.", errors: m.errors };
   const read = readAddressFile(text);
@@ -111,7 +111,7 @@ async function importAddressesInScope(actor: Staff, meta: Record<string, unknown
           createdAt: now,
         },
       });
-      return { ok: true as const, importId: imp.id, kept: file.rows.length, skipped: file.skipped.length };
+      return { ok: true as const, importId: imp.id, kept: file.rows.length, skipped: file.skipped.length, partyColumn: file.partyColumn ?? null, partyCounts: file.partyCounts ?? null };
     },
     { timeout: 30_000 }
   );

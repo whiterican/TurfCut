@@ -183,7 +183,7 @@ const all = (a: string) => Object.fromEntries(SHARE_PARTS.map((p) => [p, a]));
   const JOB = "00000000-0000-0000-0000-000000000011"; // ORG's seeded petition job
   await p.job.update({ where: { id: JOB }, data: { hiringMethod: { modes: ["application"] } } });
   await saveSharing(W2, W2, { audiences: all("RELATIONSHIP") });
-  await savePreferences(W2, W2, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [] }, null);
+  await savePreferences(W2, W2, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [], ideologyScales: null, customIssues: null }, null);
   // Hiring checks credentials (job-credentials.ts), and W2's own wallet is the subject below: for this one application
   // the job asks for none, so the wallet stays as those checks expect.
   const asSeeded = await p.job.findUniqueOrThrow({ where: { id: JOB }, select: { type: true, requirements: true } });
@@ -342,7 +342,7 @@ const all = (a: string) => Object.fromEntries(SHARE_PARTS.map((p) => [p, a]));
     press1.ok && press1.version === 1 && !press2.ok && !!press2.errors.stale && (await p.workerSharing.count({ where: { workerId: W4 } })) === 1 && (await alreadyConfirmed(W4, null)) === true, { press1, press2 });
 
   // An organization Turfcut doesn't approve gets no political fit on a hiring snapshot, as it gets no scorecard.
-  await savePreferences(W3, W3, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [] }, null);
+  await savePreferences(W3, W3, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [], ideologyScales: null, customIssues: null }, null);
   await p.organization.update({ where: { id: ORG }, data: { approved: false } });
   await credentialed(p, [W3]);
   const unapprovedApply = await applyToJob(W3, W3, JOB);

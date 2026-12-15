@@ -49,6 +49,8 @@ export default async function PreferencesPage() {
           partyRelationship: latest.partyRelationship,
           issuePositions: latest.issuePositions,
           campaignBoundaries: latest.campaignBoundaries,
+          ideologyScales: latest.ideologyScales,
+          customIssues: latest.customIssues,
         } : null}
         consentText={CONSENT_TEXT}
       />

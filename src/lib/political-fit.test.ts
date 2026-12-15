@@ -11,6 +11,10 @@ import {
   samePreferences,
   SHARED_BASIS,
   validatePreferences,
+  toColumns,
+  ISSUES,
+  IDENTITY_LABELS,
+  IDEOLOGY_SCALES,
   type CampaignDisclosure,
   type FitPreferences,
 } from "./political-fit";
@@ -32,6 +36,8 @@ const full: FitPreferences = {
     { kind: "party", target: "libertarian", stance: "do_not_match", shared: true },
     { kind: "measure", target: "Denver Initiative 305", stance: "open_to" },
   ],
+  ideologyScales: null,
+  customIssues: null,
 };
 
 const campaign: CampaignDisclosure = {
@@ -62,6 +68,8 @@ describe("validatePreferences — explicit answers only (spec p.8)", () => {
       partyRelationship: null,
       issuePositions: null,
       campaignBoundaries: null,
+      ideologyScales: null,
+      customIssues: null,
     });
   });
 
@@ -139,7 +147,7 @@ describe("samePreferences", () => {
 
 describe("employerFitView — worker-authorized overlap only", () => {
   const notShared = {
-    fields: { identity: { shared: false }, party: { shared: false }, issues: { shared: false }, boundaries: { shared: false } },
+    fields: { identity: { shared: false }, views: { shared: false }, party: { shared: false }, issues: { shared: false }, custom: { shared: false }, boundaries: { shared: false } },
     basis: NOT_SHARED_BASIS,
   };
 
@@ -210,6 +218,8 @@ describe("fromRow", () => {
       partyRelationship: null,
       issuePositions: null,
       campaignBoundaries: null,
+      ideologyScales: null,
+      customIssues: null,
     });
     expect(fromRow({ visibilityMode: "PRIVATE", identityLabels: ["independent"], partyRelationship: null, issuePositions: null, campaignBoundaries: null }).identityLabels).toEqual([
       { label: "independent" },
@@ -266,5 +276,76 @@ describe("consent expiry and reconfirmation (spec p.8 step 6)", () => {
     }
     const current = { ...full, expiresAt: null, consentTextVersion: CONSENT_TEXT_VERSION };
     expect(effectivePreference(current, now)).toEqual(full);
+  });
+});
+
+describe("ideology scales and issues in the worker's own words (Dec 15 2026)", () => {
+  const more: FitPreferences = {
+    ...full,
+    ideologyScales: { economic: { point: "lean_a", shared: true }, social: { point: "b" } },
+    customIssues: [
+      { text: "Broadband for rural towns", position: "support", importance: "high", shared: true },
+      { text: "Daylight saving time", position: "oppose" },
+      { text: "Something personal", position: "private" },
+    ],
+  };
+
+  it("validates and keeps them", () => {
+    const r = validatePreferences(more);
+    expect(r.ok && r.value).toEqual(more);
+  });
+
+  it("refuses an unknown scale, an unknown point, a shared private issue, hidden characters and too many issues", () => {
+    expect(validatePreferences({ ...more, ideologyScales: { religion: { point: "a" } } }).ok).toBe(false);
+    expect(validatePreferences({ ...more, ideologyScales: { economic: { point: "far_left" } } }).ok).toBe(false);
+    expect(validatePreferences({ ...more, customIssues: [{ text: "X", position: "private", shared: true }] }).ok).toBe(false);
+    expect(validatePreferences({ ...more, customIssues: [{ text: "a‮b", position: "support" }] }).ok).toBe(false);
+    expect(validatePreferences({ ...more, customIssues: [{ text: "", position: "support" }] }).ok).toBe(false);
+    expect(validatePreferences({ ...more, customIssues: [{ text: "x".repeat(81), position: "support" }] }).ok).toBe(false);
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ text: `Issue ${i}`, position: "support" }));
+    expect(validatePreferences({ ...more, customIssues: eleven }).ok).toBe(false);
+  });
+
+  it("keeps one of two issues with the same words (the later one)", () => {
+    const r = validatePreferences({ ...more, customIssues: [{ text: "Parks", position: "support" }, { text: "parks", position: "oppose" }] });
+    expect(r.ok && r.value.customIssues).toEqual([{ text: "parks", position: "oppose" }]);
+  });
+
+  it("round-trips through the stored columns without a new column", () => {
+    const cols = toColumns(more);
+    expect(Object.keys(cols).sort()).toEqual(["campaignBoundaries", "identityLabels", "issuePositions", "partyRelationship"]);
+    expect(cols.issuePositions).toHaveProperty("_scales");
+    expect(cols.issuePositions).toHaveProperty("_custom");
+    expect(fromRow({ visibilityMode: more.visibilityMode, ...cols })).toEqual(more);
+    expect(samePreferences(fromRow({ visibilityMode: more.visibilityMode, ...cols }), more)).toBe(true);
+  });
+
+  it("reads a row written before them as not answered", () => {
+    const old = fromRow({ visibilityMode: "PRIVATE", identityLabels: null, partyRelationship: null, issuePositions: { gun_rights: { position: "oppose" } }, campaignBoundaries: null });
+    expect(old.ideologyScales).toBeNull();
+    expect(old.customIssues).toBeNull();
+    expect(old.issuePositions).toEqual({ gun_rights: { position: "oppose" } });
+    const onlyExtras = fromRow({ visibilityMode: "PRIVATE", identityLabels: null, partyRelationship: null, issuePositions: { _scales: { social: { point: "middle" } } }, campaignBoundaries: null });
+    expect(onlyExtras.issuePositions).toBeNull();
+    expect(onlyExtras.ideologyScales).toEqual({ social: { point: "middle" } });
+  });
+
+  it("shows an organization the worker works with only the shared ones", () => {
+    const v = employerFitView(more, { orgHasRelationship: true, campaign });
+    expect(v.fields.views).toEqual({ shared: true, lines: ["Economic views: lean left"] });
+    expect(v.fields.custom).toEqual({ shared: true, lines: ["Broadband for rural towns: support · high importance"] });
+    const none = employerFitView(more, { orgHasRelationship: false, campaign });
+    expect(none.fields.views).toEqual({ shared: false });
+    expect(none.fields.custom).toEqual({ shared: false });
+    const matchingOnly = employerFitView({ ...more, visibilityMode: "MATCHING_ONLY" }, { orgHasRelationship: true, campaign });
+    expect(matchingOnly.fields.custom).toEqual({ shared: false });
+  });
+
+  it("asks about faith and identity only as issues, never a worker's own religion, race, gender or orientation", () => {
+    const keys = ISSUES.map((i) => i.key);
+    expect(keys).toEqual(expect.arrayContaining(["religious_liberty", "faith_in_public_life", "lgbtq_rights", "racial_justice"]));
+    expect(new Set(keys).size).toBe(keys.length);
+    const asked = JSON.stringify({ IDENTITY_LABELS, IDEOLOGY_SCALES }).toLowerCase();
+    for (const trait of ["religion", "denomination", "race", "ethnicity", "gender", "orientation", "christian", "muslim", "jewish"]) expect(asked).not.toContain(trait);
   });
 });

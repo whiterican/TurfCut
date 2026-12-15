@@ -18,6 +18,7 @@
  *   visibility mode is never exposed: withholding is never a signal.
  */
 import type { Validated } from "@/lib/experience";
+import { hasHiddenChars } from "@/lib/text-guard";
 
 // ---------------------------------------------------------------------------
 // Options (spec p.8). Wording needs counsel review before the pilot.
@@ -75,20 +76,85 @@ export const RELATIONSHIPS = [
 
 export const PARTIES = ["democratic", "republican", "libertarian", "green", "other"] as const;
 
-export const ISSUES = [
-  { key: "housing_affordability", label: "Housing affordability" },
-  { key: "renewable_energy", label: "Renewable energy" },
-  { key: "minimum_wage", label: "Minimum wage" },
-  { key: "labor_unions", label: "Labor unions / right to organize" },
-  { key: "abortion_access", label: "Abortion access" },
-  { key: "gun_rights", label: "Gun rights" },
-  { key: "immigration", label: "Immigration" },
-  { key: "tax_policy", label: "Tax increases" },
-  { key: "criminal_justice_reform", label: "Criminal-justice reform" },
-  { key: "voting_access", label: "Voting access" },
-  { key: "school_choice", label: "School choice" },
-  { key: "healthcare_access", label: "Healthcare access" },
+/**
+ * Listed issues, grouped for the questionnaire. Faith and identity are here as
+ * issues a worker takes a stance on, never as a worker's own religion, race,
+ * gender or orientation, which Turfcut does not ask (Caden, Dec 15 2026: a
+ * hiring platform showing those invites discrimination claims). Keys are
+ * stored in answers and job disclosures: never rename or remove one.
+ */
+export const ISSUE_GROUPS = [
+  { key: "economy", label: "Economy and work" },
+  { key: "rights", label: "Rights, faith and identity" },
+  { key: "safety", label: "Safety and justice" },
+  { key: "government", label: "Government and democracy" },
+  { key: "family", label: "Health, education and family" },
+  { key: "environment", label: "Environment and land" },
+  { key: "world", label: "The world" },
 ] as const;
+
+export const ISSUES = [
+  { key: "housing_affordability", label: "Housing affordability", group: "economy" },
+  { key: "renewable_energy", label: "Renewable energy", group: "environment" },
+  { key: "minimum_wage", label: "Minimum wage", group: "economy" },
+  { key: "labor_unions", label: "Labor unions / right to organize", group: "economy" },
+  { key: "abortion_access", label: "Abortion access", group: "rights" },
+  { key: "gun_rights", label: "Gun rights", group: "rights" },
+  { key: "immigration", label: "Immigration", group: "world" },
+  { key: "tax_policy", label: "Tax increases", group: "economy" },
+  { key: "criminal_justice_reform", label: "Criminal-justice reform", group: "safety" },
+  { key: "voting_access", label: "Voting access", group: "government" },
+  { key: "school_choice", label: "School choice", group: "family" },
+  { key: "healthcare_access", label: "Healthcare access", group: "family" },
+  // Added Dec 15 2026.
+  { key: "cost_of_living", label: "Cost of living", group: "economy" },
+  { key: "government_spending", label: "Cutting government spending and debt", group: "economy" },
+  { key: "trade_tariffs", label: "Tariffs on imports", group: "economy" },
+  { key: "student_debt_relief", label: "Student-debt relief", group: "economy" },
+  { key: "social_security_medicare", label: "Protecting Social Security and Medicare", group: "economy" },
+  { key: "religious_liberty", label: "Religious liberty", group: "rights" },
+  { key: "faith_in_public_life", label: "Faith in public life", group: "rights" },
+  { key: "lgbtq_rights", label: "LGBTQ+ rights", group: "rights" },
+  { key: "racial_justice", label: "Racial justice", group: "rights" },
+  { key: "gender_equality", label: "Women's rights and gender equality", group: "rights" },
+  { key: "disability_rights", label: "Disability rights", group: "rights" },
+  { key: "free_speech", label: "Free speech", group: "rights" },
+  { key: "privacy_big_tech", label: "Privacy and big tech", group: "rights" },
+  { key: "police_funding", label: "Police funding", group: "safety" },
+  { key: "drug_legalization", label: "Drug legalization", group: "safety" },
+  { key: "election_integrity", label: "Election security and voter ID", group: "government" },
+  { key: "campaign_finance_reform", label: "Campaign-finance reform", group: "government" },
+  { key: "term_limits", label: "Term limits", group: "government" },
+  { key: "public_school_funding", label: "Public-school funding", group: "family" },
+  { key: "parental_rights", label: "Parental rights in education", group: "family" },
+  { key: "child_care", label: "Child care", group: "family" },
+  { key: "climate_action", label: "Climate action", group: "environment" },
+  { key: "farming_rural", label: "Farm and rural support", group: "environment" },
+  { key: "military_spending", label: "Military spending", group: "world" },
+  { key: "foreign_aid", label: "Foreign aid", group: "world" },
+  { key: "veterans_services", label: "Veterans' services", group: "world" },
+] as const satisfies ReadonlyArray<{ key: string; label: string; group: (typeof ISSUE_GROUPS)[number]["key"] }>;
+
+/**
+ * Broad ideology scales: where the worker puts themselves between two ends,
+ * in their own estimation. Stored in the issuePositions column under
+ * SCALES_KEY (no new column; Caden, Dec 15 2026).
+ */
+export const IDEOLOGY_SCALES = [
+  { key: "economic", label: "Economic views", a: "Left", b: "Right" },
+  { key: "social", label: "Social views", a: "Progressive", b: "Traditional" },
+  { key: "government", label: "Role of government", a: "Do more", b: "Do less" },
+  { key: "foreign", label: "Foreign policy", a: "Engaged abroad", b: "Restraint abroad" },
+] as const;
+
+export const SCALE_POINTS = ["a", "lean_a", "middle", "lean_b", "b"] as const;
+
+/** Issues a worker adds in their own words: at most this many, each at most CUSTOM_ISSUE_MAX characters. */
+export const MAX_CUSTOM_ISSUES = 10;
+export const CUSTOM_ISSUE_MAX = 80;
+/** Where scales and custom issues sit inside the stored issuePositions object (not issue keys: no issue key starts with "_"). */
+export const SCALES_KEY = "_scales";
+export const CUSTOM_KEY = "_custom";
 
 export const POSITIONS = [
   { value: "support", label: "Support" },
@@ -108,6 +174,7 @@ export const CAMPAIGN_TYPES = [
   { value: "issue_advocacy", label: "Issue advocacy" },
   { value: "party_committee", label: "Party committees" },
   { value: "nonpartisan_civic", label: "Nonpartisan civic work (voter registration, GOTV)" },
+  { value: "faith_based", label: "Faith-based organizing" },
 ] as const;
 
 export const STANCES = [
@@ -129,6 +196,8 @@ export type Position = (typeof POSITIONS)[number]["value"];
 export type Importance = (typeof IMPORTANCE)[number];
 export type Stance = (typeof STANCES)[number]["value"];
 export type BoundaryKind = (typeof BOUNDARY_KINDS)[number];
+export type ScaleKey = (typeof IDEOLOGY_SCALES)[number]["key"];
+export type ScalePoint = (typeof SCALE_POINTS)[number];
 
 export interface IdentityAnswer {
   label: IdentityLabel;
@@ -151,6 +220,19 @@ export interface IssueAnswer {
   shared?: boolean;
 }
 
+export interface ScaleAnswer {
+  point: ScalePoint;
+  shared?: boolean;
+}
+
+export interface CustomIssue {
+  /** The worker's own words for the issue. */
+  text: string;
+  position: Position;
+  importance?: Importance;
+  shared?: boolean;
+}
+
 export interface Boundary {
   kind: BoundaryKind;
   /** Option value for campaign_type/party/issue; worker's text otherwise. */
@@ -165,6 +247,8 @@ export interface FitPreferences {
   partyRelationship: PartyAnswer | null;
   issuePositions: Partial<Record<IssueKey, IssueAnswer>> | null;
   campaignBoundaries: Boundary[] | null;
+  ideologyScales: Partial<Record<ScaleKey, ScaleAnswer>> | null;
+  customIssues: CustomIssue[] | null;
 }
 
 /** The flow's steps, in the required order. */
@@ -259,6 +343,8 @@ export function effectivePreference(
     partyRelationship: latest.partyRelationship,
     issuePositions: latest.issuePositions,
     campaignBoundaries: latest.campaignBoundaries,
+    ideologyScales: latest.ideologyScales,
+    customIssues: latest.customIssues,
   };
 }
 
@@ -268,6 +354,7 @@ export function effectivePreference(
 
 const values = <T extends { value: string }>(xs: readonly T[]) => xs.map((x) => x.value) as readonly string[];
 const ISSUE_KEYS = ISSUES.map((i) => i.key) as readonly string[];
+const SCALE_KEYS = IDEOLOGY_SCALES.map((x) => x.key) as readonly string[];
 const is = (list: readonly string[], v: unknown): boolean => typeof v === "string" && list.includes(v);
 
 function obj(v: unknown): Record<string, unknown> | null {
@@ -387,7 +474,49 @@ export function validatePreferences(raw: unknown): Validated<FitPreferences> {
     else if (out.length) campaignBoundaries = dedupe(out, (b) => `${b.kind}:${b.target.toLowerCase()}`);
   }
 
-  const allowed = ["visibilityMode", "identityLabels", "partyRelationship", "issuePositions", "campaignBoundaries"];
+  // Ideology scales
+  let ideologyScales: FitPreferences["ideologyScales"] = null;
+  if (r.ideologyScales != null) {
+    const o = obj(r.ideologyScales);
+    const out: Partial<Record<ScaleKey, ScaleAnswer>> = {};
+    const ok =
+      !!o &&
+      Object.entries(o).every(([k, v]) => {
+        const a = obj(v);
+        if (!SCALE_KEYS.includes(k) || !a || !onlyKeys(a, ["point", "shared"]) || !is(SCALE_POINTS, a.point) || !sharedFlag(a.shared)) return false;
+        out[k as ScaleKey] = withShared({ point: a.point as ScalePoint }, a.shared);
+        return true;
+      });
+    if (!ok) errors.ideologyScales = "Pick a listed point on each scale you answer.";
+    else if (Object.keys(out).length) ideologyScales = out;
+  }
+
+  // Issues the worker added
+  let customIssues: CustomIssue[] | null = null;
+  if (r.customIssues != null) {
+    const out: CustomIssue[] = [];
+    const ok =
+      Array.isArray(r.customIssues) &&
+      r.customIssues.every((x) => {
+        const o = obj(x);
+        if (!o || !onlyKeys(o, ["text", "position", "importance", "shared"])) return false;
+        // Shown to organizations in the worker's own words, so no hidden or direction-changing characters.
+        const t = text(o.text, CUSTOM_ISSUE_MAX);
+        if (!t || hasHiddenChars(t, true) || !is(values(POSITIONS), o.position) || !sharedFlag(o.shared)) return false;
+        if (o.importance !== undefined && !is(IMPORTANCE, o.importance)) return false;
+        if (o.position === "private" && o.shared === true) return false;
+        const ans: CustomIssue = { text: t, position: o.position as Position };
+        if (o.importance !== undefined) ans.importance = o.importance as Importance;
+        out.push(withShared(ans, o.shared));
+        return true;
+      });
+    const kept = ok ? dedupe(out, (c) => c.text.toLowerCase()) : [];
+    if (!ok) errors.customIssues = `Name each issue you add (${CUSTOM_ISSUE_MAX} characters max) and pick a listed position. Private answers can't be shared.`;
+    else if (kept.length > MAX_CUSTOM_ISSUES) errors.customIssues = `Add at most ${MAX_CUSTOM_ISSUES} issues of your own.`;
+    else if (kept.length) customIssues = kept;
+  }
+
+  const allowed = ["visibilityMode", "identityLabels", "partyRelationship", "issuePositions", "campaignBoundaries", "ideologyScales", "customIssues"];
   for (const k of Object.keys(r)) if (!allowed.includes(k)) errors[k] = "Unexpected field.";
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
@@ -399,6 +528,8 @@ export function validatePreferences(raw: unknown): Validated<FitPreferences> {
       partyRelationship,
       issuePositions,
       campaignBoundaries,
+      ideologyScales,
+      customIssues,
     },
   };
 }
@@ -444,12 +575,39 @@ export function fromRow(row: {
     const v = validatePreferences({ visibilityMode: "PRIVATE", [key]: value });
     return v.ok ? (v.value[key] as FitPreferences[K]) : null;
   };
+  // The issuePositions column also holds the scales and the worker's own issues (toColumns).
+  const stored = obj(row.issuePositions);
+  const listed = stored ? Object.fromEntries(Object.entries(stored).filter(([k]) => k !== SCALES_KEY && k !== CUSTOM_KEY)) : row.issuePositions;
   return {
     visibilityMode: row.visibilityMode,
     identityLabels: pick("identityLabels", identity),
     partyRelationship: pick("partyRelationship", row.partyRelationship),
-    issuePositions: pick("issuePositions", row.issuePositions),
+    issuePositions: pick("issuePositions", listed),
     campaignBoundaries: pick("campaignBoundaries", row.campaignBoundaries),
+    ideologyScales: pick("ideologyScales", stored?.[SCALES_KEY]),
+    customIssues: pick("customIssues", stored?.[CUSTOM_KEY]),
+  };
+}
+
+/**
+ * The stored columns for a set of answers: the inverse of fromRow. The
+ * ideology scales and the worker's own issues go inside the issuePositions
+ * object under SCALES_KEY and CUSTOM_KEY, so no column was added for them.
+ */
+export function toColumns(p: FitPreferences): {
+  identityLabels: IdentityAnswer[] | null;
+  partyRelationship: PartyAnswer | null;
+  issuePositions: Record<string, unknown> | null;
+  campaignBoundaries: Boundary[] | null;
+} {
+  const issues: Record<string, unknown> = { ...(p.issuePositions ?? {}) };
+  if (p.ideologyScales) issues[SCALES_KEY] = p.ideologyScales;
+  if (p.customIssues) issues[CUSTOM_KEY] = p.customIssues;
+  return {
+    identityLabels: p.identityLabels,
+    partyRelationship: p.partyRelationship,
+    issuePositions: Object.keys(issues).length ? issues : null,
+    campaignBoundaries: p.campaignBoundaries,
   };
 }
 
@@ -502,6 +660,31 @@ export function issueText(k: string, a: IssueAnswer): string {
   return `${issueLabel(k)}: ${labelOf(POSITIONS, a.position).toLowerCase()}${a.importance ? ` · ${a.importance} importance` : ""}`;
 }
 
+/** "Economic views: lean left". */
+export function scaleText(k: string, a: ScaleAnswer): string {
+  const sc = IDEOLOGY_SCALES.find((x) => x.key === k);
+  if (!sc) return k;
+  const point =
+    a.point === "middle" ? "in the middle" : a.point === "a" ? sc.a.toLowerCase() : a.point === "b" ? sc.b.toLowerCase() : `lean ${(a.point === "lean_a" ? sc.a : sc.b).toLowerCase()}`;
+  return `${sc.label}: ${point}`;
+}
+
+/** Labels for a scale's five points, ends first ("Left", "Lean left", "In the middle", ...). */
+export function scalePointLabels(k: ScaleKey): Array<{ value: ScalePoint; label: string }> {
+  const sc = IDEOLOGY_SCALES.find((x) => x.key === k)!;
+  return [
+    { value: "a", label: sc.a },
+    { value: "lean_a", label: `Lean ${sc.a.toLowerCase()}` },
+    { value: "middle", label: "In the middle" },
+    { value: "lean_b", label: `Lean ${sc.b.toLowerCase()}` },
+    { value: "b", label: sc.b },
+  ];
+}
+
+export function customIssueText(c: CustomIssue): string {
+  return `${c.text}: ${labelOf(POSITIONS, c.position).toLowerCase()}${c.importance ? ` · ${c.importance} importance` : ""}`;
+}
+
 export function boundaryText(b: Boundary): string {
   const target =
     b.kind === "campaign_type"
@@ -525,8 +708,10 @@ export interface CampaignDisclosure {
 
 export const FIT_FIELDS = [
   { key: "identity", label: "Identity labels" },
+  { key: "views", label: "Where they stand" },
   { key: "party", label: "Party relationship" },
   { key: "issues", label: "Issue overlap with this campaign" },
+  { key: "custom", label: "Issues in their own words" },
   { key: "boundaries", label: "Campaign interests" },
 ] as const;
 type FitField = (typeof FIT_FIELDS)[number]["key"];
@@ -543,7 +728,7 @@ export const NOT_SHARED_BASIS =
   "Political-fit answers are shared only when a worker chooses to. \"Not shared\" is the default and says nothing about fit.";
 
 export const SHARED_BASIS =
-  "Worker-authorized signals: shown because this worker chose to share these answers with organizations they apply to, claim a spot with or accept an invitation from, and they have with yours. Issue positions appear only where they agree with a position your campaign disclosed; the worker's full questionnaire is never shared.";
+  "Worker-authorized signals: shown because this worker chose to share these answers with organizations they apply to, claim a spot with or accept an invitation from, and they have with yours. Listed issue positions appear only where they agree with a position your campaign disclosed; issues the worker added appear in their own words; the worker's full questionnaire is never shared.";
 
 const SAME_SIDE: Record<Position, "support" | "oppose" | null> = {
   support: "support",
@@ -561,7 +746,8 @@ const SAME_SIDE: Record<Position, "support" | "oppose" | null> = {
  * Nothing unless the worker's latest consent is APPLIED_TO and the viewing
  * org has an engagement with them. Then, only answers the worker marked
  * `shared`:
- * - identity labels and party relationship as the worker wrote them;
+ * - identity labels, ideology scales, party relationship and the issues
+ *   the worker added, as the worker gave them;
  * - issues only where the worker's position agrees with a position the
  *   campaign disclosed — disagreement, neutral, unsure, private and
  *   unanswered all look the same (absent);
@@ -576,7 +762,7 @@ export function employerFitView(
   ctx: { orgHasRelationship: boolean; campaign?: CampaignDisclosure | null }
 ): EmployerFitView {
   const notShared: EmployerFitView = {
-    fields: { identity: { shared: false }, party: { shared: false }, issues: { shared: false }, boundaries: { shared: false } },
+    fields: { identity: { shared: false }, views: { shared: false }, party: { shared: false }, issues: { shared: false }, custom: { shared: false }, boundaries: { shared: false } },
     basis: NOT_SHARED_BASIS,
   };
   if (!pref || pref.visibilityMode !== "APPLIED_TO" || !ctx.orgHasRelationship) return notShared;
@@ -584,7 +770,13 @@ export function employerFitView(
   const field = (lines: string[]): EmployerFieldView => (lines.length ? { shared: true, lines } : { shared: false });
 
   const identity = (pref.identityLabels ?? []).filter((a) => a.shared).map(identityText);
+  // In the listed order, not the order they were answered in.
+  const views = IDEOLOGY_SCALES.flatMap((sc) => {
+    const a = pref.ideologyScales?.[sc.key];
+    return a?.shared ? [scaleText(sc.key, a)] : [];
+  });
   const party = pref.partyRelationship?.shared ? [partyText(pref.partyRelationship)] : [];
+  const custom = (pref.customIssues ?? []).filter((c) => c.shared && c.position !== "private").map(customIssueText);
   const issues = Object.entries(ctx.campaign?.issues ?? {}).flatMap(([k, side]) => {
     const a = pref.issuePositions?.[k as IssueKey];
     if (!a?.shared || SAME_SIDE[a.position] !== side) return [];
@@ -596,7 +788,7 @@ export function employerFitView(
     .map(boundaryText);
 
   const view: EmployerFitView = {
-    fields: { identity: field(identity), party: field(party), issues: field(issues), boundaries: field(boundaries) },
+    fields: { identity: field(identity), views: field(views), party: field(party), issues: field(issues), custom: field(custom), boundaries: field(boundaries) },
     basis: NOT_SHARED_BASIS,
   };
   if (Object.values(view.fields).some((f) => f.shared)) view.basis = SHARED_BASIS;

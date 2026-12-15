@@ -246,7 +246,7 @@ model PoliticalPreference {
   // Each answer carries its own opt-in `shared` flag.
   identityLabels     Json? // e.g. [{"label": "independent", "shared": true}, {"label": "other", "text": "..."}]
   partyRelationship  Json? // e.g. {"relationship": "leans_toward", "party": "democratic"} — NOT voter registration
-  issuePositions     Json? // e.g. {"housing_affordability": {"position": "lean_support", "importance": "high"}}
+  issuePositions     Json? // e.g. {"housing_affordability": {"position": "lean_support", "importance": "high"}}; also "_scales" (ideology scales) and "_custom" (issues in the worker's own words), see toColumns in src/lib/political-fit.ts
   campaignBoundaries Json? // e.g. [{"kind": "campaign_type", "target": "candidate", "stance": "ask_me_first"}]
   consentVersion     Int            @default(1)
   // Worker-chosen expiry (null = no expiry). After it passes — or when the

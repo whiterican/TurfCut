@@ -499,7 +499,7 @@ describe("job card answers the five questions (spec p.7)", () => {
 describe("worker exclusions — explicit 'do not match me' only", () => {
   const job = { disclosure, orgName: "Front Range Circulators", measureIds: ["I-305"] };
   const pref = (b: FitPreferences["campaignBoundaries"], mode: FitPreferences["visibilityMode"] = "MATCHING_ONLY"): FitPreferences => ({
-    visibilityMode: mode, identityLabels: null, partyRelationship: null, issuePositions: null, campaignBoundaries: b,
+    visibilityMode: mode, identityLabels: null, partyRelationship: null, issuePositions: null, campaignBoundaries: b, ideologyScales: null, customIssues: null,
   });
 
   it("hides a job that hits a do-not-match boundary, and says why", () => {

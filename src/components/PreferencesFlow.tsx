@@ -6,6 +6,13 @@ import { Check } from "lucide-react";
 import {
   boundaryText,
   CAMPAIGN_TYPES,
+  CUSTOM_ISSUE_MAX,
+  customIssueText,
+  IDEOLOGY_SCALES,
+  ISSUE_GROUPS,
+  MAX_CUSTOM_ISSUES,
+  scalePointLabels,
+  scaleText,
   employerFitView,
   FIT_FIELDS,
   FLOW_STEPS,
@@ -26,10 +33,12 @@ import {
   type ExpiryChoice,
   type Boundary,
   type BoundaryKind,
+  type CustomIssue,
   type FitPreferences,
   type IssueAnswer,
   type IssueKey,
   type PartyAnswer,
+  type ScalePoint,
   type Stance,
   type VisibilityMode,
 } from "@/lib/political-fit";
@@ -38,7 +47,7 @@ type Draft = Omit<FitPreferences, "visibilityMode"> & { visibilityMode: Visibili
 
 const STEP_TITLES: Record<(typeof FLOW_STEPS)[number], string> = {
   visibility: "Who can see your answers",
-  identity: "Identity labels",
+  identity: "Identity and outlook",
   party: "Party relationship",
   issues: "Issue positions",
   boundaries: "Campaign boundaries",
@@ -68,7 +77,7 @@ export function PreferencesFlow({ initial, consentText }: { initial: FitPreferen
   // Starts from the worker's own latest answers, or from nothing. There are
   // no pre-selected answers: the worker picks every value themselves.
   const [draft, setDraft] = useState<Draft>(
-    initial ?? { visibilityMode: null, identityLabels: null, partyRelationship: null, issuePositions: null, campaignBoundaries: null }
+    initial ?? { visibilityMode: null, identityLabels: null, partyRelationship: null, issuePositions: null, campaignBoundaries: null, ideologyScales: null, customIssues: null }
   );
   const [state, formAction, pending] = useActionState<ConsentState, FormData>(consentToPreferences, { ok: false, message: "" });
 
@@ -128,7 +137,14 @@ export function PreferencesFlow({ initial, consentText }: { initial: FitPreferen
 
       {key === "identity" && <IdentityStep draft={draft} set={set} />}
       {key === "party" && <PartyStep value={draft.partyRelationship} onChange={(p) => set({ partyRelationship: p })} />}
-      {key === "issues" && <IssuesStep value={draft.issuePositions} onChange={(v) => set({ issuePositions: v })} />}
+      {key === "issues" && (
+        <IssuesStep
+          value={draft.issuePositions}
+          onChange={(v) => set({ issuePositions: v })}
+          custom={draft.customIssues ?? []}
+          onCustomChange={(c) => set({ customIssues: nullIfEmpty(c) })}
+        />
+      )}
       {key === "boundaries" && <BoundariesStep value={draft.campaignBoundaries ?? []} onChange={(b) => set({ campaignBoundaries: nullIfEmpty(b) })} />}
 
       {key === "review" && draft.visibilityMode && (
@@ -151,9 +167,9 @@ export function PreferencesFlow({ initial, consentText }: { initial: FitPreferen
             Next
           </button>
         )}
-        {key === "identity" && <button type="button" className="btn-ghost" onClick={() => skip({ identityLabels: null })}>Prefer not to answer</button>}
+        {key === "identity" && <button type="button" className="btn-ghost" onClick={() => skip({ identityLabels: null, ideologyScales: null })}>Prefer not to answer</button>}
         {key === "party" && <button type="button" className="btn-ghost" onClick={() => skip({ partyRelationship: null })}>Prefer not to answer</button>}
-        {key === "issues" && <button type="button" className="btn-ghost" onClick={() => skip({ issuePositions: null })}>Prefer not to answer</button>}
+        {key === "issues" && <button type="button" className="btn-ghost" onClick={() => skip({ issuePositions: null, customIssues: null })}>Prefer not to answer</button>}
         {key === "boundaries" && <button type="button" className="btn-ghost" onClick={() => skip({ campaignBoundaries: null })}>No boundaries</button>}
       </div>
     </div>
@@ -190,6 +206,34 @@ function IdentityStep({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) =
           />
         </label>
       )}
+      <section className="space-y-1 pt-3">
+        <h3 className="font-medium text-fg">Where you stand</h3>
+        <p className="text-muted-sm">Place yourself on any of these, in your own estimation. Leave the rest blank.</p>
+        <ul className="list-card">
+          {IDEOLOGY_SCALES.map((sc) => {
+            const a = draft.ideologyScales?.[sc.key];
+            return (
+              <li key={sc.key} className="flex flex-col gap-2 p-3 text-sm text-fg sm:flex-row sm:items-center sm:justify-between">
+                <span>{sc.label}</span>
+                <select
+                  className={select}
+                  aria-label={sc.label}
+                  value={a?.point ?? ""}
+                  onChange={(e) => {
+                    const next = { ...(draft.ideologyScales ?? {}) };
+                    if (e.target.value) next[sc.key] = { ...a, point: e.target.value as ScalePoint };
+                    else delete next[sc.key];
+                    set({ ideologyScales: Object.keys(next).length ? next : null });
+                  }}
+                >
+                  <option value="">Not answered</option>
+                  {scalePointLabels(sc.key).map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                </select>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     </div>
   );
 }
@@ -242,58 +286,131 @@ function PartyStep({ value, onChange }: { value: PartyAnswer | null; onChange: (
 function IssuesStep({
   value,
   onChange,
+  custom,
+  onCustomChange,
 }: {
   value: FitPreferences["issuePositions"];
   onChange: (v: FitPreferences["issuePositions"]) => void;
+  custom: CustomIssue[];
+  onCustomChange: (c: CustomIssue[]) => void;
 }) {
+  const [newIssue, setNewIssue] = useState("");
   const update = (k: IssueKey, a: IssueAnswer | null) => {
     const next = { ...(value ?? {}) };
     if (a) next[k] = a;
     else delete next[k];
     onChange(Object.keys(next).length ? next : null);
   };
+  const updateCustom = (i: number, c: CustomIssue | null) =>
+    onCustomChange(c ? custom.map((x, j) => (j === i ? c : x)) : custom.filter((_, j) => j !== i));
+  const trimmed = newIssue.trim().replace(/\s+/g, " ");
+  const duplicate = custom.some((c) => c.text.toLowerCase() === trimmed.toLowerCase());
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       <p className="text-muted-sm">Answer only the issues you choose. Leave the rest blank.</p>
-      <ul className="list-card">
-        {ISSUES.map((i) => {
-          const a = value?.[i.key];
-          return (
-            <li key={i.key} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-sm text-fg">{i.label}</span>
-              <span className="flex flex-col gap-2 sm:flex-row">
-                <select
-                  className={select}
-                  value={a?.position ?? ""}
-                  onChange={(e) =>
-                    update(
-                      i.key,
-                      e.target.value
-                        ? { ...a, position: e.target.value as IssueAnswer["position"], ...(e.target.value === "private" ? { shared: undefined } : {}) }
-                        : null
-                    )
-                  }
-                >
-                  <option value="">Not answered</option>
-                  {POSITIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-                </select>
-                {a && (
-                  <select
-                    className={select}
-                    value={a.importance ?? ""}
-                    onChange={(e) => update(i.key, { ...a, importance: (e.target.value || undefined) as IssueAnswer["importance"] })}
-                    aria-label={`${i.label} importance`}
-                  >
-                    <option value="">Importance (optional)</option>
-                    {IMPORTANCE.map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                )}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      {ISSUE_GROUPS.map((g) => (
+        <section key={g.key} className="space-y-1">
+          <h3 className="font-medium text-fg">{g.label}</h3>
+          <ul className="list-card">
+            {ISSUES.filter((i) => i.group === g.key).map((i) => (
+              <li key={i.key} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <span className="text-sm text-fg">{i.label}</span>
+                <PositionSelects label={i.label} value={value?.[i.key]} onChange={(a) => update(i.key, a)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <section className="space-y-2">
+        <h3 className="font-medium text-fg">Issues in your own words</h3>
+        <p className="text-muted-sm">
+          Add up to {MAX_CUSTOM_ISSUES} issues that aren&apos;t listed. They never change which jobs you&apos;re matched with.
+        </p>
+        {custom.length > 0 && (
+          <ul className="list-card">
+            {custom.map((c, i) => (
+              <li key={c.text} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <span className="text-sm text-fg">{c.text}</span>
+                <span className="flex flex-col gap-2 sm:flex-row">
+                  <PositionSelects label={c.text} value={c} required onChange={(a) => a && updateCustom(i, { ...a, text: c.text })} />
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => updateCustom(i, null)}>Remove</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {custom.length < MAX_CUSTOM_ISSUES && (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              className={`${input} sm:flex-1`}
+              maxLength={CUSTOM_ISSUE_MAX}
+              placeholder="An issue you care about"
+              aria-label="An issue you care about"
+              value={newIssue}
+              onChange={(e) => setNewIssue(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!trimmed || duplicate}
+              onClick={() => {
+                onCustomChange([...custom, { text: trimmed, position: "support" }]);
+                setNewIssue("");
+              }}
+            >
+              Add
+            </button>
+          </div>
+        )}
+        {duplicate && <p className="text-hint">You&apos;ve already added that one.</p>}
+        {custom.length < MAX_CUSTOM_ISSUES && <p className="text-hint">Added issues start as &quot;Support&quot;; change the position in the list.</p>}
+      </section>
     </div>
+  );
+}
+
+/** A position and an optional importance for one issue. `required`: no "Not answered" (an added issue is removed instead). */
+function PositionSelects({
+  label,
+  value,
+  onChange,
+  required,
+}: {
+  label: string;
+  value: IssueAnswer | undefined;
+  onChange: (a: IssueAnswer | null) => void;
+  required?: boolean;
+}) {
+  const a = value;
+  return (
+    <span className="flex flex-col gap-2 sm:flex-row">
+      <select
+        className={select}
+        aria-label={`${label} position`}
+        value={a?.position ?? ""}
+        onChange={(e) =>
+          onChange(
+            e.target.value
+              ? { ...a, position: e.target.value as IssueAnswer["position"], ...(e.target.value === "private" ? { shared: undefined } : {}) }
+              : null
+          )
+        }
+      >
+        {!required && <option value="">Not answered</option>}
+        {POSITIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+      </select>
+      {a && (
+        <select
+          className={select}
+          value={a.importance ?? ""}
+          onChange={(e) => onChange({ ...a, importance: (e.target.value || undefined) as IssueAnswer["importance"] })}
+          aria-label={`${label} importance`}
+        >
+          <option value="">Importance (optional)</option>
+          {IMPORTANCE.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+      )}
+    </span>
   );
 }
 
@@ -340,9 +457,14 @@ function BoundariesStep({ value, onChange }: { value: Boundary[]; onChange: (b: 
       </section>
       <section className="space-y-1">
         <h3 className="font-medium text-fg">Issue categories</h3>
-        <ul className="list-card">
-          {ISSUES.map((i) => <StanceSelect key={i.key} label={i.label} {...stanceProps("issue", i.key)} />)}
-        </ul>
+        {ISSUE_GROUPS.map((g) => (
+          <div key={g.key} className="space-y-1 pt-2">
+            <h4 className="text-sm text-muted">{g.label}</h4>
+            <ul className="list-card">
+              {ISSUES.filter((i) => i.group === g.key).map((i) => <StanceSelect key={i.key} label={i.label} {...stanceProps("issue", i.key)} />)}
+            </ul>
+          </div>
+        ))}
       </section>
       <section className="space-y-2">
         <h3 className="font-medium text-fg">Specific organizations, candidates or measures</h3>
@@ -483,6 +605,29 @@ function Review({
       </section>
 
       <section className={box}>
+        <h3 className="fieldset-title">Where you stand</h3>
+        {draft.ideologyScales ? (
+          <ul>
+            {IDEOLOGY_SCALES.flatMap((sc) => {
+              const a = draft.ideologyScales?.[sc.key];
+              if (!a) return [];
+              return [
+                row(
+                  scaleText(sc.key, a),
+                  <Share
+                    show={canShare}
+                    checked={!!a.shared}
+                    onChange={(v) => setDraft({ ...draft, ideologyScales: { ...draft.ideologyScales, [sc.key]: { ...a, shared: v || undefined } } })}
+                  />,
+                  sc.key
+                ),
+              ];
+            })}
+          </ul>
+        ) : empty}
+      </section>
+
+      <section className={box}>
         <h3 className="fieldset-title">Party relationship</h3>
         {draft.partyRelationship ? (
           <ul>
@@ -518,6 +663,27 @@ function Review({
             Organizations never see this list. A shared position only appears as agreement with a position the campaign has publicly disclosed.
           </p>
         )}
+      </section>
+
+      <section className={box}>
+        <h3 className="fieldset-title">Issues in your own words</h3>
+        {draft.customIssues ? (
+          <ul>
+            {draft.customIssues.map((c, i) =>
+              row(
+                customIssueText(c),
+                <Share
+                  show={canShare}
+                  checked={!!c.shared}
+                  disabled={c.position === "private"}
+                  onChange={(v) => setDraft({ ...draft, customIssues: draft.customIssues!.map((x, j) => (j === i ? { ...x, shared: v || undefined } : x)) })}
+                />,
+                c.text
+              )
+            )}
+          </ul>
+        ) : empty}
+        {canShare && <p className="text-hint mt-2">A shared one is shown, as you wrote it, to organizations you work with.</p>}
       </section>
 
       <section className={box}>

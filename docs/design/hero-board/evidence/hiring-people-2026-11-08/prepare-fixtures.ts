@@ -12,7 +12,7 @@ async function main(){
  const databaseUrl=new URL(process.env.DATABASE_URL || '');
  if(!['localhost','127.0.0.1'].includes(databaseUrl.hostname) || databaseUrl.port!=='55438' || databaseUrl.pathname!=='/turfcut_acc_c3') throw Error('Local Codex DB only');
  const r=await saveSharing(sam,sam,{...DEFAULT_SHARING,audiences:Object.fromEntries(SHARE_PARTS.map(k=>[k,'NOBODY']))});if(!r.ok)throw Error(JSON.stringify(r));
- await savePreferences(riley,riley,{visibilityMode:'APPLIED_TO',identityLabels:[{label:'independent',shared:true}],partyRelationship:{relationship:'no_affiliation',shared:true},issuePositions:{},campaignBoundaries:[]},null);
+ await savePreferences(riley,riley,{visibilityMode:'APPLIED_TO',identityLabels:[{label:'independent',shared:true}],partyRelationship:{relationship:'no_affiliation',shared:true},issuePositions:{},campaignBoundaries:[],ideologyScales:null,customIssues:null},null);
  const rows=await p.engagement.findMany({where:{job:{orgId}},include:{worker:true,job:true},orderBy:{createdAt:'asc'}});
  const facts=await loadPipelineFacts(rows.map(e=>e.id));
  const pick=(name:string, pred:(e:typeof rows[number])=>boolean, note:string)=>{const e=rows.find(pred);if(!e)throw Error('Missing '+name);return{name,route:`/hiring/${e.jobId}/people/${e.id}`,workerId:e.workerId,note};};

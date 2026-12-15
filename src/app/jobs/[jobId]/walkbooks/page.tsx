@@ -275,7 +275,7 @@ export default async function JobWalkbooksPage({ params, searchParams }: { param
       {canEdit && imports.length > 0 && (
         <section id="make-walkbooks" className="section scroll-mt-24">
           <h2 className="section-title">Make walkbooks</h2>
-          <WalkbookCut jobId={job.id} areaFile={areaFile} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, hasPoints: i.hasPoints, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
+          <WalkbookCut jobId={job.id} partySide={job.partySide} areaFile={areaFile} imports={imports.map((i) => ({ id: i.id, label: importLabel(i), unassigned: i.unassigned, hasPoints: i.hasPoints, points: i.cutPoints, pointsMore: i.cutPointsMore }))} />
         </section>
       )}
 

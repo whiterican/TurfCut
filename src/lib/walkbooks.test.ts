@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  PARTIES_AT_DOOR,
+  partyColumnIndex,
+  partySideFor,
+  partyVerdict,
+  readPartyClass,
   addressLine,
   buildSourceData,
   looksLikeGovIdOrCard,
@@ -240,7 +245,7 @@ describe("readAddressFile", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.file.rows).toEqual([
-      { rowNumber: 2, line1: "12 Elm St", unit: null, city: "Springfield", state: "IL", zip: "62701", lat: 39.78, lng: -89.65, sourceRecordId: "V1", sourceData: { name: "Ada Lovelace", party: "DEM" } },
+      { rowNumber: 2, line1: "12 Elm St", unit: null, city: "Springfield", state: "IL", zip: "62701", lat: 39.78, lng: -89.65, sourceRecordId: "V1", sourceData: { name: "Ada Lovelace", party: "DEM", [PARTIES_AT_DOOR]: "democratic" } },
     ]);
     expect(r.file.recordIdColumn).toBe("Voter ID");
     expect(r.file.storedColumns).toEqual(["name", "party"]);
@@ -253,7 +258,7 @@ describe("readAddressFile", () => {
   });
   it("leaves government ID, birth date and payment columns out of every row", () => {
     const r = readAddressFile("address,city,state,zip,SSN,DOB,Party\n1 Oak St,Denver,CO,80202,123-45-6789,1980-01-02,DEM\n");
-    expect(r.ok && r.file.rows[0].sourceData).toEqual({ Party: "DEM" });
+    expect(r.ok && r.file.rows[0].sourceData).toEqual({ Party: "DEM", [PARTIES_AT_DOOR]: "democratic" });
     expect(JSON.stringify(r)).not.toMatch(/123-45|1980/);
     expect(r.ok && r.file.dropped).toEqual(["SSN", "DOB"]);
   });
@@ -563,3 +568,69 @@ describe("cutting inside a drawn area", () => {
   });
 });
 
+
+describe("party registration (Dec 15 2026)", () => {
+  it("finds the party column under the names voter files use", () => {
+    expect(partyColumnIndex(["Address", "Party Affiliation"])).toBe(1);
+    expect(partyColumnIndex(["address", "PartyName"])).toBe(1);
+    expect(partyColumnIndex(["address", "Registered_Party"])).toBe(1);
+    expect(partyColumnIndex(["address", "city"])).toBeNull();
+  });
+  it("reads each state's party codes, and leaves 'independent' as a party, not 'none'", () => {
+    expect(["D", "dem", "Democratic", "Democratic Party"].map(readPartyClass)).toEqual(Array(4).fill("democratic"));
+    expect(["R", "REP", "Republican", "GOP"].map(readPartyClass)).toEqual(Array(4).fill("republican"));
+    expect(["U", "UNA", "NPA", "No Party Preference", "Unaffiliated", "DTS", "Unenrolled"].map(readPartyClass)).toEqual(Array(7).fill("unaffiliated"));
+    expect(["LIB", "GRN", "Independent", "IND", "AIP"].map(readPartyClass)).toEqual(Array(5).fill("other"));
+    expect(readPartyClass("  ")).toBeNull();
+  });
+  it("counts every voter at a door, not only the first row kept", () => {
+    const r = readAddressFile("address,city,state,zip,party\n1 Oak St,Denver,CO,80202,REP\n1 Oak St,Denver,CO,80202,DEM\n2 Oak St,Denver,CO,80202,\n3 Oak St,Denver,CO,80202,GRN\n");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.file.partyColumn).toBe("party");
+    expect(r.file.rows.map((x) => x.sourceData?.[PARTIES_AT_DOOR])).toEqual(["democratic,republican", "", "other"]);
+  });
+  it("reads 'unknown' and blanks as no party listed, never as registered with none", () => {
+    expect(["UNK", "Unknown", "None", "N/A", "Blank", ""].map(readPartyClass)).toEqual(Array(6).fill(null));
+    expect(["Undeclared", "UND"].map(readPartyClass)).toEqual(["unaffiliated", "unaffiliated"]);
+  });
+  it("of two party columns takes the one with values in it", () => {
+    const r = readAddressFile("address,city,state,zip,Party,Party Code\n1 Oak St,Denver,CO,80202,,D\n2 Oak St,Denver,CO,80202,,R\n");
+    expect(r.ok && r.file.partyColumn).toBe("Party Code");
+    expect(r.ok && r.file.rows.map((x) => x.sourceData?.[PARTIES_AT_DOOR])).toEqual(["democratic", "republican"]);
+    expect(r.ok && r.file.partyCounts).toEqual({ democratic: 1, republican: 1, unaffiliated: 0, other: 0, none: 0 });
+  });
+  it("a party column blank on every row marks every door as no party listed", () => {
+    const r = readAddressFile("address,city,state,zip,party\n1 Oak St,Denver,CO,80202,\n");
+    expect(r.ok && r.file.rows[0].sourceData).toEqual({ [PARTIES_AT_DOOR]: "" });
+  });
+  it("a file's own column can't pose as the importer's", () => {
+    const r = readAddressFile(`address,city,state,zip,${PARTIES_AT_DOOR}\n1 Oak St,Denver,CO,80202,democratic\n`);
+    expect(r.ok && r.file.rows[0].sourceData).toBeNull();
+    expect(r.ok && r.file.dropped).toEqual([PARTIES_AT_DOOR]);
+    const ok = readAddressFile("address,city,state,zip,Turf Cut,TurfCut Notes\n1 Oak St,Denver,CO,80202,A,b\n");
+    expect(ok.ok && ok.file.rows[0].sourceData).toEqual({ "Turf Cut": "A", "TurfCut Notes": "b" });
+  });
+  it("a row skipped for its record ID adds no party to the door", () => {
+    const r = readAddressFile("VANID,address,city,state,zip,party\nA,1 Oak St,Denver,CO,80202,DEM\nA,2 Oak St,Denver,CO,80202,REP\n2B,2 Oak St,Denver,CO,80202,GRN\n");
+    expect(r.ok && r.file.rows.map((x) => x.sourceData?.[PARTIES_AT_DOOR])).toEqual(["democratic", "other"]);
+  });
+  it("writes nothing when the file has no party column", () => {
+    const r = readAddressFile("address,city,state,zip,name\n1 Oak St,Denver,CO,80202,Ada\n");
+    expect(r.ok && r.file.rows[0].sourceData).toEqual({ name: "Ada" });
+    expect(r.ok && r.file.partyColumn).toBeNull();
+  });
+  it("keeps a door when anyone there is registered with the side, or with no party when asked", () => {
+    expect(partyVerdict("democratic,republican", "republican", false)).toBe("keep");
+    expect(partyVerdict("democratic", "republican", false)).toBe("other");
+    expect(partyVerdict("unaffiliated", "republican", false)).toBe("other");
+    expect(partyVerdict("unaffiliated", "republican", true)).toBe("keep");
+    expect(partyVerdict("", "democratic", true)).toBe("unknown");
+    expect(partyVerdict(null, "democratic", true)).toBe("unknown");
+  });
+  it("offers the filter only to Democratic and Republican campaigns", () => {
+    expect(partySideFor("democratic")).toBe("democratic");
+    expect(partySideFor("republican")).toBe("republican");
+    for (const a of ["nonpartisan", "libertarian", "green", "other", null, undefined]) expect(partySideFor(a)).toBeNull();
+  });
+});

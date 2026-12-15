@@ -246,7 +246,7 @@ model PoliticalPreference {
   // Each answer carries its own opt-in `shared` flag.
   identityLabels     Json? // e.g. [{"label": "independent", "shared": true}, {"label": "other", "text": "..."}]
   partyRelationship  Json? // e.g. {"relationship": "leans_toward", "party": "democratic"} — NOT voter registration
-  issuePositions     Json? // e.g. {"housing_affordability": {"position": "lean_support", "importance": "high"}}
+  issuePositions     Json? // e.g. {"housing_affordability": {"position": "lean_support", "importance": "high"}}; also "_scales" (ideology scales) and "_custom" (issues in the worker's own words), see toColumns in src/lib/political-fit.ts
   campaignBoundaries Json? // e.g. [{"kind": "campaign_type", "target": "candidate", "stance": "ask_me_first"}]
   consentVersion     Int            @default(1)
   // Worker-chosen expiry (null = no expiry). After it passes — or when the
@@ -1695,7 +1695,7 @@ model ImportedAddress {
   lng            Float?
   /// The source system's own id for the row (Ecanvasser Contact ID, VanID), so a return file can be matched.
   sourceRecordId String?
-  /// Every other column of the row, header to value, at most 16 KB. Names, phone numbers, party, vote history: the most sensitive data in the system. Read only by the importer, the purge and the staff export; never sent to a worker, matching or scoring (src/lib/walkbook-isolation.test.ts).
+  /// Every other column of the row, header to value, at most 16 KB. Names, phone numbers, party, vote history: the most sensitive data in the system. Read only by the importer, the purge, the staff export and (its "__turfcut_parties__" key alone: the parties of everyone at the door, written by the importer) the cut's party filter; never sent to a worker, matching or scoring (src/lib/walkbook-isolation.test.ts).
   sourceData     Json?
 
   stops WalkbookStop[]

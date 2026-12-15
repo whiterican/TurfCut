@@ -22,13 +22,13 @@ import { db } from "@/lib/db";
 import { addressSql, withVoterData } from "@/lib/voter-data-guard";
 import { boundsOf, GEOCODE_CHUNK, geocodeAddresses, insideRing, type GeocodePoint, type GeocodeRow } from "@/lib/census";
 import { readTurf, type TurfPolygon } from "@/lib/field-day";
-import { canScheduleShift, UUID_RE } from "@/lib/jobs";
+import { canScheduleShift, readDisclosure, UUID_RE } from "@/lib/jobs";
 import { loadJobProgress, loadStopStates } from "@/lib/stop-outcomes-data";
 import { flat, HIRED, holders, STOP_SELECT } from "@/lib/walkbook-shared";
 
 import { UNVISITED } from "@/lib/stop-outcomes";
 
-import { bookName, HAND_OUT_AT_ONCE, bookSizes, cutBooks, readCutPlan, MAX_STOPS_PER_BOOK, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, RETENTION_DAYS, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
+import { PARTIES_AT_DOOR, PARTY_FILTERS, partyLabel, partySideFor, partyVerdict, type PartyFilter, type PartySide, bookName, HAND_OUT_AT_ONCE, bookSizes, cutBooks, readCutPlan, MAX_STOPS_PER_BOOK, handOutPlan, stranded, NEEDS_STATE_ACK, readAddressFile, type AddressFile, RETENTION_DAYS, validateImportMeta, walkOrderByMap } from "@/lib/walkbooks";
 
 type Tx = Prisma.TransactionClient;
 type Fail = { ok: false; reason: string; errors?: Record<string, string> };
@@ -59,7 +59,7 @@ const IMPORTS_SHOWN = 50;
 export function importAddresses(...a: Parameters<typeof importAddressesInScope>): ReturnType<typeof importAddressesInScope> {
   return withVoterData("importer", () => importAddressesInScope(...a));
 }
-async function importAddressesInScope(actor: Staff, meta: Record<string, unknown>, text: string, now = new Date()): Promise<{ ok: true; importId: string; kept: number; skipped: number } | Fail> {
+async function importAddressesInScope(actor: Staff, meta: Record<string, unknown>, text: string, now = new Date()): Promise<{ ok: true; importId: string; kept: number; skipped: number; partyColumn: string | null; partyCounts: AddressFile["partyCounts"] } | Fail> {
   const m = validateImportMeta(meta);
   if (!m.ok) return { ok: false, reason: "Fix the highlighted fields.", errors: m.errors };
   const read = readAddressFile(text);
@@ -111,7 +111,7 @@ async function importAddressesInScope(actor: Staff, meta: Record<string, unknown
           createdAt: now,
         },
       });
-      return { ok: true as const, importId: imp.id, kept: file.rows.length, skipped: file.skipped.length };
+      return { ok: true as const, importId: imp.id, kept: file.rows.length, skipped: file.skipped.length, partyColumn: file.partyColumn ?? null, partyCounts: file.partyCounts ?? null };
     },
     { timeout: 30_000 }
   );
@@ -154,8 +154,12 @@ type Picked = {
   outside: number;
   /** Same door as one on the job but from another file (the whole file, for the cut's own message). */
   repeats: number;
-  /** Doors not yet on a walkbook that the cut leaves for later (no point, or outside). */
+  /** Doors not yet on a walkbook that the cut leaves for later (no point, outside, or left out by party). */
   left: number;
+  /** With a party filter: doors where everyone listed is registered with another party. */
+  notParty: number;
+  /** With a party filter: doors where no one has a party listed. */
+  noParty: number;
 };
 
 /**
@@ -166,7 +170,7 @@ const cutKey = (doors: readonly { id: string }[], firstNumber: number, sizes: re
   createHash("sha256").update(`${doors.map((d) => d.id).sort().join(",")}|${firstNumber}|${(sizes ?? []).join(",")}`).digest("hex").slice(0, 32);
 
 /** The inputs a preview and a cut share, checked the same way. */
-function readCutInput(jobId: string, importId: string, perBookRaw: unknown, areaRaw: unknown, sizing: { by?: unknown; count?: unknown }) {
+function readCutInput(jobId: string, importId: string, perBookRaw: unknown, areaRaw: unknown, sizing: CutSizing) {
   if (!UUID_RE.test(jobId)) return { ok: false as const, reason: "Job not found." };
   let area: TurfPolygon | null = null;
   // Anything given as an area that isn't a drawn shape (empty text included) is refused: only "no area at all" means the whole file.
@@ -181,8 +185,18 @@ function readCutInput(jobId: string, importId: string, perBookRaw: unknown, area
   if (!UUID_RE.test(importId)) return { ok: false as const, reason: "Pick a file to cut from." };
   const read = readCutPlan(sizing.by, perBookRaw, sizing.count);
   if (!read.ok) return { ok: false as const, reason: read.reason, errors: { [read.field]: read.reason } };
-  return { ok: true as const, area, plan: read.plan };
+  // Nothing sent is everyone (a cut from before the filter existed); anything else must be one of the choices.
+  const partyRaw = sizing.party === undefined || sizing.party === null || sizing.party === "" ? "off" : sizing.party;
+  if (!(PARTY_FILTERS as readonly unknown[]).includes(partyRaw)) return { ok: false as const, reason: "Pick who the walkbooks are for." };
+  return { ok: true as const, area, plan: read.plan, party: partyRaw as PartyFilter };
 }
+
+/**
+ * How a cut is sized, and (Caden, Dec 15 2026) who it is for: `party` "off" takes every door; "party" only doors where
+ * someone is registered with the party the job's campaign disclosed; "with_unaffiliated" those and doors where
+ * someone is registered with no party.
+ */
+type CutSizing = { by?: unknown; count?: unknown; party?: unknown };
 
 /** Why a file can't be cut now, or null. Checked by the preview and again, under the file's lock, by the cut. */
 function fileProblem(f: { purgedAt: Date | null; deleteAfter: Date } | null, now: Date): string | null {
@@ -210,17 +224,23 @@ export type CutPreview = {
   points: Array<{ lat: number; lng: number; book: number }>;
   /** Too many doors for the sizing asked: what to change. */
   problem: string | null;
+  /** The party the cut keeps doors for, or null for everyone. */
+  party: PartySide | null;
+  /** With a party filter: doors left out because everyone there is registered with another party. */
+  notParty: number;
+  /** With a party filter: doors left out because no one there has a party listed. */
+  noParty: number;
 };
 
 /**
  * What a cut would make, without making it: `cutWalkbooks` itself, run to the point of writing and stopped there,
  * so the preview and the cut can't take different doors. Hand `key` to the cut so it refuses if anything changed.
  */
-export function previewCut(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now = new Date(), areaRaw: unknown = null, sizing: { by?: unknown; count?: unknown } = {}): Promise<({ ok: true } & CutPreview) | Fail> {
+export function previewCut(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now = new Date(), areaRaw: unknown = null, sizing: CutSizing = {}): Promise<({ ok: true } & CutPreview) | Fail> {
   return cutWalkbooks(actor, jobId, importId, perBookRaw, now, areaRaw, sizing, { preview: true });
 }
 
-type CutDone = { ok: true; books: number; stops: number; repeats: number; left: number; jobId: string; firstNumber: number };
+type CutDone = { ok: true; books: number; stops: number; repeats: number; left: number; /** Of `left`, the doors the party filter left out. */ byParty: number; jobId: string; firstNumber: number };
 type CutMode = { /** The preview's `key`: the cut refuses unless it would take exactly the doors that preview showed. */ expectKey?: string | null; preview?: false };
 
 /**
@@ -231,8 +251,8 @@ type CutMode = { /** The preview's `key`: the cut refuses unless it would take e
  * draft can be readied before it publishes, a closed job keeps working for
  * the people already hired), and only hired workers can be handed one.
  */
-export function cutWalkbooks(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now?: Date, areaRaw?: unknown, sizing?: { by?: unknown; count?: unknown }, mode?: CutMode): Promise<CutDone | (Fail & { changed?: true })>;
-export function cutWalkbooks(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now: Date, areaRaw: unknown, sizing: { by?: unknown; count?: unknown }, mode: { preview: true }): Promise<({ ok: true } & CutPreview) | Fail>;
+export function cutWalkbooks(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now?: Date, areaRaw?: unknown, sizing?: CutSizing, mode?: CutMode): Promise<CutDone | (Fail & { changed?: true })>;
+export function cutWalkbooks(actor: Staff, jobId: string, importId: string, perBookRaw: unknown, now: Date, areaRaw: unknown, sizing: CutSizing, mode: { preview: true }): Promise<({ ok: true } & CutPreview) | Fail>;
 export async function cutWalkbooks(
   actor: Staff,
   jobId: string,
@@ -242,7 +262,7 @@ export async function cutWalkbooks(
   /** A drawn area (the map's GeoJSON, as text): only the file's doors with a map point inside it are cut; the rest stay for a later cut. */
   areaRaw: unknown = null,
   /** Sized by number of walkbooks instead of doors per walkbook: `{ by: "books", count }` as the form sent them. */
-  sizing: { by?: unknown; count?: unknown } = {},
+  sizing: CutSizing = {},
   /** `preview`: stop before writing and say what would be made. `expectKey`: refuse unless the doors are the ones that preview showed. */
   mode: CutMode | { preview: true } = {}
 ): Promise<CutDone | (Fail & { changed?: true }) | ({ ok: true } & CutPreview)> {
@@ -250,7 +270,7 @@ export async function cutWalkbooks(
   const expectKey = !mode.preview ? (mode.expectKey ?? null) : null;
   const input = readCutInput(jobId, importId, perBookRaw, areaRaw, sizing);
   if (!input.ok) return input;
-  const { area, plan } = input;
+  const { area, plan, party } = input;
   // Which of a file's doors a cut takes. One rule, in SQL, for what is left to cut (not on one of the job's books
   // already, by id or as the same door from another file), then, with an area, only doors with a map point inside it.
   // It lives here, in the cut, so the preview (the cut stopped short of writing) can't use another.
@@ -266,7 +286,7 @@ export async function cutWalkbooks(
     // With no area every door is cut, placed or not (an unplaced one is in its book, not on the map).
     if (!ring) {
       const total = preview ? await tx.importedAddress.count({ where: { importId } }) : all.length;
-      return { free: all, booked: total - all.length, noPoint: all.length - placed.length, outside: 0, repeats, left: 0 };
+      return { free: all, booked: total - all.length, noPoint: all.length - placed.length, outside: 0, repeats, left: 0, notParty: 0, noParty: 0 };
     }
     // Doors of the file already on the job (by id, or the same door from another file), only their points: for the
     // preview to say how many inside the area were left out. The cut itself doesn't need it.
@@ -283,12 +303,35 @@ export async function cutWalkbooks(
       outside: placed.length - free.length,
       repeats,
       left: all.length - free.length,
+      notParty: 0,
+      noParty: 0,
     };
+  };
+  // Then, with a party filter, only the doors where someone is registered with the job's party. The parties at each
+  // door are read for these doors alone, as text, inside the voter-data scope, and nothing but the verdict leaves here.
+  const byParty = async (tx: Tx, picked: Picked, side: PartySide): Promise<Picked | { none: true }> => {
+    if (!picked.free.length) return picked;
+    const rows = await withVoterData("party filter", () =>
+      tx.$queryRaw<Array<{ id: string; parties: string | null }>>(addressSql`
+        SELECT a."id", a."sourceData"->>${PARTIES_AT_DOOR} AS "parties" FROM "public"."ImportedAddress" a
+        WHERE a."id" = ANY(${picked.free.map((d) => d.id)}::uuid[])`)
+    );
+    // A file with no party column we know (or imported before the filter existed) has the key on no door: say so,
+    // never cut it as if no one there were registered.
+    if (rows.every((r) => r.parties === null)) return { none: true };
+    const verdict = new Map(rows.map((r) => [r.id, partyVerdict(r.parties, side, party === "with_unaffiliated")]));
+    const free = picked.free.filter((d) => verdict.get(d.id) === "keep");
+    const notParty = picked.free.filter((d) => verdict.get(d.id) === "other").length;
+    const noParty = picked.free.length - free.length - notParty;
+    return { ...picked, free, notParty, noParty, left: picked.left + notParty + noParty };
   };
   return db().$transaction(
     async (tx) => {
-      const job = await tx.job.findFirst({ where: { id: jobId, orgId: actor.orgId }, select: { id: true } });
+      const job = await tx.job.findFirst({ where: { id: jobId, orgId: actor.orgId }, select: { id: true, campaignDisclosure: true } });
       if (!job) return { ok: false as const, reason: "Job not found." };
+      // The party comes from what the job's campaign disclosed, never from the form: the form only says whether to use it.
+      const side = party === "off" ? null : partySideFor(readDisclosure(job.campaignDisclosure)?.affiliation);
+      if (party !== "off" && !side) return { ok: false as const, reason: "Only a job whose campaign is disclosed as Democratic or Republican can keep doors by party. Take everyone." };
       const imp = await tx.addressImport.findFirst({ where: { id: importId, orgId: actor.orgId }, select: { id: true } });
       if (!imp) return { ok: false as const, reason: "Pick a file to cut from." };
       // Cutting and deleting a file's addresses take the same lock, in this order: the file's, then the job's.
@@ -298,7 +341,11 @@ export async function cutWalkbooks(
       if (problem) return { ok: false as const, reason: problem };
       // The lock is keyed on job.id as read back from the database, not on jobId as it arrived.
       await (preview ? lockShared : lock)(tx, `walkbooks:${job.id}`);
-      const picked = await pickDoors(tx, job.id, imp.id, area);
+      const unfiltered = await pickDoors(tx, job.id, imp.id, area);
+      const filtered = side ? await byParty(tx, unfiltered, side) : unfiltered;
+      if ("none" in filtered)
+        return { ok: false as const, reason: "This file has no party registration column Turfcut recognizes (or it was imported before party filtering, Dec 15 2026: import it again). Take everyone instead." };
+      const picked = filtered;
       const { free, repeats, left } = picked;
       const last = await tx.walkbook.aggregate({ where: { jobId: job.id }, _max: { number: true } });
       const firstNumber = (last._max.number ?? 0) + 1;
@@ -306,7 +353,7 @@ export async function cutWalkbooks(
       const books = sizes ? cutBooks(walkOrderByMap(free), sizes, firstNumber) : [];
       const tooMany = books.length > 0 && books[books.length - 1].number > MAX_BOOK_NUMBER;
       if (preview) {
-        const base = { doors: free.length, booked: picked.booked, noPoint: picked.noPoint, outside: picked.outside, firstNumber, key: cutKey(free, firstNumber, sizes) };
+        const base = { doors: free.length, booked: picked.booked, noPoint: picked.noPoint, outside: picked.outside, firstNumber, key: cutKey(free, firstNumber, sizes), party: side, notParty: picked.notParty, noParty: picked.noParty };
         if (!free.length) return { ok: true as const, ...base, sizes: [], points: [], problem: null };
         if (!sizes) return { ok: true as const, ...base, sizes: [], points: [], problem: `That would put more than ${MAX_STOPS_PER_BOOK} doors in a walkbook. Ask for more walkbooks.` };
         if (tooMany) return { ok: true as const, ...base, sizes, points: [], problem: "That's more walkbooks than one job can hold." };
@@ -327,6 +374,7 @@ export async function cutWalkbooks(
       if (expectKey !== null && cutKey(free, firstNumber, sizes) !== expectKey)
         return { ok: false as const, changed: true as const, reason: free.length ? "Things changed since your preview, so nothing was made. Here is the new one: check it, then create." : "Nothing is left to cut here: those doors are on walkbooks now. Nothing was made twice." };
       if (!free.length) {
+        if (side && picked.notParty + picked.noParty > 0) return { ok: false as const, reason: `No door left here has anyone registered ${partyLabel(side)}${party === "with_unaffiliated" ? " or with no party" : ""}.` };
         if (free.length + left > 0) return { ok: false as const, reason: "No door of this file with a map point is inside that area." };
         return { ok: false as const, reason: "Every address in this file is already on one of this job's walkbooks." };
       }
@@ -337,9 +385,9 @@ export async function cutWalkbooks(
       await tx.walkbook.createMany({ data: made.map((b) => ({ id: b.id, jobId: job.id, importId: imp.id, number: b.number, name: b.name, createdById: actor.profileId, createdAt: now })) });
       await tx.walkbookStop.createMany({ data: made.flatMap((b) => b.stops.map((s, i) => ({ walkbookId: b.id, addressId: s.id, stopNumber: i + 1 }))) });
       await tx.auditEvent.create({
-        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, largestBook: sizes[0], smallestBook: sizes[sizes.length - 1], ...(plan.by === "books" ? { booksAsked: plan.books } : { doorsAsked: plan.doors }), firstNumber: books[0].number, ...(expectKey !== null ? { fromPreview: true } : {}), ...(area ? { insideDrawnArea: true, leftForLater: left, area: JSON.parse(JSON.stringify(area)) as Prisma.InputJsonValue } : {}) }, createdAt: now },
+        data: { actorId: actor.profileId, action: "walkbook.cut", entityType: "Job", entityId: job.id, metadata: { importId, books: books.length, stops: free.length, repeats, largestBook: sizes[0], smallestBook: sizes[sizes.length - 1], ...(plan.by === "books" ? { booksAsked: plan.books } : { doorsAsked: plan.doors }), firstNumber: books[0].number, ...(expectKey !== null ? { fromPreview: true } : {}), ...(side ? { partyFilter: { party: side, withUnaffiliated: party === "with_unaffiliated", notParty: picked.notParty, noParty: picked.noParty } } : {}), ...(area ? { insideDrawnArea: true, leftForLater: left, area: JSON.parse(JSON.stringify(area)) as Prisma.InputJsonValue } : {}) }, createdAt: now },
       });
-      return { ok: true as const, books: books.length, stops: free.length, repeats, left, jobId: job.id, firstNumber: books[0].number };
+      return { ok: true as const, books: books.length, stops: free.length, repeats, left, byParty: picked.notParty + picked.noParty, jobId: job.id, firstNumber: books[0].number };
     },
     { timeout: 30_000 }
   );
@@ -708,8 +756,11 @@ export async function loadJobWalkbooks(
   } = {}
 ) {
   if (!UUID_RE.test(jobId)) return null;
-  const job = await db().job.findFirst({ where: { id: jobId, orgId }, select: { id: true, title: true, status: true, type: true } });
-  if (!job) return null;
+  const found = await db().job.findFirst({ where: { id: jobId, orgId }, select: { id: true, title: true, status: true, type: true, campaignDisclosure: true } });
+  if (!found) return null;
+  // The party a cut may keep doors for: the one the campaign disclosed, if it is one of the two (see partySideFor).
+  const { campaignDisclosure, ...rest } = found;
+  const job = { ...rest, partySide: partySideFor(readDisclosure(campaignDisclosure)?.affiliation) };
   const [books, imports, hired, stateRows] = await Promise.all([
     db().walkbook.findMany({
       // A book emptied by joining it onto another is history, not a book to hand out or print.

@@ -19,6 +19,8 @@ const pref: FitPreferences = {
   partyRelationship: null,
   issuePositions: {},
   campaignBoundaries: [],
+  ideologyScales: null,
+  customIssues: null,
 };
 const source = (sharing: SharingChoices = DEFAULT_SHARING): ProfileSource<{ id: string; campaign: string; referenceContact: string | null }> => ({
   displayName: "Sam Rivera",

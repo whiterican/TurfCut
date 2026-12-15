@@ -43,7 +43,7 @@ describe("compact consent-filtered profile", () => {
     v.fit.fields.identity = { shared: true, lines: ["Worker-authorized fixture label"] };
     v.fit.basis = SHARED_BASIS;
     const html = render(v);
-    expect(html).toContain("1 of 4 fields shared");
+    expect(html).toContain("1 of 6 fields shared");
     expect(html).toContain("<details");
     expect(html).toContain("Worker-authorized fixture label");
     expect(html).toContain("Party relationship");

@@ -6,6 +6,7 @@ import {
   CONSENT_TEXT_VERSION,
   fromRow,
   samePreferences,
+  toColumns,
   type FitPreferences,
 } from "@/lib/political-fit";
 
@@ -67,15 +68,16 @@ export async function savePreferences(
     }
 
     const consentVersion = (row?.consentVersion ?? 0) + 1;
+    const cols = toColumns(prefs);
     await tx.politicalPreference.create({
       data: {
         workerId,
         consentVersion,
         visibilityMode: prefs.visibilityMode,
-        identityLabels: json(prefs.identityLabels),
-        partyRelationship: json(prefs.partyRelationship),
-        issuePositions: json(prefs.issuePositions),
-        campaignBoundaries: json(prefs.campaignBoundaries),
+        identityLabels: json(cols.identityLabels),
+        partyRelationship: json(cols.partyRelationship),
+        issuePositions: json(cols.issuePositions),
+        campaignBoundaries: json(cols.campaignBoundaries),
         expiresAt,
         consentTextVersion: CONSENT_TEXT_VERSION,
       },

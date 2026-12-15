@@ -27,7 +27,8 @@ export function OrgProfileSections({ view, heading = "What they share with you n
   const scorecard = profileScorecardSummary(view.scorecard.lifetime);
   const availability = view.availability;
   const hasAvailability = availability !== "withheld" && !!availability && !!(availability.usual || availability.dates.length || availability.note);
-  const sharedFit = FIT_FIELDS.filter(f => view.fit.fields[f.key].shared).length;
+  const fitFields = FIT_FIELDS.filter(f => view.fit.fields[f.key]);
+  const sharedFit = fitFields.filter(f => view.fit.fields[f.key].shared).length;
   return (
     <section className="section">
       <h2 className="section-title">{heading}</h2>
@@ -59,7 +60,7 @@ export function OrgProfileSections({ view, heading = "What they share with you n
             </p>
           )}
         </Part>
-        <Part name="Political fit" summary={sharedFit ? `${sharedFit} of ${FIT_FIELDS.length} fields shared`
+        <Part name="Political fit" summary={sharedFit ? `${sharedFit} of ${fitFields.length} fields shared`
           : <><NotSharedChip what="political fit" /><span className="text-hint mt-1 block">{view.fit.basis}</span></>}>
           {sharedFit > 0 && <FitSignals view={view.fit} />}
         </Part>

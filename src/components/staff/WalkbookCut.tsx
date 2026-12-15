@@ -4,8 +4,8 @@ import { useActionState, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cutWalkbooksAction, previewCutAction, type WalkbookFormState } from "@/app/jobs/[jobId]/walkbooks/actions";
 import type { CutPreview } from "@/lib/walkbooks-data";
-import { DEFAULT_STOPS_PER_BOOK, MAX_BOOKS_PER_CUT, MAX_STOPS_PER_BOOK } from "@/lib/walkbooks";
-import { BookMarked, CircleCheck, FileText, MapPinOff, Maximize, Minus, Pentagon, Plus, RotateCcw, SquareDashed } from "lucide-react";
+import { DEFAULT_STOPS_PER_BOOK, MAX_BOOKS_PER_CUT, MAX_STOPS_PER_BOOK, partyLabel, type PartyFilter, type PartySide } from "@/lib/walkbooks";
+import { BookMarked, CircleCheck, CircleSlash, FileText, HelpCircle, MapPinOff, Maximize, Minus, Pentagon, Plus, RotateCcw, SquareDashed } from "lucide-react";
 import { PendingButton } from "@/components/PendingButton";
 import { TurfMap, type MapPin } from "@/components/TurfMap";
 import { bookColor, UNCUT_DOOR } from "@/lib/book-colors";
@@ -54,7 +54,12 @@ type Asked = { sig: string; preview: CutPreview };
  * `areaFile`: the file the map is showing (it lives in the address, `?area=`, so the page reads that one file's
  * points and no other's). "Draw an area" is on exactly when it is the file chosen here.
  */
-export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string; areaFile?: string | null; imports: Array<{ id: string; label: string; unassigned: number; hasPoints?: boolean; points?: Array<{ lat: number; lng: number }>; pointsMore?: boolean }> }) {
+export function WalkbookCut({ jobId, imports, areaFile = null, partySide = null }: {
+  jobId: string;
+  areaFile?: string | null;
+  /** The party the job's campaign disclosed, if a cut can keep doors by it (Democratic or Republican); null: everyone. */
+  partySide?: PartySide | null;
+  imports: Array<{ id: string; label: string; unassigned: number; hasPoints?: boolean; points?: Array<{ lat: number; lng: number }>; pointsMore?: boolean }> }) {
   // After a cut: made, the drawn area is cleared for the next one; refused as changed, the new preview is fetched straight away.
   const afterCut = useRef<(r: WalkbookFormState) => void>(() => {});
   const [state, action, cutting] = useActionState(async (prev: WalkbookFormState, fd: FormData) => {
@@ -75,6 +80,8 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
   const [by, setBy] = useState<"doors" | "books">("doors");
   const [count, setCount] = useState("4");
   const [handOut, setHandOut] = useState(false);
+  // On by default for a Democratic or Republican campaign: doors with no one registered with its party are left out.
+  const [partyFilter, setPartyFilter] = useState<PartyFilter>(partySide ? "party" : "off");
   const [turf, setTurf] = useState<TurfPolygon | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [problem, setProblem] = useState("");
@@ -122,7 +129,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
 
   // What a preview answers. Any change makes the preview on screen stale: it can't be created until previewed again.
   const turfText = inArea && turf ? JSON.stringify(turf) : "";
-  const sig = `${chosenId}|${inArea ? turfText : "file"}|${by}|${by === "doors" ? per : count}`;
+  const sig = `${chosenId}|${inArea ? turfText : "file"}|${by}|${by === "doors" ? per : count}|${partyFilter}`;
   const current = asked && asked.sig === sig ? asked.preview : null;
   const ready = !!chosen && valid && (!inArea || !!turf) && !loadingMap;
   // Only the newest preview asked for is shown: an older answer arriving late is dropped.
@@ -140,14 +147,14 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
     setProblem("");
     setQuiet(stateNow.current);
     startPreview(async () => {
-      const r = await previewCutAction({ jobId, importId: chosen.id, cutBy: by, stopsPerBook: per, bookCount: count, turfArea: inArea ? turfText : null });
+      const r = await previewCutAction({ jobId, importId: chosen.id, cutBy: by, stopsPerBook: per, bookCount: count, turfArea: inArea ? turfText : null, partyFilter });
       if (n !== asking.current) return;
       if (r.ok) setAsked({ sig: want, preview: r.preview });
       else setProblem(r.message);
     });
   };
   // Sizing changed after a preview of this same file and area: preview again by itself, once the number settles.
-  const sizingSig = `${by}|${by === "doors" ? per : count}`;
+  const sizingSig = `${by}|${by === "doors" ? per : count}|${partyFilter}`;
   const lastSizing = useRef(sizingSig);
   const autoPreview = useRef(() => {});
   useEffect(() => {
@@ -233,6 +240,9 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
       errors={state.errors}
       handOut={handOut}
       setHandOut={setHandOut}
+      partySide={partySide}
+      partyFilter={partyFilter}
+      setPartyFilter={setPartyFilter}
       ready={ready}
       previewing={previewing}
       current={current}
@@ -272,6 +282,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
         <input type="hidden" name="stopsPerBook" value={per} />
         <input type="hidden" name="bookCount" value={count} />
         <input type="hidden" name="handOut" value={handOut ? "on" : ""} />
+        <input type="hidden" name="partyFilter" value={partyFilter} />
         <input type="hidden" name="previewKey" value={current?.key ?? ""} />
         {/* A button and a hidden field, not a checkbox: a form that has just been sent resets its checkboxes, and a
             lost tick here would turn "only this area" into "the whole file". The field follows the state, always. */}
@@ -402,6 +413,9 @@ function CutPanel(p: {
   errors: Record<string, string>;
   handOut: boolean;
   setHandOut: (b: boolean) => void;
+  partySide: PartySide | null;
+  partyFilter: PartyFilter;
+  setPartyFilter: (f: PartyFilter) => void;
   ready: boolean;
   previewing: boolean;
   current: CutPreview | null;
@@ -460,6 +474,21 @@ function CutPanel(p: {
         news={news}
       />
 
+      {p.partySide && (
+        <div className="space-y-2 border-t border-border pt-3">
+          <p className="label">Doors to knock</p>
+          <div role="group" aria-label="Doors to knock" className="segmented">
+            <button type="button" aria-pressed={p.partyFilter === "party"} onClick={() => p.setPartyFilter("party")}>{partyLabel(p.partySide)}</button>
+            <button type="button" aria-pressed={p.partyFilter === "with_unaffiliated"} onClick={() => p.setPartyFilter("with_unaffiliated")}>+ No party</button>
+            <button type="button" aria-pressed={p.partyFilter === "off"} onClick={() => p.setPartyFilter("off")}>Everyone</button>
+          </div>
+          <p className="text-hint">
+            {p.partyFilter === "off"
+              ? "Every door in the file."
+              : `Only doors where someone is registered ${partyLabel(p.partySide)}${p.partyFilter === "with_unaffiliated" ? " or with no party" : ""}, from the file's party column. The rest stay in the file. Workers never see party.`}
+          </p>
+        </div>
+      )}
       <div className="space-y-2 border-t border-border pt-3">
         <p className="cut-size-label label">Walkbook size</p>
         <div role="group" aria-label="Size walkbooks by" className="segmented">
@@ -563,6 +592,8 @@ function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boole
     { show: preview.booked > 0, icon: BookMarked, text: "already on a walkbook", n: preview.booked },
     { show: inArea && preview.outside > 0, icon: SquareDashed, text: `outside the area`, n: preview.outside },
     { show: preview.noPoint > 0, icon: MapPinOff, text: unplacedText(inArea), n: preview.noPoint },
+    { show: !!preview.party && preview.notParty > 0, icon: CircleSlash, text: "registered with another party", n: preview.notParty },
+    { show: !!preview.party && preview.noParty > 0, icon: HelpCircle, text: "no party listed", n: preview.noParty },
   ].filter((r) => r.show);
   const last = preview.firstNumber + preview.sizes.length - 1;
   return (
@@ -585,7 +616,9 @@ function PreviewResult({ preview, inArea }: { preview: CutPreview; inArea: boole
         </ul>
       )}
       {preview.problem && <p className="field-error">{preview.problem}</p>}
-      {preview.doors === 0 && !preview.problem && <p className="text-hint">{inArea ? "Draw a different area, or take the whole file." : "Nothing left in this file to cut."}</p>}
+      {preview.doors === 0 && !preview.problem && <p className="text-hint">{preview.party && preview.notParty + preview.noParty > 0
+        ? `No door here has anyone registered ${partyLabel(preview.party)}. The doors stay in the file: take everyone, or another file.`
+        : inArea ? "Draw a different area, or take the whole file." : "Nothing left in this file to cut."}</p>}
       {preview.sizes.length > 0 && !preview.problem && (
         <div className="space-y-1.5">
           <p className="cut-books-heading text-sm font-semibold">

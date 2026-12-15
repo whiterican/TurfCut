@@ -949,6 +949,7 @@ export function discoveryLabelFor(type: JobType, category: string | null | undef
   if (category === "nonpartisan_civic") return "Nonpartisan civic canvassing";
   if (category === "issue_advocacy") return "Issue advocacy canvassing";
   if (category === "party_committee") return "Party committee canvassing";
+  if (category === "faith_based") return "Faith-based organizing canvassing";
   return "Door-to-door canvassing";
 }
 

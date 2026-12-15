@@ -319,7 +319,7 @@ const refused = async (work: () => Promise<unknown>): Promise<string | null> => 
   const W7 = "00000000-0000-0000-0000-000000000107";
   await p.profile.create({ data: { id: W7, role: "WORKER" } });
   await p.worker.create({ data: { id: W7, profileId: W7, displayName: "Vol Seven" } });
-  await savePreferences(W7, W7, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [] }, null);
+  await savePreferences(W7, W7, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [], ideologyScales: null, customIssues: null }, null);
   const appliedW7 = await applyToJob(W7, W7, volApply.id);
   check("a volunteer sign-up is a relationship for the sharing audiences (signing up counts as applying)", appliedW7.ok && (await orgHasRelationship(W7, ORG)), appliedW7);
   check("…but never for political-fit answers, which count paid work only", !(await orgHasFitRelationship(W7, ORG)));

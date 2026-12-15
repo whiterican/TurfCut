@@ -61,7 +61,7 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   const addrOnly = JSON.stringify(stored.map((a) => ({ line1: a.line1, unit: a.unit, city: a.city, state: a.state, zip: a.zip, lat: a.lat, lng: a.lng })));
   check("the address fields carry no name, party or ID: those live in the row's own data", !/Ada|Lovelace|Turing|Hopper|DEM|REP|UNA|LIB|V1|V2|123-45/.test(addrOnly), addrOnly);
   const ada = stored.find((r) => r.line1 === "12 Elm St")!;
-  check("the source record ID is kept, and every other column with it (names, party, vote history)", ada.sourceRecordId === "V1" && JSON.stringify(Object.entries(ada.sourceData as Record<string, string>).sort()) === JSON.stringify(Object.entries({ "First Name": "Ada", "Last Name": "Lovelace", Party: "DEM", "2024 General": "Y" }).sort()), ada);
+  check("the source record ID is kept, and every other column with it (names, party, vote history), and the parties at the door", ada.sourceRecordId === "V1" && JSON.stringify(Object.entries(ada.sourceData as Record<string, string>).sort()) === JSON.stringify(Object.entries({ "First Name": "Ada", "Last Name": "Lovelace", Party: "DEM", "2024 General": "Y", __turfcut_parties__: "democratic" }).sort()), ada);
   check("a government ID column is never stored: the SSN is nowhere in the database", !JSON.stringify(stored).includes("123-45") && (await inspect(() => p.$queryRawUnsafe<Array<{ n: number }>>(`SELECT count(*)::int AS n FROM "ImportedAddress" WHERE "sourceData"::text LIKE '%-45-%' OR "sourceData"::text LIKE '%SSN%'`)))[0].n === 0);
   const rec = await inspect(() => p.addressImport.findUniqueOrThrow({ where: { id: importId } }));
   check("the import says what it left out by name: just the SSN column", JSON.stringify(rec.droppedColumns) === JSON.stringify(["SSN"]), rec.droppedColumns);
@@ -772,6 +772,59 @@ const META = { fileName: "county.csv", recordSource: "County voter file, Oct 202
   check("…and its walkbook can't be split: book and stop number are the only key its results have left", !lateSplit.ok && /deleted/.test(lateSplit.reason) && (await loadWalkbookForStaff(ORG, live.id))!.stops.length === 2, lateSplit);
   const lateCut = await cutWalkbooks(owner, job.id, live.importId, "5");
   check("…or cut into new walkbooks", !lateCut.ok && /past its 30 days/.test(lateCut.reason), lateCut);
+
+  // --- Party filter (Dec 15 2026): a Democratic campaign's cut keeps doors where someone is registered Democratic ---
+  const demJob = await createJob(ORG, OWNER, (() => {
+    const v = validateJob({
+      type: "CANVASS", title: "Party test", jurisdictionId: seeded.jurisdictionId, startsAt: `${year}-03-01`, endsAt: `${year}-04-01`, city: "Denver", state: "CO",
+      compensationMethod: "HOURLY", payRate: "24", headcount: "40", hiringModes: ["instant_claim"], campaignType: "candidate", affiliation: "democratic",
+      message: "Talk to voters.", contactEmergency: "a", contactDisputes: "b", contactLostMaterials: "c", launchMode: "SELF",
+    });
+    if (!v.ok) throw new Error(JSON.stringify(v.errors));
+    return v.value;
+  })());
+  // 1 Vote St: a Republican and a Democrat (the second row is skipped as the same door, but counted). 2: Republican only.
+  // 3: unaffiliated. 4: no party listed. 5: Green. 6: Democrat.
+  const partyFile = await importAddresses(owner, META, [
+    "VANID,Name,Party,address,city,state,zip",
+    "P1,Rae,REP,1 Vote St,Denver,CO,80202", "P2,Dee,DEM,1 Vote St,Denver,CO,80202", "P3,Rob,R,2 Vote St,Denver,CO,80202",
+    "P4,Una,UNA,3 Vote St,Denver,CO,80202", "P5,Nob,,4 Vote St,Denver,CO,80202", "P6,Gil,GRN,5 Vote St,Denver,CO,80202", "P7,Dot,Democratic,6 Vote St,Denver,CO,80202",
+  ].join("\n") + "\n");
+  check("a file with a party column imports", partyFile.ok, partyFile);
+  if (partyFile.ok) {
+    const pv = await previewCut(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "party" });
+    check("the preview keeps the household with a Democrat and the Democrat's door, and counts the rest by why", pv.ok && pv.doors === 2 && pv.party === "democratic" && pv.notParty === 3 && pv.noParty === 1, pv);
+    const pvU = await previewCut(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "with_unaffiliated" });
+    check("with no-party voters too, the unaffiliated door joins", pvU.ok && pvU.doors === 3 && pvU.notParty === 2 && pvU.noParty === 1, pvU);
+    const pvAll = await previewCut(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "off" });
+    check("off takes every door", pvAll.ok && pvAll.doors === 6 && pvAll.party === null, pvAll);
+    const bogus = await previewCut(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "republican" });
+    check("the form can't name a party: only whether to use the job's", !bogus.ok, bogus);
+    const onNonpartisan = await previewCut(owner, job.id, partyFile.importId, "50", new Date(), null, { party: "party" });
+    check("a nonpartisan job can't filter by party", !onNonpartisan.ok && /Democratic or Republican/.test(onNonpartisan.reason), onNonpartisan);
+    const made = pv.ok ? await cutWalkbooks(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "party" }, { expectKey: pv.key }) : null;
+    check("the cut makes exactly the previewed doors and says how many party left out", !!made && made.ok && made.stops === 2 && made.byParty === 4 && made.left === 4, made);
+    const lines = await p.walkbookStop.findMany({ where: { walkbook: { jobId: demJob.id } }, select: { address: { select: { line1: true } } } });
+    check("…the Democrat's household and the Democrat's door", lines.map((l) => l.address?.line1).sort().join("|") === "1 Vote St|6 Vote St", lines);
+    const audit = await p.auditEvent.findFirst({ where: { action: "walkbook.cut", entityId: demJob.id }, orderBy: { createdAt: "desc" }, select: { metadata: true } });
+    const pf = (audit?.metadata as { partyFilter?: { party: string; notParty: number; noParty: number } } | null)?.partyFilter;
+    check("the cut's audit records the filter and its counts, no names", pf?.party === "democratic" && pf.notParty === 3 && pf.noParty === 1 && !JSON.stringify(audit).includes("Dee"), audit);
+    const rest = await previewCut(owner, demJob.id, partyFile.importId, "50", new Date(), null, { party: "off" });
+    check("the doors left out stay in the file for a later cut", rest.ok && rest.doors === 4 && rest.booked === 2, rest);
+  }
+  // An area and a party together: inside the box, a Democrat's door is cut; a Republican's inside and a Democrat's outside stay.
+  const mapped = await importAddresses(owner, META, "address,city,state,zip,party,lat,lng\n10 Map St,Denver,CO,80202,DEM,40,-104.95\n11 Map St,Denver,CO,80202,REP,40,-104.95\n12 Map St,Denver,CO,80202,DEM,41,-104.95\n");
+  const inBox = JSON.stringify({ type: "Polygon", coordinates: [[[-105, 39.9], [-105, 40.1], [-104.9, 40.1], [-104.9, 39.9], [-105, 39.9]]] });
+  const areaParty = mapped.ok ? await previewCut(owner, demJob.id, mapped.importId, "50", new Date(), inBox, { party: "party" }) : null;
+  check("area and party together: one door, one outside, one of another party", !!areaParty && areaParty.ok && areaParty.doors === 1 && areaParty.outside === 1 && areaParty.notParty === 1 && areaParty.noParty === 0, areaParty);
+  const bothCut = areaParty && areaParty.ok && mapped.ok ? await cutWalkbooks(owner, demJob.id, mapped.importId, "50", new Date(), inBox, { party: "party" }, { expectKey: areaParty.key }) : null;
+  check("…and the cut leaves areaParty for later, saying which by party", !!bothCut && bothCut.ok && bothCut.stops === 1 && bothCut.left === 2 && bothCut.byParty === 1, bothCut);
+  const blank = await importAddresses(owner, META, "address,city,state,zip,party\n20 Blank St,Denver,CO,80202,\n");
+  const blankCut = blank.ok ? await previewCut(owner, demJob.id, blank.importId, "50", new Date(), null, { party: "party" }) : null;
+  check("a party column with nothing in it: every door is 'no party listed', none cut", !!blankCut && blankCut.ok && blankCut.doors === 0 && blankCut.noParty === 1, blankCut);
+  const noParty = await importAddresses(owner, META, "address,city,state,zip\n7 Vote St,Denver,CO,80202\n");
+  const noPartyCut = noParty.ok ? await previewCut(owner, demJob.id, noParty.importId, "50", new Date(), null, { party: "party" }) : null;
+  check("a file with no party column is refused with a clear reason, never cut as if no one were registered", !!noPartyCut && !noPartyCut.ok && /no party registration column/.test(noPartyCut.reason), noPartyCut);
 
   await p.$disconnect();
   if (fails) { console.log(`${fails} failed`); process.exit(1); }

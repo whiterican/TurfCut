@@ -23,7 +23,7 @@ export type CutPreviewState = { ok: true; preview: CutPreview } | { ok: false; m
  * What "Create walkbooks" would make from these inputs, made by nothing: the cut itself, stopped before writing.
  * Sent when the organizer asks (never while drawing), with the same fields the cut form sends.
  */
-export async function previewCutAction(raw: { jobId?: unknown; importId?: unknown; cutBy?: unknown; stopsPerBook?: unknown; bookCount?: unknown; turfArea?: unknown }): Promise<CutPreviewState> {
+export async function previewCutAction(raw: { jobId?: unknown; importId?: unknown; cutBy?: unknown; stopsPerBook?: unknown; bookCount?: unknown; turfArea?: unknown; partyFilter?: unknown }): Promise<CutPreviewState> {
   const actor = await staff();
   const input = raw && typeof raw === "object" ? raw : {};
   const verdict = await check("walkbook-preview", actor.profileId);
@@ -32,10 +32,10 @@ export async function previewCutAction(raw: { jobId?: unknown; importId?: unknow
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const area = input.turfArea === null || input.turfArea === undefined ? null : text(input.turfArea);
   if (area === "") return { ok: false, message: "Draw the area first: three or more corners.", errors: {} };
-  const r = await orTryAgain("walkbook preview", () => previewCut(actor, text(input.jobId), text(input.importId), text(input.stopsPerBook), new Date(), area, { by: text(input.cutBy), count: text(input.bookCount) }));
+  const r = await orTryAgain("walkbook preview", () => previewCut(actor, text(input.jobId), text(input.importId), text(input.stopsPerBook), new Date(), area, { by: text(input.cutBy), count: text(input.bookCount), party: text(input.partyFilter) }));
   if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
-  return { ok: true, preview: { doors: r.doors, booked: r.booked, noPoint: r.noPoint, outside: r.outside, sizes: r.sizes, firstNumber: r.firstNumber, key: r.key, points: r.points, problem: r.problem } };
+  return { ok: true, preview: { doors: r.doors, booked: r.booked, noPoint: r.noPoint, outside: r.outside, sizes: r.sizes, firstNumber: r.firstNumber, key: r.key, points: r.points, problem: r.problem, party: r.party, notParty: r.notParty, noParty: r.noParty } };
 }
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -65,7 +65,15 @@ export async function importAddressesAction(_prev: WalkbookFormState, fd: FormDa
   const r = await importAddresses(actor, { fileName: file.name, recordSource: fd.get("recordSource"), purpose: fd.get("purpose"), license: fd.get("license"), authorized: fd.get("authorized"), sourceSystem: fd.get("sourceSystem"), ackAZ: fd.get("ackAZ") }, text);
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {} };
   if (UUID_RE.test(jobId)) changed(jobId);
-  return { ok: true, message: `Imported ${r.kept.toLocaleString("en-US")} ${r.kept === 1 ? "address" : "addresses"}${r.skipped ? `; ${r.skipped.toLocaleString("en-US")} ${r.skipped === 1 ? "row" : "rows"} skipped` : ""}. Cut them into walkbooks below.`, errors: {} };
+  // Said at import, so a party column read wrong (codes Turfcut doesn't know, the wrong column) shows now, not at the cut.
+  const c = r.partyCounts;
+  const n = (k: number) => k.toLocaleString("en-US");
+  const party = !r.partyColumn || !c
+    ? ""
+    : c.democratic + c.republican === 0
+      ? ` Party column "${r.partyColumn}" found, but no door reads as Democratic or Republican: check its codes before cutting by party.`
+      : ` Party column "${r.partyColumn}": ${n(c.democratic)} ${c.democratic === 1 ? "door" : "doors"} with a Democrat, ${n(c.republican)} with a Republican, ${n(c.none)} with no party listed.`;
+  return { ok: true, message: `Imported ${r.kept.toLocaleString("en-US")} ${r.kept === 1 ? "address" : "addresses"}${r.skipped ? `; ${r.skipped.toLocaleString("en-US")} ${r.skipped === 1 ? "row" : "rows"} skipped` : ""}.${party} Cut them into walkbooks below.`, errors: {} };
 }
 
 /** The most books "hand them out" gives straight after a cut: the cut has used part of the request's minute. */
@@ -79,12 +87,14 @@ export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData)
   // From a preview, always: the cut takes exactly the doors it showed, or refuses. Without one nothing is cut.
   const expectKey = str(fd, "previewKey");
   if (!expectKey) return { ok: false, message: "Preview first: the cut makes exactly what the preview shows.", errors: {} };
-  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area, { by: str(fd, "cutBy"), count: str(fd, "bookCount") }, { expectKey }));
+  const r = await orTryAgain("walkbook cut", () => cutWalkbooks(actor, str(fd, "jobId"), str(fd, "importId"), str(fd, "stopsPerBook"), new Date(), area, { by: str(fd, "cutBy"), count: str(fd, "bookCount"), party: str(fd, "partyFilter") }, { expectKey }));
   if (!r) return { ok: false, message: TRY_AGAIN, errors: {} };
   if (!r.ok) return { ok: false, message: r.reason, errors: r.errors ?? {}, ...("changed" in r && r.changed ? { changed: true } : {}) };
   changed(r.jobId);
   const repeats = r.repeats ? ` ${r.repeats.toLocaleString("en-US")} ${r.repeats === 1 ? "address was" : "addresses were"} already on this job's walkbooks and left out.` : "";
-  const left = r.left ? ` ${r.left.toLocaleString("en-US")} outside the area or without a map point ${r.left === 1 ? "is" : "are"} left for a later cut.` : "";
+  const elsewhere = r.left - r.byParty;
+  const left = elsewhere ? ` ${elsewhere.toLocaleString("en-US")} outside the area or without a map point ${elsewhere === 1 ? "is" : "are"} left for a later cut.` : "";
+  const byParty = r.byParty ? ` ${r.byParty.toLocaleString("en-US")} left out by party ${r.byParty === 1 ? "stays" : "stay"} in the file.` : "";
   // "Hand them out": only the books this cut made, by the page's own rule (one each, to hired workers holding
   // none, in the order they joined), and fewer at once than the page's button since the cut shares the request.
   // A cut that worked stays a success whatever the hand-out did; what it did is said.
@@ -101,7 +111,7 @@ export async function cutWalkbooksAction(_prev: WalkbookFormState, fd: FormData)
       else handed = h.skipped ? meanwhile : " Nobody free to take one: hire, or take a book back, then use Hand out above.";
     }
   }
-  return { ok: true, message: `Made ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"} from ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "door" : "doors"}.${repeats}${left}${handed}`, errors: {} };
+  return { ok: true, message: `Made ${r.books} ${r.books === 1 ? "walkbook" : "walkbooks"} from ${r.stops.toLocaleString("en-US")} ${r.stops === 1 ? "door" : "doors"}.${repeats}${left}${byParty}${handed}`, errors: {} };
 }
 
 export async function assignWalkbookAction(_prev: ActionState, fd: FormData): Promise<ActionState> {

@@ -322,6 +322,8 @@ export interface Skipped {
 }
 
 export interface AddressFile {
+  /** The file's party registration column, if it has one we recognize (the header as written). */
+  partyColumn?: string | null;
   rowCount: number;
   rows: AddressRow[];
   skipped: Skipped[];
@@ -438,6 +440,10 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
   const rows: AddressRow[] = [];
   const skipped: Skipped[] = [];
   const seen = new Set<string>();
+  // Every party registered at each door, across all of the file's rows for it: a file has a row per voter, and only
+  // the first row at an address is kept, so the household's other voters are counted here before theirs is skipped.
+  const partyAt = partyColumnIndex(headers);
+  const partiesByDoor = new Map<string, Set<PartyClass>>();
   const seenIds = new Set<string>();
   const cutNames = new Set<string>();
   let unitsLeftOff = 0;
@@ -466,6 +472,12 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
     const zip = readZip(zipRaw);
     if (!zip) return skipped.push({ rowNumber, reason: "The ZIP code isn't five digits." });
     const key = addressKey({ line1, unit, zip });
+    if (partyAt !== null) {
+      const set = partiesByDoor.get(key) ?? new Set<PartyClass>();
+      const cls = readPartyClass(clean(r[partyAt] ?? ""));
+      if (cls) set.add(cls);
+      partiesByDoor.set(key, set);
+    }
     if (seen.has(key)) return skipped.push({ rowNumber, reason: "Same address as an earlier row." });
     let sourceRecordId: string | null = null;
     if (mapped.map.recordId !== undefined) {
@@ -504,10 +516,18 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
       if (!Object.keys(row.sourceData).length) row.sourceData = null;
     }
   }
+  // After any cut, so it is never what a cut removes. Empty text: no voter at the door has a party listed.
+  if (partyAt !== null) {
+    for (const row of rows) {
+      const set = partiesByDoor.get(addressKey(row)) ?? new Set<PartyClass>();
+      row.sourceData = { ...(row.sourceData ?? {}), [PARTIES_AT_DOOR]: [...set].sort().join(",") };
+    }
+  }
   const dropped = [...mapped.map.dropped, ...[...cutNames].filter((n) => !mapped.map.dropped.includes(n))];
   return {
     ok: true,
     file: {
+      partyColumn: partyAt !== null ? headerName(headers[partyAt]) : null,
       rowCount: data.length,
       rows,
       skipped,
@@ -520,6 +540,74 @@ export function readAddressFile(text: string): { ok: true; file: AddressFile } |
       valuesLeftOut,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Party registration (Caden, Dec 15 2026): a cut can keep only the doors where someone is registered with the party
+// the job's campaign disclosed. Read by the cut alone, inside the voter-data scope; never stored on a stop, never sent
+// to a worker, and never used to match, rank or score anyone (src/lib/walkbook-isolation.test.ts).
+// ---------------------------------------------------------------------------
+
+/** Party registration, as a voter file states it. "unaffiliated": registered with no party. */
+export type PartyClass = "democratic" | "republican" | "unaffiliated" | "other";
+/** The sides a cut can keep: the two parties whose registration codes are the same in every state. */
+export type PartySide = "democratic" | "republican";
+/** How a cut uses party registration: everyone, the job's party only, or the job's party and voters registered with none. */
+export const PARTY_FILTERS = ["off", "party", "with_unaffiliated"] as const;
+export type PartyFilter = (typeof PARTY_FILTERS)[number];
+
+/**
+ * Where, in a door's stored row (sourceData), the parties of everyone registered there are kept: the classes joined
+ * by commas, empty when none is listed. Written by the importer, so no file's own column can be mistaken for it.
+ */
+export const PARTIES_AT_DOOR = "__turfcut_parties__";
+
+/** Party registration headers, as norm() spells them. VAN, PDI, Ecanvasser and state files. */
+const PARTY_HEADERS = ["party", "partyaffiliation", "partyname", "partycode", "registeredparty", "partyregistration", "politicalparty", "voterparty", "partyreg", "regparty", "partyaffil", "enrolledparty", "partyenrollment"];
+
+/** The column of a file's headers that holds party registration, or null. */
+export function partyColumnIndex(headers: readonly string[]): number | null {
+  for (const alias of PARTY_HEADERS) {
+    const at = headers.findIndex((h) => norm(h) === alias);
+    if (at >= 0) return at;
+  }
+  return null;
+}
+
+const DEMOCRATIC = new Set(["d", "dem", "dems", "democrat", "democratic", "democraticparty", "democratparty"]);
+const REPUBLICAN = new Set(["r", "rep", "repub", "gop", "republican", "republicanparty"]);
+/** Registered with no party, in the words states use. "Independent" is left out: in some states it is a party's name. */
+const UNAFFILIATED = new Set(["u", "un", "una", "unaff", "unaffiliated", "unenrolled", "npa", "npp", "nop", "nonpartisan", "nonparty", "noparty", "nopartyaffiliation", "nopartypreference", "nopreference", "dts", "declinetostate", "declined", "decline", "none", "unk", "unknownparty", "blank", "nonaffiliated", "notaffiliated", "ns", "nonp"]);
+
+/** One voter's party, read from a file's party column; null when the cell is empty. */
+export function readPartyClass(value: string): PartyClass | null {
+  const v = norm(value);
+  if (!v) return null;
+  if (DEMOCRATIC.has(v)) return "democratic";
+  if (REPUBLICAN.has(v)) return "republican";
+  if (UNAFFILIATED.has(v)) return "unaffiliated";
+  return "other";
+}
+
+/** The side a job's disclosed affiliation lets a cut filter for; null for nonpartisan, minor-party and undisclosed jobs. */
+export function partySideFor(affiliation: string | null | undefined): PartySide | null {
+  return affiliation === "democratic" || affiliation === "republican" ? affiliation : null;
+}
+
+/**
+ * Whether a cut filtering for `side` keeps a door, from its stored parties (PARTIES_AT_DOOR). "keep": someone there is
+ * registered with the side (or, with unaffiliated, with no party). "other": everyone listed is registered otherwise.
+ * "unknown": no party is listed for anyone there. Only "keep" is cut; the rest stay in the file for a later cut.
+ */
+export function partyVerdict(stored: string | null | undefined, side: PartySide, withUnaffiliated: boolean): "keep" | "other" | "unknown" {
+  const classes = (stored ?? "").split(",").filter(Boolean);
+  if (!classes.length) return "unknown";
+  if (classes.includes(side) || (withUnaffiliated && classes.includes("unaffiliated"))) return "keep";
+  return "other";
+}
+
+export function partyLabel(side: PartySide): string {
+  return side === "democratic" ? "Democratic" : "Republican";
 }
 
 /** One door within a file: the same first line, unit and ZIP, ignoring case. Across files on a job, the rule is notOnJob in walkbooks-data.ts. */

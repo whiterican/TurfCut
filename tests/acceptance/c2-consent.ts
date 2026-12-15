@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { alreadyConfirmed, loadSharing, orgViewer, saveSharing } from "@/lib/sharing-data";
 import { DEFAULT_SHARING, SHARE_PARTS, SHARING_TEXT_VERSION, sharingToRow, visibleParts } from "@/lib/sharing";
-import { savePreferences } from "@/lib/political-fit-data";
+import { loadLatestPreference, savePreferences } from "@/lib/political-fit-data";
 import { applyToJob } from "@/lib/engagements-data";
 import { credentialed } from "./credentialed";
 import type { HiringSnapshot } from "@/lib/engagements";
@@ -183,6 +183,13 @@ const all = (a: string) => Object.fromEntries(SHARE_PARTS.map((p) => [p, a]));
   const JOB = "00000000-0000-0000-0000-000000000011"; // ORG's seeded petition job
   await p.job.update({ where: { id: JOB }, data: { hiringMethod: { modes: ["application"] } } });
   await saveSharing(W2, W2, { audiences: all("RELATIONSHIP") });
+  await savePreferences(W2, W2, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [], ideologyScales: null, customIssues: null }, null);
+  // Dec 15 2026: scales and issues in the worker's own words ride in the issuePositions column, and come back whole.
+  const W2_MORE = { visibilityMode: "APPLIED_TO" as const, identityLabels: [{ label: "independent" as const, shared: true }], partyRelationship: null, issuePositions: { climate_action: { position: "support" as const } }, campaignBoundaries: null, ideologyScales: { economic: { point: "lean_a" as const, shared: true } }, customIssues: [{ text: "Bike lanes", position: "support" as const, shared: true }] };
+  const savedMore = await savePreferences(W2, W2, W2_MORE, null);
+  const back = await loadLatestPreference(W2);
+  check("scales and own-words issues survive the database", savedMore.changed && !!back && JSON.stringify(back.ideologyScales) === JSON.stringify(W2_MORE.ideologyScales) && JSON.stringify(back.customIssues) === JSON.stringify(W2_MORE.customIssues) && JSON.stringify(back.issuePositions) === JSON.stringify(W2_MORE.issuePositions), back);
+  check("…and saving them again unchanged is no new version", !(await savePreferences(W2, W2, W2_MORE, null)).changed);
   await savePreferences(W2, W2, { visibilityMode: "APPLIED_TO", identityLabels: [{ label: "independent", shared: true }], partyRelationship: null, issuePositions: {}, campaignBoundaries: [], ideologyScales: null, customIssues: null }, null);
   // Hiring checks credentials (job-credentials.ts), and W2's own wallet is the subject below: for this one application
   // the job asks for none, so the wallet stays as those checks expect.

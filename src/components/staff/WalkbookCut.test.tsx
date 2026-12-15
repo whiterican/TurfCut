@@ -7,7 +7,7 @@ vi.mock("@/app/jobs/[jobId]/walkbooks/actions", () => ({}));
 
 const preview: CutPreview = {
   doors: 3, sizes: [2, 1], booked: 1, outside: 1, noPoint: 1,
-  firstNumber: 2, points: [], key: "not-for-display", problem: null,
+  firstNumber: 2, points: [], key: "not-for-display", problem: null, party: null, notParty: 0, noParty: 0,
 };
 const render = (current: CutPreview | null, inArea: boolean, line = "") =>
   renderToStaticMarkup(<CutPreviewStatus current={current} inArea={inArea} line={line} error={false} />);

@@ -75,3 +75,13 @@ Vitest · Tailwind v4. Stripe Connect lands in M5.
   phone only. Never send its coordinates anywhere, and never move the map
   to it unless they tap for it: moving the map asks the map hosts for the
   squares it shows.
+- Walkbook cuts can keep only a party's doors (Caden, Dec 15 2026): the
+  importer writes the parties of everyone at each door into the row's
+  `sourceData` under `__turfcut_parties__`, and the cut reads that key alone
+  (`withVoterData("party filter")`). The party is the job's disclosed
+  affiliation, Democratic or Republican only, never the form's. A file with
+  no party column is refused, never cut as "no one registered".
+- Political fit asks faith and identity only as issue stances, never a
+  worker's own religion, race, gender or orientation (Caden, Dec 15 2026).
+  Ideology scales and issues in the worker's own words are stored inside the
+  `issuePositions` JSON under `_scales` and `_custom` (`toColumns`).

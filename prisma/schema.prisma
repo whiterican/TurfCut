@@ -1695,7 +1695,7 @@ model ImportedAddress {
   lng            Float?
   /// The source system's own id for the row (Ecanvasser Contact ID, VanID), so a return file can be matched.
   sourceRecordId String?
-  /// Every other column of the row, header to value, at most 16 KB. Names, phone numbers, party, vote history: the most sensitive data in the system. Read only by the importer, the purge and the staff export; never sent to a worker, matching or scoring (src/lib/walkbook-isolation.test.ts).
+  /// Every other column of the row, header to value, at most 16 KB. Names, phone numbers, party, vote history: the most sensitive data in the system. Read only by the importer, the purge, the staff export and (its "__turfcut_parties__" key alone: the parties of everyone at the door, written by the importer) the cut's party filter; never sent to a worker, matching or scoring (src/lib/walkbook-isolation.test.ts).
   sourceData     Json?
 
   stops WalkbookStop[]

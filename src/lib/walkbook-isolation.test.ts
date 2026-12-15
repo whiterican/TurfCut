@@ -113,7 +113,9 @@ describe("imported columns stay where they are meant to", () => {
     const opens = all.filter((f) => !isTest(f.path) && /\bwithVoterData\b/.test(code(f.text))).map((f) => f.path).sort();
     expect(opens).toEqual(["src/lib/stop-console-data.ts", "src/lib/voter-data-guard.ts", "src/lib/walkbooks-data.ts"]);
     const wd = code(get("src/lib/walkbooks-data.ts"));
-    expect(wd.match(/withVoterData\("[^"]+"/g)).toEqual(['withVoterData("importer"', 'withVoterData("staff file list"', 'withVoterData("purge"', 'withVoterData("purge"']);
+    expect(wd.match(/withVoterData\("[^"]+"/g)).toEqual(['withVoterData("importer"', 'withVoterData("party filter"', 'withVoterData("staff file list"', 'withVoterData("purge"', 'withVoterData("purge"']);
+    // The cut reads the parties at each door, and only that (Caden, Dec 15 2026: a cut can keep a party's doors).
+    expect(body(wd, "cutWalkbooks")).toMatch(/withVoterData\("party filter"/);
     expect(body(wd, "importAddresses")).toMatch(/withVoterData\("importer"/);
     expect(body(wd, "purgeImport")).toMatch(/withVoterData\("purge"/);
     expect(body(wd, "refreshImportStatistics")).toMatch(/withVoterData\("purge", refreshStatisticsInScope\)/);
@@ -161,7 +163,13 @@ describe("imported columns stay where they are meant to", () => {
     const wd = get("src/lib/walkbooks-data.ts");
     it("walkbooks-data: the stored columns are written by importAddresses and nowhere else; the record ID likewise", () => {
       // importAddresses is a wrapper that runs importAddressesInScope inside the runtime guard's scope (voter-data-guard).
-      expect(outside(wd, /\b(sourceData|sourceRecordId)\b/, ["importAddressesInScope"])).toEqual([]);
+      expect(outside(wd, /\b(sourceData|sourceRecordId)\b/, ["importAddressesInScope", "cutWalkbooks"])).toEqual([]);
+      // The cut's one read: the importer's list of parties at each door (PARTIES_AT_DOOR), as text, for its party filter.
+      // Never the record ID, and no other key of the row (names, phone numbers, vote history).
+      const cut = body(wd, "cutWalkbooks");
+      expect(cut).not.toMatch(/sourceRecordId/);
+      expect([...cut.matchAll(/sourceData/g)].length).toBe(1);
+      expect(cut).toMatch(/"sourceData"->>\$\{PARTIES_AT_DOOR\} AS "parties"/);
       expect(body(wd, "importAddressesInScope")).toMatch(/sourceData/);
     });
     it("walkbooks-data: the import tables are touched only by import, cut, the file list, the staff walkbook, the purge, and the one SQL fragment that skips repeats", () => {

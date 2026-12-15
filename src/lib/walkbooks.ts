@@ -152,7 +152,7 @@ const NEVER_SQUEEZED = ["accountno", "accountnumber", "acctno", "acctnumber", "b
 const NEVER_EXACT = ["dob", "dl", "ssn", "ss", "sin", "tin", "ein", "pin", "bday", "anumber", "dlno", "dlnum", "expmo", "expyr"];
 export function isNeverStored(header: string): boolean {
   // A file's own column can't pose as what the importer writes (PARTIES_AT_DOOR): Turfcut's names are its own.
-  if (norm(header).startsWith("turfcut")) return true;
+  if (header.trim().toLowerCase().startsWith("__turfcut")) return true;
   const words = header
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
@@ -591,8 +591,8 @@ const PARTY_HEADERS = ["party", "partyaffiliation", "partyname", "partycode", "r
 export function partyColumnIndex(headers: readonly string[], rows: readonly string[][] = []): number | null {
   const found = PARTY_HEADERS.flatMap((alias) => headers.flatMap((h, i) => (norm(h) === alias ? [i] : [])));
   if (!found.length) return null;
-  const filled = (i: number) => rows.reduce((n, r) => n + (readPartyClass(r[i] ?? "") ? 1 : 0), 0);
-  return found.reduce((best, i) => (filled(i) > filled(best) ? i : best), found[0]);
+  const filled = new Map(found.map((i) => [i, rows.reduce((n, r) => n + (readPartyClass(r[i] ?? "") ? 1 : 0), 0)]));
+  return found.reduce((best, i) => (filled.get(i)! > filled.get(best)! ? i : best), found[0]);
 }
 
 const DEMOCRATIC = new Set(["d", "dem", "dems", "democrat", "democratic", "democraticparty", "democratparty"]);
@@ -600,7 +600,7 @@ const REPUBLICAN = new Set(["r", "rep", "repub", "gop", "republican", "republica
 /** Registered with no party, in the words states use. "Independent" is left out: in some states it is a party's name. */
 const UNAFFILIATED = new Set(["u", "un", "una", "unaff", "unaffiliated", "unenrolled", "undeclared", "und", "npa", "npp", "nop", "nonpartisan", "nonparty", "noparty", "nopartyaffiliation", "nopartypreference", "nopreference", "dts", "declinetostate", "declined", "decline", "nonaffiliated", "notaffiliated", "nonp"]);
 /** What a file writes when it doesn't know: no party listed, never "registered with none". */
-const UNKNOWN = new Set(["unk", "unknown", "unknownparty", "blank", "na", "none", "ns", "notstated", "null", "x"]);
+const UNKNOWN = new Set(["unk", "unknown", "unknownparty", "blank", "na", "none", "ns", "notstated", "null"]);
 
 /** One voter's party, read from a file's party column; null when the cell is empty. */
 export function readPartyClass(value: string): PartyClass | null {

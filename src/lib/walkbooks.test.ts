@@ -608,6 +608,8 @@ describe("party registration (Dec 15 2026)", () => {
     const r = readAddressFile(`address,city,state,zip,${PARTIES_AT_DOOR}\n1 Oak St,Denver,CO,80202,democratic\n`);
     expect(r.ok && r.file.rows[0].sourceData).toBeNull();
     expect(r.ok && r.file.dropped).toEqual([PARTIES_AT_DOOR]);
+    const ok = readAddressFile("address,city,state,zip,Turf Cut,TurfCut Notes\n1 Oak St,Denver,CO,80202,A,b\n");
+    expect(ok.ok && ok.file.rows[0].sourceData).toEqual({ "Turf Cut": "A", "TurfCut Notes": "b" });
   });
   it("a row skipped for its record ID adds no party to the door", () => {
     const r = readAddressFile("VANID,address,city,state,zip,party\nA,1 Oak St,Denver,CO,80202,DEM\nA,2 Oak St,Denver,CO,80202,REP\n2B,2 Oak St,Denver,CO,80202,GRN\n");

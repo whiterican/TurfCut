@@ -12,6 +12,7 @@ import {
   SHARED_BASIS,
   validatePreferences,
   toColumns,
+  isListedIssue,
   ISSUES,
   IDENTITY_LABELS,
   IDEOLOGY_SCALES,
@@ -347,5 +348,13 @@ describe("ideology scales and issues in the worker's own words (Dec 15 2026)", (
     expect(new Set(keys).size).toBe(keys.length);
     const asked = JSON.stringify({ IDENTITY_LABELS, IDEOLOGY_SCALES }).toLowerCase();
     for (const trait of ["religion", "denomination", "race", "ethnicity", "gender", "orientation", "christian", "muslim", "jewish"]) expect(asked).not.toContain(trait);
+  });
+});
+
+describe("isListedIssue", () => {
+  it("sends an issue that is already listed back to the list, whatever its case and spacing", () => {
+    expect(isListedIssue("  abortion   ACCESS ")).toBe(true);
+    expect(isListedIssue("Broadband for rural towns")).toBe(false);
+    expect(validatePreferences({ visibilityMode: "PRIVATE", customIssues: [{ text: "Gun rights", position: "oppose" }] }).ok).toBe(false);
   });
 });

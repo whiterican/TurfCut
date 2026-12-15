@@ -8,6 +8,7 @@ import {
   CAMPAIGN_TYPES,
   CUSTOM_ISSUE_MAX,
   customIssueText,
+  isListedIssue,
   IDEOLOGY_SCALES,
   ISSUE_GROUPS,
   MAX_CUSTOM_ISSUES,
@@ -167,9 +168,9 @@ export function PreferencesFlow({ initial, consentText }: { initial: FitPreferen
             Next
           </button>
         )}
-        {key === "identity" && <button type="button" className="btn-ghost" onClick={() => skip({ identityLabels: null, ideologyScales: null })}>Prefer not to answer</button>}
+        {key === "identity" && <button type="button" className="btn-ghost" onClick={() => skip({ identityLabels: null })}>Prefer not to answer</button>}
         {key === "party" && <button type="button" className="btn-ghost" onClick={() => skip({ partyRelationship: null })}>Prefer not to answer</button>}
-        {key === "issues" && <button type="button" className="btn-ghost" onClick={() => skip({ issuePositions: null, customIssues: null })}>Prefer not to answer</button>}
+        {key === "issues" && <button type="button" className="btn-ghost" onClick={() => skip({ issuePositions: null })}>Prefer not to answer</button>}
         {key === "boundaries" && <button type="button" className="btn-ghost" onClick={() => skip({ campaignBoundaries: null })}>No boundaries</button>}
       </div>
     </div>
@@ -295,6 +296,8 @@ function IssuesStep({
   onCustomChange: (c: CustomIssue[]) => void;
 }) {
   const [newIssue, setNewIssue] = useState("");
+  // No pre-selected answer: the worker picks the position before the issue can be added.
+  const [newPosition, setNewPosition] = useState<IssueAnswer["position"] | "">("");
   const update = (k: IssueKey, a: IssueAnswer | null) => {
     const next = { ...(value ?? {}) };
     if (a) next[k] = a;
@@ -305,6 +308,7 @@ function IssuesStep({
     onCustomChange(c ? custom.map((x, j) => (j === i ? c : x)) : custom.filter((_, j) => j !== i));
   const trimmed = newIssue.trim().replace(/\s+/g, " ");
   const duplicate = custom.some((c) => c.text.toLowerCase() === trimmed.toLowerCase());
+  const listed = isListedIssue(trimmed);
   return (
     <div className="space-y-4">
       <p className="text-muted-sm">Answer only the issues you choose. Leave the rest blank.</p>
@@ -325,6 +329,7 @@ function IssuesStep({
         <h3 className="font-medium text-fg">Issues in your own words</h3>
         <p className="text-muted-sm">
           Add up to {MAX_CUSTOM_ISSUES} issues that aren&apos;t listed. They never change which jobs you&apos;re matched with.
+          Describe the issue, not yourself: leave out your religion, race, gender and contact details.
         </p>
         {custom.length > 0 && (
           <ul className="list-card">
@@ -349,13 +354,19 @@ function IssuesStep({
               value={newIssue}
               onChange={(e) => setNewIssue(e.target.value)}
             />
+            <select className={select} aria-label="Your position on it" value={newPosition} onChange={(e) => setNewPosition(e.target.value as IssueAnswer["position"] | "")}>
+              <option value="">Your position…</option>
+              {POSITIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+            </select>
             <button
               type="button"
               className="btn-secondary"
-              disabled={!trimmed || duplicate}
+              disabled={!trimmed || !newPosition || duplicate || listed}
               onClick={() => {
-                onCustomChange([...custom, { text: trimmed, position: "support" }]);
+                if (!newPosition) return;
+                onCustomChange([...custom, { text: trimmed, position: newPosition }]);
                 setNewIssue("");
+                setNewPosition("");
               }}
             >
               Add
@@ -363,7 +374,7 @@ function IssuesStep({
           </div>
         )}
         {duplicate && <p className="text-hint">You&apos;ve already added that one.</p>}
-        {custom.length < MAX_CUSTOM_ISSUES && <p className="text-hint">Added issues start as &quot;Support&quot;; change the position in the list.</p>}
+        {listed && <p className="text-hint">That one is listed above: answer it there.</p>}
       </section>
     </div>
   );
@@ -625,6 +636,7 @@ function Review({
             })}
           </ul>
         ) : empty}
+        {canShare && <p className="text-hint mt-2">A shared one is shown, as you placed yourself, to organizations you work with.</p>}
       </section>
 
       <section className={box}>
@@ -683,7 +695,11 @@ function Review({
             )}
           </ul>
         ) : empty}
-        {canShare && <p className="text-hint mt-2">A shared one is shown, as you wrote it, to organizations you work with.</p>}
+        {canShare && (
+          <p className="text-hint mt-2">
+            A shared one is shown, in your words and with your position, to organizations you work with, whether or not their campaign agrees.
+          </p>
+        )}
       </section>
 
       <section className={box}>

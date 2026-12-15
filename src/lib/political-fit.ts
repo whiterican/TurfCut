@@ -501,8 +501,9 @@ export function validatePreferences(raw: unknown): Validated<FitPreferences> {
         const o = obj(x);
         if (!o || !onlyKeys(o, ["text", "position", "importance", "shared"])) return false;
         // Shown to organizations in the worker's own words, so no hidden or direction-changing characters.
+        // One that is already listed is answered there, where only agreement with a campaign is ever shown.
         const t = text(o.text, CUSTOM_ISSUE_MAX);
-        if (!t || hasHiddenChars(t, true) || !is(values(POSITIONS), o.position) || !sharedFlag(o.shared)) return false;
+        if (!t || hasHiddenChars(t, true) || isListedIssue(t) || !is(values(POSITIONS), o.position) || !sharedFlag(o.shared)) return false;
         if (o.importance !== undefined && !is(IMPORTANCE, o.importance)) return false;
         if (o.position === "private" && o.shared === true) return false;
         const ans: CustomIssue = { text: t, position: o.position as Position };
@@ -511,7 +512,7 @@ export function validatePreferences(raw: unknown): Validated<FitPreferences> {
         return true;
       });
     const kept = ok ? dedupe(out, (c) => c.text.toLowerCase()) : [];
-    if (!ok) errors.customIssues = `Name each issue you add (${CUSTOM_ISSUE_MAX} characters max) and pick a listed position. Private answers can't be shared.`;
+    if (!ok) errors.customIssues = `Name each issue you add (${CUSTOM_ISSUE_MAX} characters max, not one already listed) and pick a listed position. Private answers can't be shared.`;
     else if (kept.length > MAX_CUSTOM_ISSUES) errors.customIssues = `Add at most ${MAX_CUSTOM_ISSUES} issues of your own.`;
     else if (kept.length) customIssues = kept;
   }
@@ -532,6 +533,12 @@ export function validatePreferences(raw: unknown): Validated<FitPreferences> {
       customIssues,
     },
   };
+}
+
+/** Whether words a worker typed name one of the listed issues (then it is answered in the list instead). */
+export function isListedIssue(words: string): boolean {
+  const w = words.trim().replace(/\s+/g, " ").toLowerCase();
+  return ISSUES.some((i) => i.label.toLowerCase() === w);
 }
 
 /** Keeps the last occurrence per key (a later edit wins). */

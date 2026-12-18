@@ -167,7 +167,7 @@ export function RecordableStop({
     if (!saves) return;
     for (const el of rowRef.current?.querySelectorAll<HTMLElement>(".stop-badge, .stop-chip") ?? []) {
       for (const a of el.getAnimations?.() ?? []) {
-        if (a instanceof CSSAnimation) {
+        if (typeof CSSAnimation !== "undefined" && a instanceof CSSAnimation) {
           a.currentTime = 0;
           a.play();
         }

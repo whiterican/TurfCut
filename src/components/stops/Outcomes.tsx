@@ -65,9 +65,10 @@ export function ProgressBar({ progress, label = true }: { progress: Progress; la
         {progress.total > 0 &&
           parts.map((k) => <span key={k} className="progress-part" style={{ width: `${(progress.byKind[k] / progress.total) * 100}%`, background: outcomeLook(k).color }} />)}
       </div>
-      {/* The settled count counts up as doors are saved; the rest of the sentence is as it was. */}
+      {/* The settled count counts up as doors are saved; the rest of the sentence is as it was. Read from the bar's own
+          label above, so a screen reader hears it once and whole. */}
       {label && (
-        <p className="text-xs text-muted">
+        <p aria-hidden className="text-xs text-muted tabular-nums">
           <CountUp value={progress.settled} />
           {text.slice(String(progress.settled).length)}
         </p>

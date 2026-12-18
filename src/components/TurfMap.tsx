@@ -295,7 +295,8 @@ export function TurfMap({
           style: STYLE,
           // MapLibre's own motion (its zoom buttons, double-tap zoom, the glide after a drag) follows the phone's
           // setting by itself, but not "Less motion" in Display settings. Always a boolean: the setting is page-wide
-          // in MapLibre, so a lone `true` would outlive the person switching back.
+          // in MapLibre, so a lone `true` would outlive the person switching back. Read as the map is made: a change
+          // of setting while a map is open reaches the next map.
           reduceMotion: motionReduced(),
           transformStyle: MAP_TRANSFORM,
           ...view,

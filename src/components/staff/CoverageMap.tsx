@@ -3,7 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
-import { glide } from "@/lib/motion";
+import { glide, motionReduced } from "@/lib/motion";
 import { useFieldLive } from "@/components/staff/FieldLive";
 import { AssignThisTurfButton, useTurfPick } from "@/components/staff/TurfPick";
 import { fillOpacity, zoneFill, type ZoneSummary } from "@/lib/field-live";
@@ -66,6 +66,10 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
         m = new gl.Map({
           container: el.current,
           style: MAP_STYLE,
+          // MapLibre's own motion (its zoom buttons, double-tap zoom, the glide after a drag) follows the phone's
+          // setting by itself, but not "Less motion" in Display settings. Always a boolean: the setting is page-wide
+          // in MapLibre, so a lone `true` would outlive the person switching back.
+          reduceMotion: motionReduced(),
           transformStyle: MAP_TRANSFORM,
           ...MAP_TILT,
           center: US_CENTER,

@@ -105,10 +105,28 @@ describe("the motion switch in script", () => {
     expect(glide("move")).toBe(0);
     expect(glide("short")).toBe(0);
   });
-  it("leaves no map camera move with its own length: each animated one reads glide()", () => {
-    for (const f of ["../components/TurfMap.tsx", "../components/staff/CoverageMap.tsx"]) {
-      const text = readFileSync(join(__dirname, f), "utf8");
-      expect(text.match(/duration: [1-9]\d*/g) ?? []).toEqual([]);
+  it("leaves no map camera move with its own length or MapLibre's default: each animated one reads glide()", () => {
+    const src = join(__dirname, "..");
+    const maps = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .map((f) => join(src, f))
+      .filter((f) => /from "maplibre-gl"/.test(readFileSync(f, "utf8")));
+    expect(maps.length).toBeGreaterThan(0);
+    for (const file of maps) {
+      const text = readFileSync(file, "utf8");
+      expect(text.match(/duration: [1-9]\d*/g) ?? [], file).toEqual([]);
+      // Every easeTo / flyTo / fitBounds names its duration (0 or glide()); without one MapLibre animates.
+      for (const m of text.matchAll(/\.(easeTo|flyTo|fitBounds)\(/g)) {
+        let depth = 0;
+        let end = m.index + m[0].length - 1;
+        for (; end < text.length; end++) {
+          if (text[end] === "(") depth++;
+          if (text[end] === ")" && --depth === 0) break;
+        }
+        expect(text.slice(m.index, end), file).toMatch(/duration: (0\b|glide\()/);
+      }
+      // Every map made names reduceMotion, so MapLibre's own motion follows the app's switch too.
+      for (const m of text.matchAll(/new gl\.Map\(\{/g)) expect(text.slice(m.index, m.index + 600), file).toContain("reduceMotion: motionReduced()");
     }
   });
   it("is off on the server", () => {

@@ -7,7 +7,7 @@ import { ChevronDown, ChevronUp, Crosshair, Hand, Maximize, LocateFixed, MapPinO
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
 import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
-import { glide } from "@/lib/motion";
+import { glide, motionReduced } from "@/lib/motion";
 import { cornerProblem, fromTurf, rectangleCorners, sketchStart, toTurf, turfSketch } from "@/lib/turf-sketch";
 import editor from "./TurfEditor.module.css";
 
@@ -293,6 +293,10 @@ export function TurfMap({
         m = new gl.Map({
           container: el.current,
           style: STYLE,
+          // MapLibre's own motion (its zoom buttons, double-tap zoom, the glide after a drag) follows the phone's
+          // setting by itself, but not "Less motion" in Display settings. Always a boolean: the setting is page-wide
+          // in MapLibre, so a lone `true` would outlive the person switching back.
+          reduceMotion: motionReduced(),
           transformStyle: MAP_TRANSFORM,
           ...view,
           center: near ? [near.lng, near.lat] : initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,

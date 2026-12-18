@@ -20,6 +20,8 @@ export function DismissibleNote({
   const [hidden, setHidden] = useState(false);
   const [, start] = useTransition();
   const box = useRef<HTMLElement>(null);
+  /** The fold is playing: a second tap meanwhile does nothing. */
+  const closing = useRef(false);
   if (hidden) return null;
   return (
     <section ref={box} className="card space-y-3" aria-label={title}>
@@ -29,8 +31,13 @@ export function DismissibleNote({
         type="button"
         className="btn-ghost btn-sm"
         onClick={() => {
-          void foldAway(box.current).then(() => setHidden(true));
+          if (closing.current) return;
+          closing.current = true;
+          const folded = foldAway(box.current);
+          void folded.then(() => setHidden(true));
           start(async () => {
+            // Saved once the fold has played: the page's refresh that follows can't cut the note off halfway.
+            await folded;
             try {
               await action();
             } catch {

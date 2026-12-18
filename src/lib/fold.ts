@@ -4,19 +4,27 @@ import { duration } from "@/lib/motion";
  * Folds a box away before it is removed: its height, padding and margins close
  * up and it fades, so what's below slides up instead of jumping (app-wide
  * motion, Dec 18). Leaving is quicker than arriving (--dur-base, --ease-in).
- * Resolves when done, at once under "Less motion" or where the browser can't
- * animate; the caller then removes the box as it always did.
+ * In a flex or grid column the gap after it closes too (a negative bottom
+ * margin as wide as the gap), or the boxes below would still jump by that
+ * much when it goes. Resolves when done, at once under "Less motion" or where
+ * the browser can't animate; the caller then removes the box as it always did.
+ * Focus is left where it is: the box is removed straight after, as before.
  */
 export function foldAway(el: HTMLElement | null): Promise<void> {
   const ms = duration("base");
   if (!el || !ms || typeof el.animate !== "function") return Promise.resolve();
   const easing = getComputedStyle(el).getPropertyValue("--ease-in").trim() || undefined;
+  let gapAfter = 0;
+  if (el.parentElement && el.nextElementSibling) {
+    const parent = getComputedStyle(el.parentElement);
+    if (/flex|grid/.test(parent.display)) gapAfter = parseFloat(parent.rowGap) || 0;
+  }
   el.style.overflow = "hidden";
-  el.inert = true;
+  el.style.pointerEvents = "none";
   const fold = el.animate(
     [
       { height: `${el.offsetHeight}px`, opacity: 1 },
-      { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px" },
+      { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", marginTop: "0px", marginBottom: `${-gapAfter}px`, borderTopWidth: "0px", borderBottomWidth: "0px" },
     ],
     { duration: ms, easing, fill: "forwards" },
   );

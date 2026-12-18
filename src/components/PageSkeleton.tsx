@@ -29,7 +29,7 @@ function Heading() {
 
 function Rows({ n, avatar = false }: { n: number; avatar?: boolean }) {
   return (
-    <ul className="list-card">
+    <ul className="list-card no-rise">
       {Array.from({ length: n }, (_, i) => (
         <li key={i} className="flex items-center justify-between gap-3 px-4 py-3">
           {avatar && <Bar className="size-10 shrink-0 rounded-full" />}

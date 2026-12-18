@@ -33,3 +33,23 @@ export function foldAway(el: HTMLElement | null): Promise<void> {
     () => undefined,
   );
 }
+
+/**
+ * The opposite: a box that has just appeared opens out from nothing to its
+ * own height and fades in, so what's below moves down instead of jumping.
+ * Arriving eases out over --dur-base. Nothing at all under "Less motion".
+ */
+export function unfold(el: HTMLElement | null): void {
+  const ms = duration("base");
+  if (!el || !ms || typeof el.animate !== "function") return;
+  const easing = getComputedStyle(el).getPropertyValue("--ease-out").trim() || undefined;
+  const open = el.animate(
+    [
+      { height: "0px", opacity: 0, overflow: "hidden" },
+      { height: `${el.offsetHeight}px`, opacity: 1, overflow: "hidden" },
+    ],
+    { duration: ms, easing },
+  );
+  // Nothing held once it has opened: the box grows and shrinks with its own content again.
+  open.finished.catch(() => undefined);
+}

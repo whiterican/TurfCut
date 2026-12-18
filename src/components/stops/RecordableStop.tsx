@@ -1,7 +1,8 @@
 "use client";
 
 import { OPEN_PIN_EVENT, WALK_ATTR } from "@/lib/map-events";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { foldAway, unfold } from "@/lib/fold";
 import { Check, ChevronDown, CloudOff, Minus, Plus } from "lucide-react";
 import { newId } from "@/lib/client-id";
 import { stateOf, type OutboxAnswers, type OutboxEntry } from "@/lib/stop-outbox";
@@ -61,12 +62,32 @@ export function RecordableStop({
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [count, setCount] = useState(0);
   const [savedNote, setSavedNote] = useState(false);
+  /** Saved here just now: the row's badge and chip play their small landing (globals.css, "Walkbook doors"). */
+  const [justSaved, setJustSaved] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   /** The panel is being opened by a tap on the stop's pin, not by the row's own button. */
   const viaPin = useRef(false);
   const showRow = () => rowRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   const panelRef = useRef<HTMLFormElement>(null);
+  /** The panel and what follows it (the poll), which open and fold together. */
+  const panelWrap = useRef<HTMLDivElement>(null);
+  /** The panel is folding shut: taps meanwhile neither reopen it nor fold it again. */
+  const folding = useRef(false);
+  // The panel opens out from the row instead of popping in.
+  useLayoutEffect(() => {
+    if (open) unfold(panelWrap.current);
+  }, [open]);
+  /** Folds the panel shut, then closes it; focus goes back to the stop's own button at once. */
+  const shut = () => {
+    if (folding.current) return;
+    folding.current = true;
+    requestAnimationFrame(() => toggleRef.current?.focus());
+    void foldAway(panelWrap.current).then(() => {
+      folding.current = false;
+      setOpen(false);
+    });
+  };
   // Keyboard and screen-reader users: into the panel when it opens, back to the stop when it closes.
   useEffect(() => {
     // The chosen tile if there is one (a reopen keeps the last outcome), else the first.
@@ -91,20 +112,17 @@ export function RecordableStop({
     // A new id for every Save: the phone keeps only a stop's latest unsent door, and the server records an id once.
     onSave({ clientId: newId(), stopId: stop.id, outcome: chosen, answers });
     setSavedNote(true);
+    setJustSaved(true);
     // At a job with a poll the panel stays open after a Done: the poll is next, once the door has been sent.
-    if (!(poll.length > 0 && chosen === "DONE")) {
-      setOpen(false);
-      requestAnimationFrame(() => toggleRef.current?.focus());
-    }
+    if (!(poll.length > 0 && chosen === "DONE")) shut();
   };
 
-  const close = () => {
-    setOpen(false);
-    requestAnimationFrame(() => toggleRef.current?.focus());
-  };
+  const close = shut;
   /** Opens the panel showing what this door holds now (never what an earlier visit to the panel left in it). */
   const openPanel = () => {
+    if (folding.current) return;
     setSavedNote(false);
+    setJustSaved(false);
     setChosen(stop.result.outcome);
     setFlags({ talked_to: stop.result.answers.talked_to === true, left_literature: stop.result.answers.left_literature === true });
     setCount(typeof stop.result.answers.signatures === "number" ? stop.result.answers.signatures : 0);
@@ -137,7 +155,7 @@ export function RecordableStop({
   const panelId = `rec-${stop.id}`;
 
   return (
-    <li ref={rowRef} className="relative">
+    <li ref={rowRef} className="relative" data-saved={justSaved || undefined}>
       <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(stop) }} />
       <span role="status" className="sr-only">{savedNote ? (unsent ? `Stop ${stop.stopNumber} saved on this phone. It will be sent when there is signal.` : `Stop ${stop.stopNumber} saved.`) : ""}</span>
       <div className="flex min-h-16 items-center gap-1 py-2 pl-3 pr-2">
@@ -165,7 +183,7 @@ export function RecordableStop({
         </div>
       )}
       {open && (
-        <>
+        <div ref={panelWrap}>
         <form ref={panelRef} id={panelId} onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && close()} className="space-y-4 border-t border-border bg-surface-2/50 px-3 pb-4 pt-3">
           <fieldset className="space-y-2">
             <legend className="label">What happened at this door?</legend>
@@ -246,7 +264,7 @@ export function RecordableStop({
         {/* A Done carried over from an earlier holder: the poll is asked by whoever reached the door, so they record it Done themselves first (the server refuses otherwise). */}
         {poll.length > 0 && stop.result.outcome === "DONE" && !waiting && fromServer.result.outcome === "DONE" && !stop.pollMine && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This door was recorded as Done by someone else. Save it as Done yourself to ask the poll.</p>}
         {poll.length > 0 && stop.result.outcome !== "DONE" && <p className="border-t border-border px-3 py-2.5 text-sm text-muted">This job has a poll. Save this door as Done to ask it.</p>}
-        </>
+        </div>
       )}
     </li>
   );

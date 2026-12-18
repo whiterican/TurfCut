@@ -62,7 +62,7 @@ export function ProgressBar({ progress, label = true }: { progress: Progress; la
     <div className="space-y-1.5">
       <div role="img" aria-label={text} className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-surface-2">
         {progress.total > 0 &&
-          parts.map((k) => <span key={k} style={{ width: `${(progress.byKind[k] / progress.total) * 100}%`, background: outcomeLook(k).color }} />)}
+          parts.map((k) => <span key={k} className="progress-part" style={{ width: `${(progress.byKind[k] / progress.total) * 100}%`, background: outcomeLook(k).color }} />)}
       </div>
       {label && <p className="text-xs text-muted">{text}</p>}
     </div>

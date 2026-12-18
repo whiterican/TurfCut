@@ -4992,6 +4992,43 @@ html:has(.more-sheet[open])::view-transition {
     animation: none;
   }
 }
+/* ---- Walkbook doors (app-wide motion, Dec 18) --------------------------- */
+/* A door's number badge takes its outcome's colour gradually. Saved just now (RecordableStop marks the row
+   data-saved): the badge lands, a little small to its size, and the outcome chip drops in after it. The progress
+   bar's parts grow from nothing as they first appear and slide to each new share. The Next door button's words rise
+   in for each new door; "Every door ... has an outcome" lands when the book is done. The panel's own opening and
+   folding is script (lib/fold.ts). */
+.stop-badge {
+  transition: background-color var(--dur-slow) var(--ease-out), color var(--dur-slow) var(--ease-out);
+}
+[data-saved] .stop-badge {
+  animation: tc-badge-land var(--dur-slow) var(--spring) both;
+}
+@keyframes tc-badge-land {
+  from { scale: 0.72; }
+}
+[data-saved] .stop-chip {
+  animation: tc-pill-in var(--dur-base) var(--ease-out) var(--dur-fast) both;
+}
+.progress-part {
+  animation: tc-grow var(--dur-fill) var(--ease-out) backwards;
+  transition: width var(--dur-fill) var(--ease-out);
+}
+.next-in {
+  animation: tc-rise-in var(--dur-base) var(--ease-out) both;
+}
+.walk-done-in {
+  animation: tc-land var(--dur-slow) var(--spring) both;
+}
+@keyframes tc-land {
+  from { opacity: 0; scale: 0.96; translate: 0 0.5rem; }
+}
+@media print {
+  .progress-part,
+  .walk-done-in {
+    animation: none;
+  }
+}
 /* ---- Less motion ------------------------------------------------------- */
 /* Two doors, one rule: the phone's setting, or "Less motion" in Display
    settings (<html data-motion="reduce">, applied before first paint). Every

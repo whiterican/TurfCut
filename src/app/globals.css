@@ -5036,6 +5036,9 @@ html:has(.more-sheet[open])::view-transition {
    which keep the same switch on screen. The words change colour as slowly as the tile moves, so neither is ever
    light on light or dark on dark half-way. */
 .segmented-lens {
+  /* Set inline by each switch; these only stand in until it does. */
+  --seg: 0;
+  --segs: 2;
   position: relative;
   isolation: isolate;
 }

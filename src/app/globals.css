@@ -5071,8 +5071,9 @@ html:has(.more-sheet[open])::view-transition {
   }
   details:not(.no-fold)::details-content {
     block-size: 0;
-    overflow-y: clip;
-    /* Room for a focus ring or a shadow at the open content's top and bottom edges, which the clip would cut. */
+    /* Both ways: Chrome keeps the margin below only for a clip on both axes (checked in Chromium, Dec 18). The
+       margin leaves room for a focus ring or a shadow at the open content's edges, which the clip would cut. */
+    overflow: clip;
     overflow-clip-margin: 0.5rem;
     transition: block-size var(--dur-base) var(--ease-out), content-visibility var(--dur-base) var(--ease-out) allow-discrete;
   }

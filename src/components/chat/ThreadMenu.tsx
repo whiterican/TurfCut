@@ -23,7 +23,7 @@ export function ThreadMenu({ label, children }: { label: string; children: React
     };
   }, []);
   return (
-    <details ref={ref} className="relative">
+    <details ref={ref} className="no-fold relative">
       <summary className="icon-btn cursor-pointer list-none" aria-label={label}>
         <More />
       </summary>

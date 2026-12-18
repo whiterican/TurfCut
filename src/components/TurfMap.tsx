@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp, Crosshair, Hand, Maximize, LocateFixed, MapPinO
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
 import { areaCell, type TurfPolygon } from "@/lib/field-day";
 import { addHouses, type HouseMap, fitPadding, foldCredit, layerSlots, loadMapGl, onMapReady, MAP_TRANSFORM, MAP_FLAT as FLAT, MAP_STYLE as STYLE, MAP_TILT as TILT, US_CENTER } from "@/lib/map-gl";
+import { glide, motionReduced } from "@/lib/motion";
 import { cornerProblem, fromTurf, rectangleCorners, sketchStart, toTurf, turfSketch } from "@/lib/turf-sketch";
 import editor from "./TurfEditor.module.css";
 
@@ -253,7 +254,7 @@ export function TurfMap({
     followed.current = key;
     const m = map.current;
     if (!m) return;
-    if (focusLat !== null && focusLng !== null) m.easeTo({ center: [focusLng, focusLat], zoom: Math.max(m.getZoom(), Z.focus - 1), duration: 700 });
+    if (focusLat !== null && focusLng !== null) m.easeTo({ center: [focusLng, focusLat], zoom: Math.max(m.getZoom(), Z.focus - 1), duration: glide("move") });
     // The last door was recorded: back out to every door.
     else showAllRef.current();
   }, [focusLat, focusLng]);
@@ -292,6 +293,11 @@ export function TurfMap({
         m = new gl.Map({
           container: el.current,
           style: STYLE,
+          // MapLibre's own motion (its zoom buttons, double-tap zoom, the glide after a drag) follows the phone's
+          // setting by itself, but not "Less motion" in Display settings. Always a boolean: the setting is page-wide
+          // in MapLibre, so a lone `true` would outlive the person switching back. Read as the map is made: a change
+          // of setting while a map is open reaches the next map.
+          reduceMotion: motionReduced(),
           transformStyle: MAP_TRANSFORM,
           ...view,
           center: near ? [near.lng, near.lat] : initial.length === 1 ? initial[0] : centerRef.current ? [centerRef.current.lng, centerRef.current.lat] : US_CENTER,
@@ -457,7 +463,7 @@ export function TurfMap({
     if (watch.current !== null) navigator.geolocation?.clearWatch(watch.current);
     watch.current = null;
   };
-  const goToMe = () => map.current?.easeTo({ center: here.current!, zoom: Math.max(map.current.getZoom(), 16), duration: 700 });
+  const goToMe = () => map.current?.easeTo({ center: here.current!, zoom: Math.max(map.current.getZoom(), 16), duration: glide("move") });
   function startWatching() {
     if (watch.current !== null || !navigator.geolocation) return;
     watch.current = navigator.geolocation.watchPosition(
@@ -503,7 +509,7 @@ export function TurfMap({
   // Tilted or flat, by the button on the map.
   const tiltTo = (on: boolean) => {
     setTilted(on);
-    map.current?.easeTo({ ...(on ? TILT : FLAT), duration: 500 });
+    map.current?.easeTo({ ...(on ? TILT : FLAT), duration: glide("short") });
   };
 
   // "All": every pin in the picture, from wherever the map is looking.
@@ -513,7 +519,7 @@ export function TurfMap({
     const lngs = pins.map((p) => p.lng);
     const lats = pins.map((p) => p.lat);
     const on = m.getPitch() > 0;
-    m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: fitPadding(el.current, on, 32), maxZoom: Z.fit, pitch: m.getPitch(), bearing: m.getBearing(), duration: 700 });
+    m.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: fitPadding(el.current, on, 32), maxZoom: Z.fit, pitch: m.getPitch(), bearing: m.getBearing(), duration: glide("move") });
   };
 
   useEffect(() => {

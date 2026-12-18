@@ -39,7 +39,7 @@ export function OpenShiftList({ items, availability }: { items: OpenShiftItem[];
   }));
   const sorted = sortForWorker(withFit);
   return (
-    <ul className="space-y-3">
+    <ul className="rise-list space-y-3">
       {sorted.map((s) => {
         const left = seatsLeft({ ...s.facts, startsAt: s.startsAt, endsAt: s.endsAt });
         const b = slotStateLabel(s.state, left);

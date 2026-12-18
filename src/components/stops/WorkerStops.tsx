@@ -111,7 +111,7 @@ export function WorkerStops({ userId, stops, jobType, poll, holding, map }: { ma
         <ProgressBar progress={progress} />
         {(!next || next.why === "notHome") && stops.length > 0 && (
           // Nothing left that has to be knocked: said once, in words, above any offer to try a door again.
-          <p role="status" className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
+          <p role="status" className="walk-done-in flex items-center gap-2 rounded-[var(--radius-inner)] border border-border bg-surface px-3 py-2 text-sm font-semibold text-fg">
             <Check aria-hidden className="size-4 shrink-0" />
             Every door in this walkbook has an outcome.{notHome > 0 && ` Nobody was home at ${notHome} ${notHome === 1 ? "door" : "doors"}.`}
           </p>
@@ -126,7 +126,8 @@ export function WorkerStops({ userId, stops, jobType, poll, holding, map }: { ma
               if (next.again) setLastOffered(next.stop.id);
             }}
           >
-            <span className="min-w-0 [overflow-wrap:anywhere]">
+            {/* Keyed by the door, so the words rise in afresh each time the next door changes. */}
+            <span key={next.stop.id} className="next-in min-w-0 [overflow-wrap:anywhere]">
               <span className="block text-xs tabular-nums">
                 {next.why === "back" ? "Come back to" : next.why === "notHome" ? "Try again" : "Next door"} · Stop {next.stop.stopNumber}
               </span>

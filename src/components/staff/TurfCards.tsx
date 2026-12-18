@@ -19,7 +19,7 @@ export function TurfCards({ cards, now }: { cards: TurfCard[]; now: Date }) {
     );
   }
   return (
-    <ul className="space-y-3">
+    <ul className="rise-list space-y-3">
       {cards.map((c) => (
         <li key={c.id} className="turf-card">
           <div className="min-w-0">

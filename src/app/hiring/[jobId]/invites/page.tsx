@@ -49,7 +49,7 @@ export default async function InvitesPage({ params }: { params: Promise<{ jobId:
           <p className="empty-state-body">Invitations you send for this job appear here.</p>
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="rise-list space-y-3">
           {invites.map((i) => {
             const f = facts.get(i.id) ?? { events: [], inReview: false, offerExpiresAt: null };
             return (

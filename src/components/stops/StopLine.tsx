@@ -36,7 +36,7 @@ export function StopFace({ stop, extra, waiting = false }: { stop: StopView; ext
   const words = answerWords(stop.result);
   return (
     <>
-      <span className="grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums" style={{ background: stopColor(stop), color: stopInk(stop) }} aria-hidden>
+      <span className="stop-badge grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums" style={{ background: stopColor(stop), color: stopInk(stop) }} aria-hidden>
         {stop.stopNumber}
       </span>
       <span className="min-w-0 flex-1 space-y-1">
@@ -44,7 +44,7 @@ export function StopFace({ stop, extra, waiting = false }: { stop: StopView; ext
         <span className="block truncate font-semibold text-fg">{streetOf(stop)}</span>
         <span className="block truncate text-sm text-muted">{placeOf(stop)}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <OutcomeChip kind={stop.result.outcome} />
+          <OutcomeChip kind={stop.result.outcome} className="stop-chip" />
           {/* Kept on the phone, not yet with the server: said in words, not by colour. */}
           {waiting && <span className="rounded-full border border-dashed border-border px-2 py-0.5 text-xs font-semibold text-fg">Waiting to send</span>}
           {(words.length > 0 || extra) && <span className="text-xs text-muted">{[...words, extra].filter(Boolean).join(" · ")}</span>}

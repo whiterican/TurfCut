@@ -305,7 +305,7 @@ export function WalkbookCut({ jobId, imports, areaFile = null }: { jobId: string
             </p>
           )}
           {chosen?.hasPoints && (
-            <div role="group" aria-label="Cut from" className="segmented">
+            <div role="group" aria-label="Cut from" className="segmented segmented-lens" style={{ "--seg": inArea ? 0 : 1, "--segs": 2 } as React.CSSProperties}>
               <button type="button" aria-pressed={inArea} aria-busy={loadingMap && !inArea} disabled={loadingMap} onClick={() => !inArea && setArea(chosen.id)}>
                 <Pentagon aria-hidden className="size-4" /> An area
               </button>
@@ -462,7 +462,7 @@ function CutPanel(p: {
 
       <div className="space-y-2 border-t border-border pt-3">
         <p className="cut-size-label label">Walkbook size</p>
-        <div role="group" aria-label="Size walkbooks by" className="segmented">
+        <div role="group" aria-label="Size walkbooks by" className="segmented segmented-lens" style={{ "--seg": p.by === "doors" ? 0 : 1, "--segs": 2 } as React.CSSProperties}>
           <button type="button" aria-pressed={p.by === "doors"} onClick={() => p.setBy("doors")}>Doors each</button>
           <button type="button" aria-pressed={p.by === "books"} onClick={() => p.setBy("books")}>Walkbooks</button>
         </div>

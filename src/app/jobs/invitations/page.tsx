@@ -50,7 +50,7 @@ export default async function InvitationsPage() {
           <p className="empty-state-body">When an organization invites you, it shows here.</p>
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="rise-list space-y-3">
           {open.map((i) => {
             const fields = { jobId: i.job.id, engagementId: i.id };
             return (

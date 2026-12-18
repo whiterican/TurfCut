@@ -467,6 +467,8 @@ html {
   --dur-tab: 160ms; /* a change of tab: the new page's rise and the tab lens, the whole change (Caden, Nov 15) */
   --dur-tab-out: 90ms; /* the old page fading as a tab changes */
   --dur-tab-in: 140ms; /* the new page fading in as a tab changes */
+  --dur-fill: 450ms; /* a progress bar filling to its new share (the political fit cards' fill) */
+  --dur-stagger: 35ms; /* the step between list cards rising in, one after another */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
@@ -4955,6 +4957,141 @@ html:has(.more-sheet[open])::view-transition {
 ::view-transition-new(.job-share) {
   animation: var(--dur-base) var(--ease-out) both tc-fade-in;
 }
+/* ---- Lists rise in (app-wide motion, Caden's pick on Dec 18) ----------- */
+/* A list's rows or cards rise into place one after another as they first appear: on a page's arrival, after its
+   loading skeleton, or when a filter brings new ones. Rows already on screen never replay it (a refresh keeps them).
+   Only the first six wait their turn, so a short list is all there in under half a second, and from the thirteenth
+   on rows only fade, with the sixth: a walkbook of hundreds of doors doesn't set them all sliding at once on a
+   field phone, and no row shows before those above it.
+   `translate`, not `transform`, so a pressed card's tilt is left alone; `backwards`, so nothing is held once it
+   lands. Opt a list in with .rise-list; cards in a .list-card and the job grid rise already. Not the loading
+   skeleton's rows (.no-rise: a placeholder shows at once), and not the inbox or notifications (.thread-list): they
+   re-sort on a refresh, and a row React moves would replay its rise. */
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li {
+  animation: tc-rise-in var(--dur-base) var(--ease-out) backwards;
+}
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li:nth-child(2) { animation-delay: var(--dur-stagger); }
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li:nth-child(3) { animation-delay: calc(var(--dur-stagger) * 2); }
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li:nth-child(4) { animation-delay: calc(var(--dur-stagger) * 3); }
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li:nth-child(5) { animation-delay: calc(var(--dur-stagger) * 4); }
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li:nth-child(n + 6) { animation-delay: calc(var(--dur-stagger) * 5); }
+:is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li:nth-child(n + 13) { animation-name: tc-fade-in; }
+@keyframes tc-rise-in {
+  from { opacity: 0; translate: 0 0.5rem; }
+}
+/* A notice arriving (components/UrlNotice.tsx): it drops a little and settles where it stays. */
+.notice-in {
+  animation: tc-drop-in var(--dur-base) var(--ease-out) both;
+}
+@keyframes tc-drop-in {
+  from { opacity: 0; translate: 0 -0.5rem; }
+}
+@media print {
+  :is(.list-card, .job-grid, .rise-list):not(.no-rise, .thread-list) > li,
+  .notice-in {
+    animation: none;
+  }
+}
+/* ---- Walkbook doors (app-wide motion, Dec 18) --------------------------- */
+/* A door's number badge takes its outcome's colour gradually. Saved just now (RecordableStop marks the row
+   data-saved): the badge lands, a little small to its size, and the outcome chip drops in after it. The progress
+   bar's parts grow from nothing as they first appear and slide to each new share. The Next door button's words rise
+   in for each new door; "Every door ... has an outcome" lands when the book is done. The panel's own opening and
+   folding is script (lib/fold.ts). */
+.stop-badge {
+  transition: background-color var(--dur-slow) var(--ease-out), color var(--dur-slow) var(--ease-out);
+}
+[data-saved] .stop-badge {
+  animation: tc-badge-land var(--dur-slow) var(--spring) both;
+}
+@keyframes tc-badge-land {
+  from { scale: 0.72; }
+}
+[data-saved] .stop-chip {
+  animation: tc-pill-in var(--dur-base) var(--ease-out) var(--dur-fast) both;
+}
+.progress-part {
+  animation: tc-grow var(--dur-fill) var(--ease-out) backwards;
+  transition: width var(--dur-fill) var(--ease-out);
+}
+.next-in {
+  animation: tc-rise-in var(--dur-base) var(--ease-out) both;
+}
+.walk-done-in {
+  animation: tc-land var(--dur-slow) var(--spring) both;
+}
+@keyframes tc-land {
+  from { opacity: 0; scale: 0.96; translate: 0 0.5rem; }
+}
+@media print {
+  .progress-part,
+  .walk-done-in {
+    animation: none;
+  }
+}
+/* ---- Switches and folding sections (app-wide motion, Dec 18) ------------ */
+/* A segmented switch that stays on its page while its choice changes (.segmented-lens, with --seg the chosen one's
+   place from 0 and --segs how many, all equal in width): one tile slides under the segments instead of each lighting
+   up. Buttons (the walkbook cut) and links that only change the address's query (SegmentedLinks: Upcoming / Past),
+   which keep the same switch on screen. The words change colour as slowly as the tile moves, so neither is ever
+   light on light or dark on dark half-way. */
+.segmented-lens {
+  /* Set inline by each switch; these only stand in until it does. */
+  --seg: 0;
+  --segs: 2;
+  position: relative;
+  isolation: isolate;
+}
+.segmented-lens::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0.25rem;
+  inset-inline-start: 0.25rem;
+  width: calc((100% - 0.5rem - (var(--segs) - 1) * 0.25rem) / var(--segs));
+  translate: calc(var(--seg) * (100% + 0.25rem)) 0;
+  border-radius: var(--radius-xs);
+  background: var(--tab-active-bg);
+  transition: translate var(--dur-slow) var(--ease-out);
+}
+.segmented-lens > :is(a, button) {
+  transition-duration: var(--dur-slow);
+  transition-timing-function: var(--ease-out);
+}
+.segmented-lens > :is(a[aria-current], button[aria-pressed="true"]) {
+  background: transparent;
+}
+/* A <details> section opens by height where the browser can animate to its content's own height (Chrome, Edge),
+   and its content rises in everywhere (Safari too). Closing folds back where the height can animate. Where it can't,
+   nothing about the box changes. Not a menu that drops over the page (.no-fold), which would be cut to the fold's
+   box. */
+@supports (interpolate-size: allow-keywords) {
+  details:not(.no-fold) {
+    interpolate-size: allow-keywords;
+  }
+  details:not(.no-fold)::details-content {
+    block-size: 0;
+    /* Both ways: Chrome keeps the margin below only for a clip on both axes (checked in Chromium, Dec 18). The
+       margin leaves room for a focus ring or a shadow at the open content's edges, which the clip would cut. */
+    overflow: clip;
+    overflow-clip-margin: 0.5rem;
+    transition: block-size var(--dur-base) var(--ease-out), content-visibility var(--dur-base) var(--ease-out) allow-discrete;
+  }
+  details:not(.no-fold)[open]::details-content {
+    block-size: auto;
+  }
+}
+details:not(.no-fold)[open] > :not(summary) {
+  animation: tc-rise-in var(--dur-base) var(--ease-out) backwards;
+}
+@media print {
+  details:not(.no-fold)::details-content {
+    block-size: auto;
+  }
+  details:not(.no-fold)[open] > :not(summary) {
+    animation: none;
+  }
+}
 /* ---- Less motion ------------------------------------------------------- */
 /* Two doors, one rule: the phone's setting, or "Less motion" in Display
    settings (<html data-motion="reduce">, applied before first paint). Every
@@ -4971,6 +5108,8 @@ html:has(.more-sheet[open])::view-transition {
     --dur-tab: 0ms;
     --dur-tab-out: 0ms;
     --dur-tab-in: 0ms;
+    --dur-fill: 0ms;
+    --dur-stagger: 0ms;
   }
   *,
   ::before,
@@ -4999,6 +5138,8 @@ html:has(.more-sheet[open])::view-transition {
   --dur-tab: 0ms;
   --dur-tab-out: 0ms;
   --dur-tab-in: 0ms;
+  --dur-fill: 0ms;
+  --dur-stagger: 0ms;
 }
 :root[data-motion="reduce"],
 :root[data-motion="reduce"] *,

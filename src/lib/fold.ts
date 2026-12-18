@@ -8,7 +8,8 @@ import { duration } from "@/lib/motion";
  * margin as wide as the gap), or the boxes below would still jump by that
  * much when it goes. Resolves when done, at once under "Less motion" or where
  * the browser can't animate; the caller then removes the box as it always did.
- * Focus is left where it is: the box is removed straight after, as before.
+ * It is inert while it folds: focus inside it falls to the page, as it would
+ * when the box is removed, so a caller that has somewhere better puts it there.
  */
 export function foldAway(el: HTMLElement | null): Promise<void> {
   const ms = duration("base");
@@ -20,7 +21,9 @@ export function foldAway(el: HTMLElement | null): Promise<void> {
     if (/flex|grid/.test(parent.display)) gapAfter = parseFloat(parent.rowGap) || 0;
   }
   el.style.overflow = "hidden";
+  // Neither a tap nor the keyboard reaches a box on its way out.
   el.style.pointerEvents = "none";
+  el.inert = true;
   const fold = el.animate(
     [
       { height: `${el.offsetHeight}px`, opacity: 1 },
@@ -38,10 +41,12 @@ export function foldAway(el: HTMLElement | null): Promise<void> {
  * The opposite: a box that has just appeared opens out from nothing to its
  * own height and fades in, so what's below moves down instead of jumping.
  * Arriving eases out over --dur-base. Nothing at all under "Less motion".
+ * Resolves once it has opened (at once when nothing moves), for a caller that
+ * must measure the box at its full height, such as to scroll it into view.
  */
-export function unfold(el: HTMLElement | null): void {
+export function unfold(el: HTMLElement | null): Promise<void> {
   const ms = duration("base");
-  if (!el || !ms || typeof el.animate !== "function") return;
+  if (!el || !ms || typeof el.animate !== "function") return Promise.resolve();
   const easing = getComputedStyle(el).getPropertyValue("--ease-out").trim() || undefined;
   const open = el.animate(
     [
@@ -51,5 +56,8 @@ export function unfold(el: HTMLElement | null): void {
     { duration: ms, easing },
   );
   // Nothing held once it has opened: the box grows and shrinks with its own content again.
-  open.finished.catch(() => undefined);
+  return open.finished.then(
+    () => undefined,
+    () => undefined,
+  );
 }

@@ -64,6 +64,10 @@ export function RecordableStop({
   const [savedNote, setSavedNote] = useState(false);
   /** Saved here just now: the row's badge and chip play their small landing (globals.css, "Walkbook doors"). */
   const [justSaved, setJustSaved] = useState(false);
+  /** Counts saves, so a second save in a panel kept open (a poll job) lands again: the stop's face is keyed by it. */
+  const [saves, setSaves] = useState(0);
+  /** The panel is folding shut: it is told as closed already (aria-expanded, the chevron). */
+  const [closing, setClosing] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   /** The panel is being opened by a tap on the stop's pin, not by the row's own button. */
@@ -72,19 +76,25 @@ export function RecordableStop({
   const panelRef = useRef<HTMLFormElement>(null);
   /** The panel and what follows it (the poll), which open and fold together. */
   const panelWrap = useRef<HTMLDivElement>(null);
-  /** The panel is folding shut: taps meanwhile neither reopen it nor fold it again. */
+  /** The panel is folding shut: a tap on the row meanwhile neither reopens it nor folds it again. */
   const folding = useRef(false);
+  /** A pin (or Next door) asked for this door while its panel was folding: it opens again once the fold is done. */
+  const reopen = useRef(false);
+  /** The panel's opening: done once it stands at its full height. */
+  const opened = useRef<Promise<void>>(Promise.resolve());
   // The panel opens out from the row instead of popping in.
   useLayoutEffect(() => {
-    if (open) unfold(panelWrap.current);
+    if (open) opened.current = unfold(panelWrap.current);
   }, [open]);
   /** Folds the panel shut, then closes it; focus goes back to the stop's own button at once. */
   const shut = () => {
     if (folding.current) return;
     folding.current = true;
+    setClosing(true);
     requestAnimationFrame(() => toggleRef.current?.focus());
     void foldAway(panelWrap.current).then(() => {
       folding.current = false;
+      setClosing(false);
       setOpen(false);
     });
   };
@@ -95,8 +105,9 @@ export function RecordableStop({
     const pinned = viaPin.current;
     viaPin.current = false;
     (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: pinned });
-    // Opened from the map: the row and its panel, now that the panel is there, brought to the middle of the screen.
-    if (pinned) showRow();
+    // Opened from the map: the row and its panel brought to the middle of the screen, once the panel has opened to
+    // its full height (measured any sooner, only the row would be centred and the panel would open below the screen).
+    if (pinned) void opened.current.then(showRow);
   }, [open]);
 
   const fields: FieldSpec[] = chosen ? fieldsFor(jobType, chosen) : [];
@@ -113,6 +124,7 @@ export function RecordableStop({
     onSave({ clientId: newId(), stopId: stop.id, outcome: chosen, answers });
     setSavedNote(true);
     setJustSaved(true);
+    setSaves((n) => n + 1);
     // At a job with a poll the panel stays open after a Done: the poll is next, once the door has been sent.
     if (!(poll.length > 0 && chosen === "DONE")) shut();
   };
@@ -134,6 +146,11 @@ export function RecordableStop({
   const fromPin = useRef<() => void>(() => {});
   useEffect(() => {
     fromPin.current = () => {
+      if (folding.current) {
+        // Folding shut: let it finish, then open it afresh (the effect below), rather than focus a panel on its way out.
+        reopen.current = true;
+        return;
+      }
       if (open) {
         // Already open: the same place a fresh open lands, so a keyboard or screen reader follows the jump.
         (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: true });
@@ -143,6 +160,13 @@ export function RecordableStop({
       openPanel();
     };
   });
+  // The reopen a pin asked for during a fold, now that the panel has closed.
+  useEffect(() => {
+    if (!open && reopen.current) {
+      reopen.current = false;
+      fromPin.current();
+    }
+  }, [open]);
   useEffect(() => {
     const onPin = (e: Event) => {
       // While the map fills the screen its own card shows the tapped door; this row, behind it, stays as it is.
@@ -159,9 +183,9 @@ export function RecordableStop({
       <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: stopColor(stop) }} />
       <span role="status" className="sr-only">{savedNote ? (unsent ? `Stop ${stop.stopNumber} saved on this phone. It will be sent when there is signal.` : `Stop ${stop.stopNumber} saved.`) : ""}</span>
       <div className="flex min-h-16 items-center gap-1 py-2 pl-3 pr-2">
-        <button ref={toggleRef} type="button" onClick={toggle} aria-expanded={open} aria-controls={panelId} className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-inner)] py-0.5 text-left focus-visible:outline-2">
-          <StopFace stop={stop} waiting={unsent} extra={poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine ? `Poll ${poll.filter((q) => (stop.pollLocked ?? []).includes(q.id) || (stop.poll ?? []).some((a) => a.questionId === q.id)).length} of ${poll.length}` : null} />
-          <ChevronDown aria-hidden className={`size-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+        <button ref={toggleRef} type="button" onClick={toggle} aria-expanded={open && !closing} aria-controls={panelId} className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-inner)] py-0.5 text-left focus-visible:outline-2">
+          <StopFace key={saves} stop={stop} waiting={unsent} extra={poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine ? `Poll ${poll.filter((q) => (stop.pollLocked ?? []).includes(q.id) || (stop.poll ?? []).some((a) => a.questionId === q.id)).length} of ${poll.length}` : null} />
+          <ChevronDown aria-hidden className={`size-5 shrink-0 text-muted transition-transform ${open && !closing ? "rotate-180" : ""}`} />
         </button>
         <DirectionsLink stop={stop} />
       </div>

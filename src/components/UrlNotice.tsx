@@ -21,5 +21,6 @@ export function UrlNotice({ param, message }: { param: string; message: string }
     }
     return () => window.clearTimeout(t);
   }, [param, message]);
-  return <p role="status" className="text-success-msg">{text}</p>;
+  // The words drop in as they arrive; the empty region before them has nothing to move.
+  return <p role="status" className={`text-success-msg${text ? " notice-in" : ""}`}>{text}</p>;
 }

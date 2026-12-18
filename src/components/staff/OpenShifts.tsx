@@ -15,7 +15,7 @@ type Slot = Awaited<ReturnType<typeof loadJobSlots>>[number];
 export function OpenShifts({ slots, hired, now }: { slots: Slot[]; hired: Array<{ engagementId: string; name: string }>; now: Date }) {
   if (!slots.length) return <p className="text-muted-sm">No open shifts yet. Post one below and hired workers can take a seat.</p>;
   return (
-    <ul className="space-y-3">
+    <ul className="rise-list space-y-3">
       {slots.map((s) => {
         const b = slotStateLabel(s.state, seatsLeft(s.facts));
         const holding = new Set(s.shifts.map((x) => x.engagementId));

@@ -29,6 +29,10 @@ export const DURATION = {
   "tab-out": 90,
   /** The new page fading in as a tab changes. */
   "tab-in": 140,
+  /** A progress bar filling to its new share. */
+  fill: 450,
+  /** The step between list cards rising in, one after another. */
+  stagger: 35,
 } as const;
 
 /**
@@ -68,6 +72,20 @@ export function motionReduced(): boolean {
 
 /** A duration for script-driven motion: the token, or nothing when motion is reduced. */
 export const duration = (kind: keyof typeof DURATION): number => (motionReduced() ? 0 : DURATION[kind]);
+
+/**
+ * How long a map's camera glides (MapLibre's own easing): longer than any page
+ * token, because a map covers distance. MapLibre already jumps when the phone
+ * asks for less motion, but it knows nothing of "Less motion" in Display
+ * settings, so every animated camera move reads its length from here.
+ */
+export const MAP_GLIDE = {
+  /** Going somewhere: to a door, to "me", framing every door. */
+  move: 700,
+  /** Tilting the map, or framing again where it already is (MapLibre's own default). */
+  short: 500,
+} as const;
+export const glide = (kind: keyof typeof MAP_GLIDE): number => (motionReduced() ? 0 : MAP_GLIDE[kind]);
 
 /**
  * The inline script's part for motion (runs before first paint with the

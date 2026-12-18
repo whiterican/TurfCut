@@ -467,6 +467,8 @@ html {
   --dur-tab: 160ms; /* a change of tab: the new page's rise and the tab lens, the whole change (Caden, Nov 15) */
   --dur-tab-out: 90ms; /* the old page fading as a tab changes */
   --dur-tab-in: 140ms; /* the new page fading in as a tab changes */
+  --dur-fill: 450ms; /* a progress bar filling to its new share (the political fit cards' fill) */
+  --dur-stagger: 35ms; /* the step between list cards rising in, one after another */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
@@ -4971,6 +4973,8 @@ html:has(.more-sheet[open])::view-transition {
     --dur-tab: 0ms;
     --dur-tab-out: 0ms;
     --dur-tab-in: 0ms;
+    --dur-fill: 0ms;
+    --dur-stagger: 0ms;
   }
   *,
   ::before,
@@ -4999,6 +5003,8 @@ html:has(.more-sheet[open])::view-transition {
   --dur-tab: 0ms;
   --dur-tab-out: 0ms;
   --dur-tab-in: 0ms;
+  --dur-fill: 0ms;
+  --dur-stagger: 0ms;
 }
 :root[data-motion="reduce"],
 :root[data-motion="reduce"] *,

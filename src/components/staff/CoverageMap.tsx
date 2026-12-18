@@ -3,6 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, LngLatBoundsLike, Map as GlMap, Popup } from "maplibre-gl";
+import { glide } from "@/lib/motion";
 import { useFieldLive } from "@/components/staff/FieldLive";
 import { AssignThisTurfButton, useTurfPick } from "@/components/staff/TurfPick";
 import { fillOpacity, zoneFill, type ZoneSummary } from "@/lib/field-live";
@@ -181,7 +182,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
     // the map themselves (the view is theirs to keep), and never when the new zone is already in view.
     if (framed.current && !moved.current && corners(added).some((c) => !onScreen(c))) {
       const all = corners(zones);
-      if (all.length) m.fitBounds(box(all), { padding: fitPadding(el.current, m.getPitch() > 0, 24), maxZoom: MAX_ZOOM, pitch: m.getPitch(), bearing: m.getBearing() });
+      if (all.length) m.fitBounds(box(all), { padding: fitPadding(el.current, m.getPitch() > 0, 24), maxZoom: MAX_ZOOM, pitch: m.getPitch(), bearing: m.getBearing(), duration: glide("short") });
     }
     framed.current = true;
   }, [zones, ready, shownChoice]);
@@ -189,7 +190,7 @@ export function CoverageMap({ initial, className = "h-72", names = {} }: { initi
   // Tilted or flat, by the button on the map. Not a move that makes the view the reader's own: the frame still follows new zones.
   const tiltTo = (on: boolean) => {
     setTilted(on);
-    map.current?.easeTo({ ...(on ? MAP_TILT : MAP_FLAT), duration: 500 });
+    map.current?.easeTo({ ...(on ? MAP_TILT : MAP_FLAT), duration: glide("short") });
   };
 
   const onGround = zones.reduce((n, z) => n + z.onGround, 0);

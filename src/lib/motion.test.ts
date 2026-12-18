@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DURATION, MOTION_INIT_FRAGMENT, MOTION_KEY, duration, motionReduced, springCurve } from "@/lib/motion";
+import { DURATION, MAP_GLIDE, MOTION_INIT_FRAGMENT, MOTION_KEY, duration, glide, motionReduced, springCurve } from "@/lib/motion";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 /**
@@ -97,6 +97,19 @@ describe("the motion switch in script", () => {
     expect(duration("base")).toBe(0);
     stub(null, true);
     expect(motionReduced()).toBe(true);
+  });
+  it("stops a map's camera glide under the app's Less motion, which MapLibre cannot see", () => {
+    stub(null, false);
+    expect(glide("move")).toBe(MAP_GLIDE.move);
+    stub("reduce", false);
+    expect(glide("move")).toBe(0);
+    expect(glide("short")).toBe(0);
+  });
+  it("leaves no map camera move with its own length: each animated one reads glide()", () => {
+    for (const f of ["../components/TurfMap.tsx", "../components/staff/CoverageMap.tsx"]) {
+      const text = readFileSync(join(__dirname, f), "utf8");
+      expect(text.match(/duration: [1-9]\d*/g) ?? []).toEqual([]);
+    }
   });
   it("is off on the server", () => {
     vi.stubGlobal("document", undefined);

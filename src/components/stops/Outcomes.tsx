@@ -1,4 +1,5 @@
 import { Ban, Check, DoorClosed, RotateCcw, Truck, X, type LucideIcon } from "lucide-react";
+import { CountUp } from "@/components/Moments";
 import { OUTCOMES, outcomeLook, progressWords, UNVISITED_COLOR, type OutcomeKind, type Progress } from "@/lib/stop-outcomes";
 
 const GLYPH: Record<string, LucideIcon> = { check: Check, rotate: RotateCcw, door: DoorClosed, ban: Ban, x: X, truck: Truck };
@@ -64,7 +65,13 @@ export function ProgressBar({ progress, label = true }: { progress: Progress; la
         {progress.total > 0 &&
           parts.map((k) => <span key={k} className="progress-part" style={{ width: `${(progress.byKind[k] / progress.total) * 100}%`, background: outcomeLook(k).color }} />)}
       </div>
-      {label && <p className="text-xs text-muted">{text}</p>}
+      {/* The settled count counts up as doors are saved; the rest of the sentence is as it was. */}
+      {label && (
+        <p className="text-xs text-muted">
+          <CountUp value={progress.settled} />
+          {text.slice(String(progress.settled).length)}
+        </p>
+      )}
     </div>
   );
 }

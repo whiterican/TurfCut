@@ -5029,6 +5029,67 @@ html:has(.more-sheet[open])::view-transition {
     animation: none;
   }
 }
+/* ---- Switches and folding sections (app-wide motion, Dec 18) ------------ */
+/* A segmented switch of links (Find work / My schedule, and the like): the current segment glides to the new one as
+   the page changes, as the dock's capsule does (only links: a page never shows two of them at once, and a name may
+   be on one element only). */
+.segmented > a[aria-current] {
+  view-transition-name: segment-current;
+}
+::view-transition-group(segment-current) {
+  animation-duration: var(--dur-tab);
+  animation-timing-function: var(--ease-out);
+  z-index: 101;
+}
+/* A segmented switch of buttons that stays on its page (.segmented-lens, with --seg the chosen one's place from 0
+   and --segs how many, all equal in width): one tile slides under the buttons instead of each lighting up. */
+.segmented-lens {
+  position: relative;
+  isolation: isolate;
+}
+.segmented-lens::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0.25rem;
+  inset-inline-start: 0.25rem;
+  width: calc((100% - 0.5rem - (var(--segs) - 1) * 0.25rem) / var(--segs));
+  translate: calc(var(--seg) * (100% + 0.25rem)) 0;
+  border-radius: var(--radius-xs);
+  background: var(--tab-active-bg);
+  transition: translate var(--dur-slow) var(--ease-out);
+}
+.segmented-lens > button[aria-pressed="true"] {
+  background: transparent;
+}
+/* A <details> section opens by height where the browser can animate to its content's own height (Chrome, Edge),
+   and its content rises in everywhere (Safari too). Closing folds back where the height can animate. Where it can't,
+   nothing about the box changes. Not a menu that drops over the page (.no-fold), which would be cut to the fold's
+   box. */
+@supports (interpolate-size: allow-keywords) {
+  details:not(.no-fold) {
+    interpolate-size: allow-keywords;
+  }
+  details:not(.no-fold)::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    transition: block-size var(--dur-base) var(--ease-out), content-visibility var(--dur-base) var(--ease-out) allow-discrete;
+  }
+  details:not(.no-fold)[open]::details-content {
+    block-size: auto;
+  }
+}
+details:not(.no-fold)[open] > :not(summary) {
+  animation: tc-rise-in var(--dur-base) var(--ease-out) backwards;
+}
+@media print {
+  details:not(.no-fold)::details-content {
+    block-size: auto;
+  }
+  details:not(.no-fold)[open] > :not(summary) {
+    animation: none;
+  }
+}
 /* ---- Less motion ------------------------------------------------------- */
 /* Two doors, one rule: the phone's setting, or "Less motion" in Display
    settings (<html data-motion="reduce">, applied before first paint). Every

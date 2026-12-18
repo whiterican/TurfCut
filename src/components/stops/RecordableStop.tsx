@@ -64,7 +64,7 @@ export function RecordableStop({
   const [savedNote, setSavedNote] = useState(false);
   /** Saved here just now: the row's badge and chip play their small landing (globals.css, "Walkbook doors"). */
   const [justSaved, setJustSaved] = useState(false);
-  /** Counts saves, so a second save in a panel kept open (a poll job) lands again: the stop's face is keyed by it. */
+  /** Counts saves, so a second save in a panel kept open (a poll job) lands again (the effect below). */
   const [saves, setSaves] = useState(0);
   /** The panel is folding shut: it is told as closed already (aria-expanded, the chevron). */
   const [closing, setClosing] = useState(false);
@@ -154,12 +154,26 @@ export function RecordableStop({
       if (open) {
         // Already open: the same place a fresh open lands, so a keyboard or screen reader follows the jump.
         (panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]:checked") ?? panelRef.current?.querySelector<HTMLInputElement>("input[type=radio]"))?.focus({ preventScroll: true });
-        return showRow();
+        // Once the panel stands at full height, if it is still opening.
+        return void opened.current.then(showRow);
       }
       viaPin.current = true;
       openPanel();
     };
   });
+  // Each save plays the badge's and chip's landing from the start, even when the row is already marked as saved.
+  // Restarted, not remounted: a new badge would arrive in its new colour, and the colour's own ease would be lost.
+  useEffect(() => {
+    if (!saves) return;
+    for (const el of rowRef.current?.querySelectorAll<HTMLElement>(".stop-badge, .stop-chip") ?? []) {
+      for (const a of el.getAnimations?.() ?? []) {
+        if (a instanceof CSSAnimation) {
+          a.currentTime = 0;
+          a.play();
+        }
+      }
+    }
+  }, [saves]);
   // The reopen a pin asked for during a fold, now that the panel has closed.
   useEffect(() => {
     if (!open && reopen.current) {
@@ -184,7 +198,7 @@ export function RecordableStop({
       <span role="status" className="sr-only">{savedNote ? (unsent ? `Stop ${stop.stopNumber} saved on this phone. It will be sent when there is signal.` : `Stop ${stop.stopNumber} saved.`) : ""}</span>
       <div className="flex min-h-16 items-center gap-1 py-2 pl-3 pr-2">
         <button ref={toggleRef} type="button" onClick={toggle} aria-expanded={open && !closing} aria-controls={panelId} className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-inner)] py-0.5 text-left focus-visible:outline-2">
-          <StopFace key={saves} stop={stop} waiting={unsent} extra={poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine ? `Poll ${poll.filter((q) => (stop.pollLocked ?? []).includes(q.id) || (stop.poll ?? []).some((a) => a.questionId === q.id)).length} of ${poll.length}` : null} />
+          <StopFace stop={stop} waiting={unsent} extra={poll.length > 0 && stop.result.outcome === "DONE" && stop.pollMine ? `Poll ${poll.filter((q) => (stop.pollLocked ?? []).includes(q.id) || (stop.poll ?? []).some((a) => a.questionId === q.id)).length} of ${poll.length}` : null} />
           <ChevronDown aria-hidden className={`size-5 shrink-0 text-muted transition-transform ${open && !closing ? "rotate-180" : ""}`} />
         </button>
         <DirectionsLink stop={stop} />
